@@ -452,4 +452,145 @@ do
     A.review_dispatch(view,m,pending)
     assert(waiting.x==50 and #waiting.slots==1 and not waiting.relief_rally)
 end
+-- A warning for a region can reach much further than a weapon.
+-- Demand and hiring must agree with the actual order destination.
+do
+    local E = require("classic_lua.econ")
+    local era = require("lib.era")
+    local v = {time=0, town_x=50, town_y=50, era=era.bronze}
+    local state = {town_x=50, town_y=50, cp={era=v.era, guard_class="tower"},
+        dispatch={time=0, logs={}}, spears={}, t={personality={demand_split=true}, behavior={mining_limit=6}}}
+    local mine = unit(81, "resource", 0, 68, 50)
+    mine.amount, mine.kind = 500, "iron"
+    local tower = unit(82, "building", 1, 63, 50)
+    tower.built, tower.range = true, 500
+    local foe = unit(83, "soldier", 2, 79, 50)
+    foe.range = 300
+    local miner = unit(84, "citizen", 1, 50, 50)
+    R.state(state).centres = {{active=true, u={81}}}
+    R.enemy_near = function() return true end
+    ai.units = function(q)
+        if q.category == "soldier" then return guards end
+        return q.type == "tower" and {82} or {}
+    end
+    local gatherers = ai.gatherers
+    ai.gatherers = function(with_workers)
+        if with_workers then return gatherers(true) end
+        return {}
+    end
+    R.find_forest_target = function() end
+    seen = {83}
+    local function check(cap)
+        v.time = v.time + 1000
+        R.begin_step(v)
+        assert(E.gather_capacity(v, state, mine.kind) == cap)
+        assert(R.land_jobs(v, state) == cap)
+        assert(R.find_resource_target(v, state, mine.kind, miner) == (cap == 6 and mine or nil))
+    end
+    check(6)
+    mine.kind = "stone"
+    local class_info, stock = ai.class, ai.stock
+    local price, bank = 148, 148
+    ai.class = function(name)
+        if name == "tower" then return {cost={stone=price}} end
+        if class_info then return class_info(name) end
+    end
+    ai.stock = function() return {stone=bank} end
+    check(0)
+    -- Only the player's live tower price matters. A safe local
+    -- assignment must still meet the same guard rules as metal.
+    bank = 147
+    check(6)
+    price = 146
+    check(0)
+    price = nil
+    check(0)
+    price = 175
+    tower.built = false
+    check(0)
+    tower.built, foe.x = true, 78
+    check(0)
+    foe.x, tower.range = 79, 499
+    check(0)
+    tower.range, state.cp.era = 500, era.stone
+    check(0)
+    state.cp.era = era.copper
+    check(6)
+    local write, events = print, {}
+    print = function(line) events[#events+1] = line end
+    fail = true
+    assert(not R.send_to_gather(state, miner.id, mine))
+    assert(R.gatherers(mine.id) == 0 and #events == 0)
+    fail = false
+    assert(R.send_to_gather(state, miner.id, mine))
+    print = write
+    assert(events[1] == "classic_lua quarry.resume worker=84 patch=81 kind=stone tower=82")
+    jobs[miner.id] = nil
+    R.remove_gatherer(state.rm, miner.id)
+    state.cp.era = v.era
+    ai.class, ai.stock = class_info, stock
+    mine.kind = "gold"
+    check(6)
+    tower.range = 499
+    check(0)
+    tower.range, tower.built = 500, false
+    check(0)
+    tower.built, tower.attack = true, 0
+    check(0)
+    tower.attack, foe.x = 20, 78
+    check(0)
+    foe.x, foe.range = 79, 900
+    check(0)
+    foe.range, foe.x, mine.x, tower.x = 300, 80, 69, 64
+    check(0)
+    mine.x, tower.x = 68, 63
+    state.cp.era = era.stone
+    check(0)
+    state.cp.era = v.era
+    state.t.deathmatch = true
+    check(0)
+    state.t.deathmatch = nil
+    state.t.island = true
+    check(0)
+    state.t.island = nil
+    state.worker_towers = {{x=74, y=49, radius=9, until_ms=v.time+2000, mines={[mine.id]=v.time+2000}}}
+    check(0)
+    state.worker_towers = nil
+    state.rm.danger = {{x=68, y=52}}
+    check(0)
+    state.rm.danger = {}
+    -- An active alert and two advancing riders. An unarmed or
+    -- severely hurt soldier cannot hold the mine for the next crew.
+    local rider = unit(85, "soldier", 2, 84, 50)
+    local first = unit(86, "soldier", 1, 68, 53)
+    local second = unit(87, "soldier", 1, 68, 54)
+    seen, guards = {83,85}, {86}
+    check(6)
+    state.dispatch.alert = 1000
+    check(0)
+    guards = {86,87}
+    second.hp = 49
+    check(0)
+    second.hp, second.attack = 50, 0
+    check(0)
+    second.attack = 15
+    check(6)
+    guards = {}
+    rider.x = 85
+    check(6)
+    foe.x = 78
+    check(0)
+    seen, state.dispatch.alert = {83}, nil
+    -- The mine is covered but this worker would walk through the enemy.
+    foe.x = 55
+    R.begin_step(v)
+    assert(not D.mining_risk(state, mine))
+    assert(not R.find_resource_target(v, state, mine.kind, miner))
+    assert(not R.send_to_gather(state, miner.id, mine))
+    foe.x = 79
+    check(6)
+    assert(R.send_to_gather(state, miner.id, mine))
+    assert(R.gatherers(mine.id) == 1)
+end
+
 print("Classic guard response checks passed")

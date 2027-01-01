@@ -237,4 +237,82 @@ for _, reason in ipairs({"empty","disabled","queued","missing","other","mode","f
     run()
     assert(#paid==0, reason)
 end
+local function battery()
+    guns(ERA.middle, "gun_siege04_catapult", "gun_siege06_trebuchet", 6090, 70)
+    own.gun_siege04_catapult = {101,102}
+    tree.byId[6090].cost = {wood=70, gold=70}
+    reserve = {gold=3000}
+    view.income.gold, view.stock.gold, view.stock.wood = 70, 70, 70
+end
+battery()
+refused = true
+run()
+assert(#paid == 0 and R.state(memory).needs.gold == 0)
+refused = false
+run(5000)
+run(5000)
+assert(#paid == 1 and paid[1] == 6090)
+assert(R.state(memory).needs.gold == 70 and R.state(memory).needs.wood == 70)
+for _, reason in ipairs({"one","income","rate","gold","wood","other","earlier","later",
+        "mode","island","planets","normal","disabled","farm","queued","producer"}) do
+    battery()
+    if reason=="one" then own.gun_siege04_catapult[2] = nil
+    elseif reason=="income" then view.income.gold = nil
+    elseif reason=="rate" then view.income.gold = 69
+    elseif reason=="gold" then view.stock.gold = 69
+    elseif reason=="wood" then view.stock.wood = 69
+    elseif reason=="other" then tree.byId[6090].conversions[1].to = "ship"
+    elseif reason=="earlier" then view.era = ERA.dark
+    elseif reason=="later" then view.era = ERA.renaissance
+    elseif reason=="mode" then memory.t.deathmatch = true
+    elseif reason=="island" then memory.t.island = true
+    elseif reason=="planets" then memory.t.planets = true
+    elseif reason=="normal" then memory.t.personality.demand_split = false
+    elseif reason=="disabled" then denied[6090] = true
+    elseif reason=="farm" then view.irrigation_cost = {wood=70}
+    elseif reason=="queued" then rs.ids[ERA.middle+1] = {6090}
+    else own.producer = nil end
+    run()
+    assert(#paid == 0 and R.state(memory).needs.gold == 0, reason)
+end
+-- Cover both costs at the edge of a minute's income. The discount
+-- from having a large escort is per unit and never changes the bill.
+local function escort()
+    guns(ERA.middle, "inf04_phalanx", "inf06_pikeman", pike, 80)
+    own.inf04_phalanx = {101,102,103,104,105,106,107,108}
+    view.stock.iron, view.income.iron = 80, 80
+    view.stock.food, view.income.food = 80, 80
+end
+for _, resource in ipairs({"iron", "food"}) do
+    escort()
+    reserve = {[resource]=3000}
+    refused = true
+    run()
+    assert(#paid == 0 and R.state(memory).needs.iron == 0)
+    refused = false
+    run(5000)
+    run(5000)
+    assert(#paid == 1 and paid[1] == pike)
+    assert(R.state(memory).needs.food == 80 and R.state(memory).needs.iron == 80)
+end
+for _, reason in ipairs({"small","food","iron","stock","late","early","other","mode",
+        "no_rate","queued","disabled","irrigation","pending","island"}) do
+    escort()
+    if reason=="small" then own.inf04_phalanx[8] = nil
+    elseif reason=="food" then view.income.food = 79
+    elseif reason=="iron" then view.income.iron = 79
+    elseif reason=="stock" then view.stock.iron = 79
+    elseif reason=="late" then view.era, view.epoch = ERA.renaissance, ERA.renaissance
+    elseif reason=="early" then view.era = ERA.dark
+    elseif reason=="other" then tree.byId[pike].conversions[1].to = "ship"
+    elseif reason=="mode" then memory.t.deathmatch = true
+    elseif reason=="no_rate" then view.income.food = nil
+    elseif reason=="queued" then rs.ids[ERA.middle+1] = {pike}
+    elseif reason=="disabled" then denied[pike] = true
+    elseif reason=="irrigation" then view.irrigation_cost = {food=80}
+    elseif reason=="pending" then own.producer = nil
+    else memory.t.island = true end
+    run()
+    assert(#paid == 0 and R.state(memory).needs.food == 0, reason)
+end
 print("Paid line upgrade tests passed")

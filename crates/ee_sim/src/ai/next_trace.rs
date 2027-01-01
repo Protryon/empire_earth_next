@@ -295,6 +295,7 @@ pub(super) struct Activity {
     acts: [i32; 7],
     top_other: i32,
     food: [i32; 5],
+    hunt_attack: i32,
     goals: [i32; 16],
     builders: [i32; 6],
     build_class: i32,
@@ -307,6 +308,7 @@ impl Activity {
         let (mut citizens, mut buildings, mut other, mut unfinished, mut idle) = (0_i32, 0, 0, 0, 0);
         let mut gatherers = [0_i32; ResourceType::IRON.index() + 1];
         let mut food = [0_i32; 5];
+        let mut hunt_attack = 0;
         let mut goals = [0_i32; 16];
         let mut builders = [0_i32; 6];
         let (mut build_class, mut other_action, mut other_health) = (-1_i32, -1_i32, -1_i32);
@@ -384,7 +386,11 @@ impl Activity {
                             }
                         }
                     }
-                    Some((Some(EEUnitGoalKind::kGoalAttackUnit), _)) => food[1] += 1, // a citizen attacking: hunting
+                    Some((Some(EEUnitGoalKind::kGoalAttackUnit), _)) => {
+                        if crate::ai::next_scan::targets_animal(world, &c) {
+                            hunt_attack += 1;
+                        }
+                    }
                     Some(_) => {}
                 }
             } else if building_category(category) {
@@ -532,6 +538,7 @@ impl Activity {
             acts,
             top_other,
             food,
+            hunt_attack,
             goals,
             builders,
             build_class,
@@ -608,6 +615,7 @@ impl Activity {
             acts,
             top_other,
             food,
+            hunt_attack,
             goals,
             builders,
             build_class,
@@ -691,8 +699,9 @@ impl Activity {
             None,
             "food",
             format!(
-            "bush={} hunt={} fish={} farm={} other={} goals gather={} build={} move={} attack={} garrison={} none={}",
-            food[0], food[1], food[2], food[3], food[4], goals[6], goals[4], goals[1], goals[2], goals[12], goals[0]
+            "bush={} hunt={} fish={} farm={} other={} goals gather={} build={} move={} attack={} garrison={} none={} hunt_attack={}",
+            food[0], food[1] + hunt_attack, food[2], food[3], food[4], goals[6], goals[4], goals[1], goals[2],
+            goals[12], goals[0], hunt_attack
         )
             .as_bytes(),
         );

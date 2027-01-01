@@ -237,3 +237,136 @@ age eight the [order and payment history](results/classic_pace_fieldrepair_ages.
 shows 1,623 orders reduced to one, still unpaid at the limit.
 Do not score either original map or its repair as independent
 evidence for buying siege.
+
+## Blocked coastal crews on Low 60616
+
+In both the previous mirror and the second replacement game, seat 2
+ran out of instructions at 7,252,739 ms. The stack ended in a tower
+check while counting land jobs. Earlier in the same turn, the militia
+had already done more than a thousand route checks under ship fire.
+
+Two probes on seat 2 counted calls by phase at that instant. The
+withdrawal phase made 1,071 calls to `ai.reach`. After the change it
+made 37, a 96.5% reduction in this particular decision. Both versions
+made 52 calls to `ai.units`, ten to `ai.seen` and 88 to `ai.unit`.
+These are [instrumented call counts](results/classic_pace_shore_calls.csv).
+The probes themselves cost instructions. Use the clean replays below
+to check behavior.
+
+`07b7116d85` keeps a local set in `shore_watch`. Each exposed
+woodcutter can be part of several overlapping crews near several
+ships. For a given worker the home tile and the danger along that
+trip are the same for all those crews. Once reachability or safety
+rules out the trip, skip just that worker until the next review.
+A reachable worker still gets the usual inland tree check. Keep the
+first four suitable workers in order. An attempted move ends the
+review even if only part of the group received the order. The set
+never persists between turns. `shore_watch_tests.lua` covers two
+overlapping threats, both kinds of refusal and a fresh attempt.
+
+### Complete replays
+
+Use the same Low start and seed as the
+[raid contact test](CLASSIC_RAID_CONTACT.md). Apply only this fix
+to `a464b0efb3` and `33198034a5`. All three games ended with
+player one winning. Across the two interrupted runs the first failure
+and all the counts below are identical. They describe the same
+incident twice.
+
+| Game | Interruptions | Identical checks | Identical commands | Identical samples | First differing command or sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous mirror | 1 → 0 | 8,507 | 14,860 | 484 | 7,258,895 ms |
+| Changed seat 1 | 0 → 0 | 14,143 | 23,159 | 806 | None |
+| Changed seat 2 | 1 → 0 | 8,507 | 14,860 | 484 | 7,258,895 ms |
+
+The [replays](results/classic_pace_shore_games.csv) that recovered the
+turn finished 2,560.725 seconds sooner. The clean control still ended
+at exactly 12,077,276 ms. Exclude this map from the original Low
+comparison and keep its repair separate. The recovery measures a
+failure in the shared economy and defense code.
+
+## Two additional interrupted maps
+
+We kept the following corrections out of their original comparisons.
+See the [eight complete reruns](results/classic_pace_interruptions_games.csv)
+and [research histories](results/classic_pace_interruptions_ages.csv).
+
+* **60319, home relief.** In the first switched seat the old policy
+  issued the age 12 request 1,882 times and age 13 another 25 times.
+  Only one payment for each was accepted. The turn failed twice.
+  Repeating all three games with the
+  [existing order fix](CLASSIC_INTERRUPTED_ADVANCE.md) on each policy
+  cleared the errors. The two clean games matched throughout. The
+  affected game stayed unfinished at minute 300. The new game issued
+  one request for each age. Age 12 arrived 480 seconds later and the
+  next request did not get paid. A training command changed at
+  14,412,680 ms, before the repeated age orders or the failure at
+  16,421,588 ms. This comparison cannot isolate the effect of the
+  duplicate requests on the later economy.
+* **61010, release comparison.** Apply the earlier Space Age building
+  and worker search changes to `2b8e411853`. They are already in
+  `3098eb7f38`. Leave the fixed opponent alone. The interrupted game
+  matched 19,056 checks and 35,086 commands before the first error
+  at 16,278,461 ms. The replay removed 19 errors. The earlier release
+  won as player two in a game that previously timed out. Both games
+  against the fixed opponent and the second switched seat reproduced
+  exactly. The previous-policy mirror timed out both times but
+  diverged at 13,513,391 ms. Two move commands for groups of 38 and
+  one switched order across successive reviews. Group processing
+  uses a soft 55% instruction threshold, so even changing the work
+  done before the group review can affect scheduling. That is one
+  possible explanation for the swap.
+
+All 21 interruptions cleared. These repairs show why an unchanged
+winner is insufficient to establish identical play and why the
+[release comparison](CLASSIC_RELEASE_COLUMNS.md) keeps the map
+outside the original sample.
+
+## A second interruption in the bow comparison
+
+On 60419 the original player one script ran out of instructions at
+16,596,008 ms during the seat two substitution. The port change that
+worked on [60409](#an-island-port-search-on-60409) reproduced the
+same failure. It left all three games unchanged through minute 300.
+
+Instead apply the [training site limit](#stop-looking-for-training-sites-after-the-final-probe)
+alone to the original scripts. First patch only the previous player
+(`8fbfe46873` on `b9ffdc61ed`). Then also patch the current player
+(`d08293e923` on `caeb469a24`) and replay all three games. Both
+runs of the interrupted game reproduced 19,483 state checks,
+26,355 commands and 1,110 samples. Both finished without errors.
+The first changed command or sample was 47.196 seconds after the
+old interruption. The other two games reproduced completely with
+both players patched. All three remained open at minute 300.
+
+Keep [these seven replays](results/classic_pace_turn_training_60419.csv)
+separate from the original bow comparison. The changed instruction
+budget alone can change the order of subsequent commands.
+
+## The long coast on 60920
+
+In the first switched seat of the army recall comparison, the previous
+policy exhausted its two million Lua instructions at 11,884,616 ms
+while checking which builder could reach a port. There were 28 workers
+on one land mass. A diagnostic replay reported 1,214,302 instructions
+used by the turn at the first placeable site (33,36) and 1,997,682 by
+the 41st (44,32). All 41 failed. These counts include observation.
+That replay ends early and is excluded from the full comparisons.
+
+The training site limit alone left the error in place. So did an early
+rejection when all builders shared a danger. In `7df5557970`, after
+considering a placeable shore, stop looking for a better one if the
+**whole turn** has used over 78% of its budget. The 48-site limit
+still applies. Keep any usable fallback. A turn that starts with fewer
+commitments may search farther. This leaves room for other decisions
+on this map. A single expensive check can still cross the threshold.
+
+First apply the change to the affected script alone. Then apply it to
+both scripts and repeat all three games. All four replays completed
+without AI errors. With both updated, all 47,527 state checks,
+78,173 commands and 2,710 samples matched the original games through
+the end. Player two won all three before and after. Keep these
+[seven diagnostics and replays](results/classic_pace_turn_coast_60920.csv)
+separate from the interrupted map's original result. Tests cover the
+exact threshold, one instruction over it, a usable narrow fallback
+and the next turn's fresh search.

@@ -208,10 +208,10 @@ local function post(gun, t, range, opening)
     end
 end
 
--- A single arrow can be in flight when the gun stops. Reposition a
--- lone gun only under sustained fire at half health or less. Let the
+-- A single arrow can be in flight when a gun stops. Reposition
+-- only the gun taking sustained fire at half health or less. Let the
 -- next attack order bring it back to the edge of its own range.
-local function pull_gun(line, u, t, hits, now)
+local function pull_gun(line, u, t, hits, now, count)
     local step = line.pull and line.pull[u.id]
     if step then
         if now < step.until_ms and u.action == "move" and u.tx and near(u.tx, u.ty, step.x, step.y, 1) then
@@ -224,6 +224,20 @@ local function pull_gun(line, u, t, hits, now)
     line.incoming = line.incoming or {}
     local prior = line.incoming[u.id]
     line.incoming[u.id] = now
+    if count > 1 then
+        -- Compare the damage taken by this gun with the tower's
+        -- losses to the whole battery over the same span. Keep firing
+        -- if the tower should fall for less than half our remaining HP.
+        line.exposure = line.exposure or {}
+        local first = line.exposure[u.id]
+        if not first or not prior or now-prior > 8500 then
+            line.exposure[u.id] = {gun=u.hp, tower=t.hp}
+            return false
+        end
+        local dealt = first.tower - t.hp
+        local lost = math.max(0, first.gun - u.hp)
+        if dealt > 0 and dealt * u.hp > 2 * lost * t.hp then return false end
+    end
     if not prior or now-prior > 8500 or u.hp*2 > u.hp_max then return false end
     if not u.px or not t.px then return false end
     local dx, dy = u.px-t.px, u.py-t.py
@@ -235,15 +249,15 @@ local function pull_gun(line, u, t, hits, now)
     if ai.move({u.id}, x, y, {forced=true}) ~= "ok" then return false end
     line.pull = line.pull or {}
     line.pull[u.id] = {x=x, y=y, until_ms=now+7500, ready=now+30000}
-    print(string.format("classic_lua fort.adjust gun=%d tower=%d range=%d reply=%d at=%d,%d dist=%d hp=%d",
-        u.id, t.id, u.range, t.range, x, y, round(dist), u.hp))
+    print(string.format("classic_lua fort.adjust gun=%d tower=%d range=%d reply=%d at=%d,%d dist=%d hp=%d guns=%d",
+        u.id, t.id, u.range, t.range, x, y, round(dist), u.hp, count))
     return true
 end
 
 local function aim(line, guns, t, range, now, opening, hits)
     local forward, fire = {}, {}
     for _, u in ipairs(guns) do
-        local back = #guns == 1 and pull_gun(line, u, t, hits, now)
+        local back = pull_gun(line, u, t, hits, now, #guns)
         local outside = not back and not (line.pull and line.pull[u.id]) and t.armed
             and d2(u.x, u.y, t.x, t.y)*10000 > u.range*u.range
         if outside and not line.px and now >= (line.check or 0) then
@@ -486,7 +500,8 @@ local function cross_screen(g, recs, gun, attacker)
     if not best then return end
     if ai.move({gun.id}, x, y, {forced=true}) == "ok" then
         G.committed[gun.id], g.aims[gun.id] = true, nil
-        g.gun_cover = {gun=gun.id, x=x, y=y, task=g.task, gx=g.x, gy=g.y}
+        g.gun_cover = g.gun_cover or {task=g.task, gx=g.x, gy=g.y}
+        g.gun_cover[gun.id] = {x=x, y=y}
         print(string.format("classic_lua fort.screen group=%d gun=%d foe=%d guard=%d at=%d,%d",
             g.id, gun.id, attacker.id, best.id, x, y))
     end
@@ -495,16 +510,20 @@ end
 local function crossing_screen(g, recs)
     local step = g.gun_cover
     if not step then return end
+    local retained
     if same_goal(g, step) then
         for _, u in ipairs(recs) do
-            if u.id == step.gun and not G.committed[u.id] and u.action == "move" and u.tx
-                    and near(u.tx, u.ty, step.x, step.y, 1) and not near(u.x, u.y, step.x, step.y, 1) then
+            -- Older saved groups have one destination on the record itself.
+            local dest = step[u.id] or (step.gun == u.id and step)
+            if dest and not G.committed[u.id] and u.action == "move" and u.tx
+                    and near(u.tx, u.ty, dest.x, dest.y, 1) and not near(u.x, u.y, dest.x, dest.y, 1) then
                 G.committed[u.id] = true
-                return
+                retained = retained or {task=g.task, gx=g.x, gy=g.y}
+                retained[u.id] = {x=dest.x, y=dest.y}
             end
         end
     end
-    g.gun_cover = nil
+    g.gun_cover = retained
 end
 
 -- A civilian or building should not hold the entire attack's
@@ -513,23 +532,28 @@ local function rescue(g, recs, view)
     local help = g.rescue
     if help and view.time >= help.expires then g.rescue, help = nil, nil end
     if not help and not view.guard_hits then return end
+    -- Keep the escort on one target. A second gun can still move on
+    -- its own hit while the first one is getting behind the line.
+    local assigned
     for _, u in ipairs(recs) do
         if weapon[u.type] and not G.committed[u.id] then
             local hit = view.guard_hits and view.guard_hits[u.id]
-            local id = hit or (help and help.gun == u.id and help.target)
+            local id = hit or (not assigned and help and help.gun == u.id and help.target)
             local t = id and ai.unit(id)
             if t and t.armed and t.category == "soldier" and t.player == g.target
                     and near(u.x, u.y, t.x, t.y, 9) then
-                if hit then
+                if hit and not assigned then
                     if not help or help.gun ~= u.id or help.target ~= t.id then
                         print(string.format("classic_lua fort.rescue group=%d gun=%d target=%d at=%d,%d near=%d,%d",
                             g.id, u.id, t.id, u.x, u.y, t.x, t.y))
                     end
                     g.rescue = {gun=u.id, target=t.id, expires=view.time+8000}
-                    if not g.gun_cover then cross_screen(g, recs, u, t) end
                 end
-                intercept(recs, t, u.x, u.y)
-                return
+                if hit then cross_screen(g, recs, u, t) end
+                if not assigned then
+                    intercept(recs, t, u.x, u.y)
+                    assigned = true
+                end
             end
         end
     end

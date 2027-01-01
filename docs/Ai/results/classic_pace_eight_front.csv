@@ -1,0 +1,25 @@
+ms,kind,detail
+1833989,settlement.order,"resource=iron x=57 y=90 patch=59,90 workers=1"
+1862654,dispatch.hold,"task=gather why=home at=59,90"
+1979305,citizen.lost,x=60 y=90 killer=2:inf01_clubman:s doing=iron now=fight id=50331967
+1987836,citizen.lost,x=60 y=89 killer=2:inf01_clubman:s doing=fight now=fight id=50331778
+1997278,citizen.lost,x=59 y=89 killer=2:inf01_clubman:s doing=fight now=fight id=50331825
+2486285,dispatch.hold,"task=gather why=home at=59,90"
+2560741,citizen.lost,x=60 y=90 killer=1:inf02_spearman:s doing=iron now=move id=50332008
+2598650,dispatch.hold,"task=gather why=site at=59,90"
+2618940,dispatch.hold,"task=gather why=site at=59,90"
+2679719,b_town_center.lost,id=50332029 x=57 y=90 built=1 last_owner=1
+2853885,dispatch.hold,"task=gather why=home at=59,90"
+3125604,settlement.order,"resource=iron x=57 y=90 patch=59,90 workers=5"
+3344205,tower.outpost,"id=50332701 mine=463 site=62,90 workers=5 covered=0"
+3510709,tower.armed,"50332701:62,90:500:armed"
+5496460,militia.step,"worker=50332772 mine=463 site=59,90 from=60,90 to=60,88 elapsed=1083 guard=50333411 at=62,85"
+5497201,citizen.lost,x=60 y=90 killer=1:inf04_phalanx:s doing=iron now=move id=50332772
+5500450,citizen.lost,x=59 y=91 killer=1:inf04_phalanx:s doing=iron now=move id=50332441
+5502217,citizen.lost,x=59 y=91 killer=1:inf04_phalanx:s doing=iron now=move id=50332313
+5502616,militia.step,"worker=50332444 mine=463 site=59,90 from=59,91 to=59,89 elapsed=0 guard=50333402 at=62,86"
+5504497,citizen.lost,x=59 y=91 killer=1:inf04_phalanx:s doing=iron now=move id=50332444
+5504497,citizen.lost,x=59 y=91 killer=1:inf04_phalanx:s doing=iron now=move id=50332442
+5505352,citizen.lost,x=59 y=89 killer=1:inf04_phalanx:s doing=iron now=move id=50332403
+5566512,dispatch.hold,"task=gather why=site at=59,90"
+6750345,tower.armed,"50334146:62,90:600:armed"

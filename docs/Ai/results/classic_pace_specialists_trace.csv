@@ -1,0 +1,3 @@
+model,seed,seat,ms,size,held,guns,ranged,other,fighters,escort,held_list,slots_list,actual
+repeat1755,60709,2,11622473,11,0,0,9,0,2,tank11_sherman,,"gun_siege10_howitzer_cannon/9/20/0/1/0,inf11_flame_thrower/1/3/0/1/0,tank11_sherman/2/5/1/1/0",12
+wave1745,60709,2,11735333,11,0,0,8,0,3,tank11_sherman,,"gun_siege10_howitzer_cannon/8/20/0/1/0,inf11_flame_thrower/4/3/0/1/0,tank11_sherman/3/5/1/1/0",15

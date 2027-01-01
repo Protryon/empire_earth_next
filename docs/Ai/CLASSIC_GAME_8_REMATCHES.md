@@ -1,0 +1,154 @@
+# How much did Yellow's start help?
+
+In [game eight](CLASSIC_GAME_8.md), Yellow held all eight of the closest
+metal deposits to its town and crossed the halfway line to take a ninth.
+Blue actually had a **closer fourth mine**. Yellow's advantage appeared as
+soon as the towns needed a fifth.
+
+![Game eight with the three towns and all 23 reported metal deposits. Yellow staffed the eight within 28 tiles of home and one nearer Blue.](results/classic_pace_eight_mines.svg)
+
+| Straight-line tiles from town to the ranked deposit | Blue | Red | Yellow |
+| --- | ---: | ---: | ---: |
+| Fourth | 14.1 | 15.1 | 17.0 |
+| Fifth | 24.6 | 27.6 | 17.8 |
+| Sixth | 30.1 | 33.1 | 20.6 |
+| Seventh | 31.2 | 33.1 | 22.7 |
+| Eighth | 32.6 | 36.4 | 27.2 |
+| Ninth | 35.5 | 42.2 | 37.4 |
+
+Use the [town coordinates](results/classic_pace_eight_towns.csv) and
+[reported deposits](results/classic_pace_eight_deposits.csv) from the
+matched opening. The human's log has 28 of the 29 deposits in the AI
+reports, including stone. Gold at (85, 110) appears only when Classic
+occupies Blue's slot. Every overlapping ID has the same type and
+coordinates. See the [metal distances](results/classic_pace_eight_rank.csv).
+
+The 28-tile circles make the comparison visible. They have no role in the
+AI. This map omits terrain, routes and unknown deposits. A marker says
+nothing about whether a worker can reach a deposit or survive the trip.
+
+## The iron at (59, 90)
+
+This patch was 4.8 tiles closer to Blue. Yellow made repeated attempts
+to keep it. Times are rounded to the nearest second.
+
+| Time | Evidence in the human game |
+| --- | --- |
+| 30:34 | Yellow ordered a settlement at (57, 90). |
+| 32:59–33:17 | Red's clubmen killed three citizens near the iron. |
+| 42:41–44:40 | Blue killed an iron worker, then destroyed the completed Town Center. |
+| 49:01 | Six workers were assigned again. |
+| 52:06 | Yellow ordered a new settlement on the same tile. |
+| 55:44 | The tower order at (62, 90) recorded five miners and no tower coverage. |
+| 58:31 | The first armed tower report at that spot put the iron in range. |
+| 70, 85 and 100 minutes | All three samples showed six assigned on each of the same five gold and four iron patches. |
+| 91:37–91:45 | Blue's Phalanxes killed six iron workers. Two had received short dodge orders. |
+| 92:01–94:01 | The reported crew fell to zero, then returned to six. |
+
+The [event list](results/classic_pace_eight_front.csv) keeps orders,
+losses and the first and last armed reports at the tower site. The
+[crew history](results/classic_pace_eight_mine.csv) records changes in the
+reports for deposit 463. The first sampled assignment can be later than
+the first order. A full crew can still be walking. The
+[other mine samples](results/classic_pace_eight_samples.csv) take the
+closest report within 15.5 seconds of each listed time. Missing rows mean
+no qualifying report. Blue's human orders do not produce AI mine reports.
+
+## Five changes of seats and permissions
+
+Repeat the [game eight setup](CLASSIC_GAME_8.md#replacing-blue-with-classic)
+for 135 game minutes. Use the same PGO simulator and map, initial
+stock, lobby, starting upgrades and three balanced Classic controllers.
+Keep Blue on ordinary sight with real garrison occupants. The two
+opponents retain their playtest permissions for enemy reports and
+garrison credits except in the ordinary run. All use full prices and
+the lobby setting `cheats=none`.
+
+The playtest package uses `e01b328c62`. The second package uses
+`9dd62fbcf9`, before the paired gun change. Check the first site lists
+for Red and Yellow and all three sets of upgrade keys. Use the nearest
+half-minute sample before the player conceded. Each cell gives **gold
+and iron delivered / army count** at 112:30.
+
+| Run | Seats on second package | Blue | Red | Yellow |
+| --- | --- | ---: | ---: | ---: |
+| original | None | 21,327 / 73 | 16,123 / 2 | 35,301 / 103 |
+| blue | Blue | 12,905 / 17 | 25,674 / 72 | 35,326 / 79 |
+| rivals | Red and Yellow | 8,765 / 0 | 24,977 / 10 | 39,752 / 139 |
+| recent | All | 15,694 / 42 | 20,323 / 15 | 33,859 / 61 |
+| ordinary | All, same permissions | 15,459 / 32 | 15,956 / 30 | 28,345 / 66 |
+
+Yellow led both measures in every row. Blue did best on metal with the
+original package. The three-way interaction is important. In the
+`recent` game Blue had 45 metal workers at minute 60 and just 25 at
+minute 65. Between 58:39 and 71:24 Yellow knocked down one of Blue's
+Town Centers and Red took three more. Blue also went without a stone
+worker in 103 of 125 samples from just after minute 50 through 112:30.
+These are reasons to investigate lost access to resources.
+
+These five runs share one map. They cannot establish the strength of
+a release or isolate the value of the two permissions. Use
+[paired games on new maps](CLASSIC_RELEASE_COLUMNS.md) for that first
+question.
+
+[Seat histories](results/classic_pace_eight_levels.csv) separate fishing
+boats from land workers and count the military as recorded in the game
+sample. `used` is cumulative deliveries plus 2,550 starting resources
+less ending stocks. The [comparison checks](results/classic_pace_eight_rematches.csv)
+show the common checksum and command prefixes and first different command
+time in milliseconds. Also see [losses by attacker](results/classic_pace_eight_losses.csv)
+and [completed Town Centers lost by Blue](results/classic_pace_eight_centers.csv).
+
+## Does Yellow need Carthage?
+
+Yellow's position led on metal in eight of nine games by minute 70,
+even though it led in only one at minute 30. At 112:30 its lead over
+the richer of the two opponents averaged 8,994 metal, with a median of
+9,370. It also held a clear age lead in eight games. It had the
+largest army in just five.
+
+Keep all three seats on the ordinary settings and `9dd62fbcf9`. Keep
+Blue's original upgrades. Give each opponent one of the three sets of
+starting bonuses. H is the human's Expansionism and spear cavalry
+package, B is Byzantine Rome, and Y is Carthage. The codes give the
+bonuses in Blue, Red, Yellow order. HBY reuses the ordinary run above.
+Check every starting upgrade, stock, town location and opening site
+list. Take the 112:30 sample in every game, including one that ended
+before the scheduled 135 minutes.
+
+| Bonuses | Blue metal / army | Red metal / army | Yellow metal / army |
+| --- | ---: | ---: | ---: |
+| HBB | 14,818 / 41 | 21,109 / 25 | 30,479 / 58 |
+| HBH | 14,551 / 27 | 17,820 / 29 | 34,086 / 184 |
+| HBY | 15,459 / 32 | 15,956 / 30 | 28,345 / 66 |
+| HHB | 15,264 / 32 | 20,896 / 6 | 30,789 / 121 |
+| HHH | 24,631 / 66 | 15,826 / 10 | 28,842 / 63 |
+| HHY | 18,087 / 32 | 22,312 / 132 | 29,552 / 74 |
+| HYB | 16,204 / 44 | 22,602 / 135 | 21,506 / 73 |
+| HYH | 11,882 / 16 | 26,752 / 58 | 35,128 / 36 |
+| HYY | 8,664 / 0 | 17,474 / 13 | 31,772 / 99 |
+
+At minute 60 Yellow had the most land workers in all nine games and
+the most metal workers in eight. The medians were 136 land workers
+and 51 metal workers for Yellow, 95 and 30 for Red, and 65 and 24 for
+Blue. The median lead over the stronger rival in metal deliveries grew
+from 960 then to 2,623 at minute 70 and 6,689 at minute 100.
+
+Two comparisons help interpret the position. With identical bonuses
+(HHH) Blue still led Yellow by 411 metal at minute 60. Yellow already
+had 38 more land workers and 12 more fishing boats. At 112:30 Yellow
+was two ages ahead with 4,211 more metal even though Blue had three
+more troops. Swapping the opponents' original bonuses (HYB) gave Red
+a lead of 1,096 metal and 62 troops over Yellow. Both reached the same
+age. Carthage could succeed in either seat.
+
+The [starting checks](results/classic_pace_eight_bonuses.csv) and
+[three-seat samples](results/classic_pace_eight_positions.csv) cover
+one map with one run per combination. The local player slot has
+different checks for custom civilizations, so Blue always kept H.
+These games show that Yellow could build its lead without the fishing
+bonus. They leave geography, early contact, opponent choices and
+subsequent random draws intertwined.
+
+The [food and Copper comparison](CLASSIC_GAME_8_FOOD.md) separates
+collection on land, fishing, citizen losses and the wait for farms.

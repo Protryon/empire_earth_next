@@ -37,6 +37,9 @@ their evidence. Each report links to its [result tables](results/).
 * [Measure which settlement should become a Town Center](CLASSIC_MINE_TOWNS.md).
 * [Measure Classic's default siege purchases, tower damage and gun losses](CLASSIC_SIEGE_RELEASE.md).
 * [Check whether a threatened gun can move behind its escort](CLASSIC_GUN_SCREEN.md).
+* [Check simultaneous withdrawals and early movement on 144 siege positions](CLASSIC_PAIRED_GUNS.md).
+* [Check the cost of withdrawing the first soldier toward an approaching gun](CLASSIC_APPROACHING_GUNS.md).
+* [Keep a siege order through a home alarm or artillery upgrade](CLASSIC_BATTERY_RELEASE.md).
 * [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
 * [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
 * [Follow the original assault party through a retreat and a second attempt](CLASSIC_SIEGE_SORTIES.md).
@@ -44,6 +47,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow infantry out of tower fire and measure what happens to the siege gun](CLASSIC_ESCORT_COVER.md).
 * [Track who takes the next shot when one soldier retreats](CLASSIC_ESCORT_REACH.md).
 * [Trace the requests behind an attack with twelve Catapults and no escort](CLASSIC_BATTERY_ESCORTS.md).
+* [Count specialist infantry in the artillery plan](CLASSIC_SPECIALIST_ESCORTS.md).
 * [Compare the playtest economies and trace repeated worker retreats](CLASSIC_GAME_5.md).
 * [Follow the university budget from Copper to Bronze in the player seat](CLASSIC_BRONZE_MATERIALS.md).
 * [Trace replacement spearmen and the citizens they defended in Stone](CLASSIC_STONE_DEFENDERS.md).
@@ -118,6 +122,7 @@ their evidence. Each report links to its [result tables](results/).
 
 * [Compare hiring plans with actual cutters, vacancies and mine promotions](CLASSIC_TIMBER_SURPLUS.md).
 * [Measure production lost when Classic stops and restarts the same job](CLASSIC_GATHER_RESETS.md).
+* [Compare a woodcutter’s first delivery and the town’s food before Stone](CLASSIC_OPENING_CUTTERS.md).
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
 * [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
@@ -154,12 +159,23 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Track surplus miners and the food their town lost when workers kept mining](CLASSIC_MINER_HANDOFF.md).
+* [Compare the combined artillery, mine and fishing changes with the previous release](CLASSIC_RELEASE_BATTERIES.md).
+* [Compare protected siege orders and field spending on 32 fresh maps](CLASSIC_RELEASE_FIELDS.md).
+* [Compare the price of a Stone war raft with the food the fishery keeps](CLASSIC_WAR_RAFT.md).
+* [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
+* [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
+* [Protect wood for the first siege factory when an attack needs guns](CLASSIC_FACTORY_WOOD.md).
+* [Check whether new catapults can get past a hospital beside the factory](CLASSIC_FACTORY_EXIT.md).
+* [Upgrade deployed Phalanxes before Renaissance](CLASSIC_PIKEMEN.md).
 * [Keep control of faraway raiders until they break contact](CLASSIC_RAID_CONTACT.md).
+* [Find a route when a raid's center falls on disconnected ground](CLASSIC_RAID_ORIGIN.md).
 * [Follow workers born under attack and track losses before the first deposit](CLASSIC_REPLACEMENT_WORKERS.md).
 * [Compare fishing, paid advances and formed attacks with the defended metal release](CLASSIC_RELEASE_COLUMNS.md).
 * [Keep the returning army together while its town is under attack](CLASSIC_ALARM_RECALL.md).
 * [Stop waiting for troops that can no longer be trained](CLASSIC_RECRUIT_EXPIRY.md).
 * [Complete a waiting attack while keeping a home guard](CLASSIC_RESERVE_COLUMNS.md).
+* [Check whether waiting guns should get the next raid's infantry](CLASSIC_MARCH_TIMING.md).
 * [Price a marching force against actual gold and iron income](CLASSIC_GUARD_PRICES.md).
 * [Buy more siege while the escort forms](CLASSIC_ESCORT_PURCHASES.md).
 * [Compare bow upgrades, another four recruits and a full barracks queue](CLASSIC_BOW_LINES.md).
@@ -193,7 +209,12 @@ their evidence. Each report links to its [result tables](results/).
 * [Find decisions that still run on a schedule](CLASSIC_STATE_STRATEGY.md).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
 * [See how Yellow held nine metal deposits and broke through in game eight](CLASSIC_GAME_8.md).
+* [Map the nine mines and compare the game eight rematches](CLASSIC_GAME_8_REMATCHES.md).
+* [Trace the food bottleneck before Copper in the game eight rematches](CLASSIC_GAME_8_FOOD.md).
+* [Reopen a protected stone quarry to pay for a tower](CLASSIC_HOME_QUARRY.md).
+* [Follow a shelled mining crew to cover and its next paid work](CLASSIC_MINE_SHELTER.md).
 * [Upgrade mining settlements with real citizens while hiring continues](CLASSIC_MINE_CREWS.md).
+* [Trace each returning miner and count losses by job and location](CLASSIC_GUARDED_METAL.md).
 * [Fund Bronze mining upgrades from the deposits of a working town](CLASSIC_BRONZE_TOOLS.md).
 * [Leave a way out for builders who fortify a mine](CLASSIC_TOWER_EXITS.md).
 * [Get new workers out of blocked town exits](CLASSIC_BLOCKED_HIRES.md).
@@ -203,6 +224,9 @@ their evidence. Each report links to its [result tables](results/).
 * [Choose a mounted reserve against a column of bows or heavy infantry](CLASSIC_COLUMN_DEFENSE.md).
 * [Check whether to continue a damaged but dominant push](CLASSIC_PRESSURE_FINISH.md).
 * [Test foot archers while a town is losing its first eight soldiers](CLASSIC_HOME_ARCHERS.md).
+* [Compare land raids after a home alarm by player, map and age](CLASSIC_RAID_ALERTS.md).
+* [Follow six failed raids into a 25-unit siege attack](CLASSIC_RAID_COLUMNS.md).
+* [Follow artillery past one-hit farm plots on two releases](CLASSIC_SIEGE_FOUNDATIONS.md).
 * [Protect the slowest resource before the other two fill up](CLASSIC_SAVING_GOLD.md).
 * [Check why an order to defend a farm lasts one second](CLASSIC_RELIEF_POSTS.md).
 * [Compare the newer economy and defense with the Game 7 reference across 24 maps](CLASSIC_GAME_7_CHECK.md).

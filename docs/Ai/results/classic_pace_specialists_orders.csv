@@ -1,0 +1,8 @@
+policy,seed,seat,ms,event,crew,had,held,rams,want,changes,gun,foot,id,kind,mission,target,size,slots,str,sea,air,airslots,goal,carriers,n,filled,cancelled
+size1818,60709,2,11622473,fort.mix,12,9,0,0,2,9,gun_artillery10_artillery,tank11_sherman,,,,,,,,,,,,,,,
+size1818,60709,2,11622473,army.attack,,,0,,,,,,74,0,2,1,12,12,32,357,229,0,27,0,,,
+size1818,60709,2,11996963,army.march,,,,,,,,,74,,,,,,,,,,,,12,,
+count1818,60709,2,11735333,fort.mix,15,8,0,0,3,8,gun_artillery10_artillery,tank11_sherman,,,,,,,,,,,,,,,
+count1818,60709,2,11735333,army.attack,,,0,,,,,,61,0,2,1,15,15,29,182,279,0,25,0,,,
+count1818,60709,2,11896415,army.release,,,,,,,,,61,,,,,,,,,,,,,12,3
+count1818,60709,2,11913857,army.march,,,,,,,,,61,,,,,,,,,,,,12,,

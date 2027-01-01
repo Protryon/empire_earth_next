@@ -36,7 +36,7 @@ end
 -- Bound the search so a site check never walks the whole continent.
 local MAX_POCKET_TILES = 12
 
-function M.blocks_cutters(view, memory, class, x, y, occupied)
+function M.blocks_cutters(view, memory, class, x, y, occupied, exits)
     local origin = ai.tile(x, y)
     local land = origin and origin.continent
     if not land or land == 0 then return false end
@@ -74,7 +74,15 @@ function M.blocks_cutters(view, memory, class, x, y, occupied)
         local area = {n=0, x=a, y=b}
         visit(a, b, area)
         if area.n == 0 then return end
-        if area.open then outside = true else pocket = area end
+        if area.open then
+            outside = true
+        elseif not exits then
+            pocket = area
+        else
+            for _, key in ipairs(exits) do
+                if seen[key] == area then pocket = area break end
+            end
+        end
     end
     for i = 0, size - 1 do
         edge(x - 1, y + i)
@@ -993,6 +1001,27 @@ local function find_granary_site(view, memory, backup)
     return x, y   -- the third return slot is reserved for an existing foundation id
 end
 
+-- A tight hospital site can seal the strip where a factory places
+-- new guns. Its other side can stay open, leaving some recruits
+-- stranded even when other guns from the same factory can leave.
+local function seals_factory(view, memory, class, x, y)
+    if class ~= C.hospital then return false end
+    local exits = {}
+    for _, id in ipairs(ai.units{type=C.siege_factory, near={x,y,6}}) do
+        local u = R.unit(id)
+        if u then
+            local n = R.class_of(u.type).size or 1
+            for i = 0, n-1 do
+                exits[#exits+1] = (u.x-1)*65536 + u.y+i
+                exits[#exits+1] = (u.x+n)*65536 + u.y+i
+                exits[#exits+1] = (u.x+i)*65536 + u.y-1
+                exits[#exits+1] = (u.x+i)*65536 + u.y+n
+            end
+        end
+    end
+    return #exits > 0 and M.blocks_cutters(view, memory, class, x, y, mine_buildings(x, y), exits)
+end
+
 -- Leave room around the building if possible. In a crowded town
 -- check the entire footprint before accepting a tighter site.
 local function close_to_town(view, memory, class, tx, ty, near, last)
@@ -1001,7 +1030,8 @@ local function close_to_town(view, memory, class, tx, ty, near, last)
     for ring = near + 2, last do
         x, y = R.find_site(class, tx, ty, {min = ring, max = ring, safe = true})
         if x and d2(x, y, tx, ty) <= 144 and M.drop_footprint_fits(class, x, y)
-                and not M.blocks_cutters(view, memory, class, x, y) then
+                and not M.blocks_cutters(view, memory, class, x, y)
+                and not seals_factory(view, memory, class, x, y) then
             return x, y
         end
         if R.site_budget_spent() then return nil end
@@ -1336,7 +1366,10 @@ local function find_shore_site(view, memory, class)
                 end
             end
             asked = asked + 1
-            if asked >= 48 then
+            -- A single coast can require a route check for every
+            -- available builder at each site. Leave room for the
+            -- rest of the turn and keep any usable fallback below.
+            if asked >= 48 or require("lib.groups").over_share(780) then
                 break
             end
         end

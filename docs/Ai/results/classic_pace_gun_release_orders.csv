@@ -1,0 +1,187 @@
+seed,seat,ms,event,group,n,note
+61706,2,5919965,army.release,21,,army.release id=21 filled=30 cancelled=72
+61706,2,5950745,army.march,21,28,army.march id=21 n=28 at=1
+61706,2,6097463,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=6
+61706,2,6443225,army.wait_gun,24,,army.wait_gun id=24 ready=30 guns=1 need=gun_siege06_trebuchet reason=paid
+61706,2,6498629,army.release,24,,army.release id=24 filled=31 cancelled=64
+61706,2,6499655,army.march,24,31,army.march id=24 n=31 at=1
+61706,2,6935705,army.release,28,,army.release id=28 filled=30 cancelled=55
+61706,2,6936731,army.march,28,30,army.march id=28 n=30 at=1
+61706,2,7180919,army.pair,32,30,army.pair id=32 n=30 need=gun_siege06_trebuchet guns=0
+61706,2,7485641,army.wait_gun,32,,army.wait_gun id=32 ready=56 guns=0 need=gun_siege06_trebuchet reason=paid
+61706,2,7665191,battery.join,32,,battery.join id=32 need=gun_siege06_trebuchet use=gun_siege07_basilisk_cannon unit=33559643
+61706,2,7665191,army.release,32,,army.release id=32 filled=79 cancelled=5
+61706,2,7748297,army.pair,42,42,army.pair id=42 n=42 need=gun_siege07_basilisk_cannon guns=1
+61706,2,8154593,army.wait_gun,42,,army.wait_gun id=42 ready=54 guns=1 need=gun_siege07_basilisk_cannon reason=paid
+61706,2,8209997,army.release,42,,army.release id=42 filled=55 cancelled=4
+61706,2,8211023,army.march,42,55,army.march id=42 n=55 at=1
+61710,1,4867802,army.release,21,,army.release id=21 filled=30 cancelled=46
+61710,1,4884218,army.march,21,30,army.march id=21 n=30 at=1
+61710,1,5437232,army.release,24,,army.release id=24 filled=30 cancelled=36
+61710,1,5438258,army.march,24,30,army.march id=24 n=30 at=1
+61710,1,5475194,army.release,29,,army.release id=29 filled=37 cancelled=18
+61710,1,5505974,army.march,29,37,army.march id=29 n=37 at=1
+61710,1,5925608,army.pair,31,30,army.pair id=31 n=30 need=gun_siege04_catapult guns=1
+61710,1,6101054,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=5
+61710,1,6102080,army.wait_gun,31,,army.wait_gun id=31 ready=32 guns=1 need=gun_siege06_trebuchet reason=paid
+61710,1,6157484,army.release,31,,army.release id=31 filled=34 cancelled=20
+61710,1,6158510,army.march,31,34,army.march id=31 n=34 at=1
+61710,1,6623288,army.release,41,,army.release id=41 filled=21 cancelled=10
+61710,1,6624314,army.march,41,21,army.march id=41 n=21 at=1
+61713,2,4924745,army.release,15,,army.release id=15 filled=30 cancelled=38
+61713,2,4925771,army.march,15,30,army.march id=15 n=30 at=1
+61713,2,6488369,army.pair,27,30,army.pair id=27 n=30 need=gun_siege04_catapult guns=0
+61713,2,6779753,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=2
+61713,2,6806429,army.wait_gun,27,,army.wait_gun id=27 ready=50 guns=0 need=gun_siege06_trebuchet reason=paid
+61713,2,6917237,army.march,27,52,army.march id=27 n=52 at=1
+61713,2,7094735,army.wait_gun,31,,army.wait_gun id=31 ready=30 guns=0 need=gun_siege06_trebuchet reason=paid
+61713,2,7160399,army.release,31,,army.release id=31 filled=39 cancelled=51
+61713,2,7181945,army.march,31,39,army.march id=31 n=39 at=1
+61713,2,7746245,army.release,35,,army.release id=35 filled=33 cancelled=39
+61713,2,7771895,army.march,35,33,army.march id=35 n=33 at=1
+61713,2,8531135,army.release,39,,army.release id=39 filled=30 cancelled=57
+61713,2,8532161,army.march,39,30,army.march id=39 n=30 at=1
+61714,2,5819417,army.release,23,,army.release id=23 filled=30 cancelled=53
+61714,2,5839937,army.march,23,30,army.march id=23 n=30 at=1
+61714,2,6120035,army.release,30,,army.release id=30 filled=30 cancelled=62
+61714,2,6150815,army.march,30,30,army.march id=30 n=30 at=1
+61714,2,6512993,army.pair,33,30,army.pair id=33 n=30 need=gun_siege04_catapult guns=0
+61714,2,6668945,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=6
+61714,2,6669971,army.wait_gun,33,,army.wait_gun id=33 ready=33 guns=0 need=gun_siege06_trebuchet reason=paid
+61714,2,6780779,army.release,33,,army.release id=33 filled=38 cancelled=43
+61714,2,6808481,army.march,33,38,army.march id=33 n=38 at=1
+61714,2,7634411,army.pair,41,12,army.pair id=41 n=12 need=gun_siege07_basilisk_cannon guns=0
+61714,2,7734959,army.wait_gun,41,,army.wait_gun id=41 ready=12 guns=0 need=gun_siege07_basilisk_cannon reason=paid
+61714,2,8393651,army.pair,45,12,army.pair id=45 n=12 need=gun_siege07_basilisk_cannon guns=1
+61717,2,4475357,army.release,13,,army.release id=13 filled=25 cancelled=12
+61717,2,5022215,army.release,19,,army.release id=19 filled=28 cancelled=24
+61717,2,5052995,army.march,19,28,army.march id=19 n=28 at=1
+61717,2,5582411,army.pair,23,30,army.pair id=23 n=30 need=gun_siege04_catapult guns=1
+61717,2,5718869,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=5
+61717,2,5728103,army.wait_gun,23,,army.wait_gun id=23 ready=38 guns=1 need=gun_siege06_trebuchet reason=paid
+61717,2,5783507,army.release,23,,army.release id=23 filled=39 cancelled=29
+61717,2,5784533,army.march,23,39,army.march id=23 n=39 at=1
+61717,2,6576605,army.release,29,,army.release id=29 filled=30 cancelled=19
+61717,2,6580709,army.march,29,30,army.march id=29 n=30 at=1
+61717,2,7507187,army.pair,41,16,army.pair id=41 n=16 need=gun_siege07_basilisk_cannon guns=0
+61717,2,7544123,army.wait_gun,41,,army.wait_gun id=41 ready=17 guns=0 need=gun_siege07_basilisk_cannon reason=paid
+61717,2,8215127,army.march,46,17,army.march id=46 n=17 at=1
+61717,2,8512667,army.wait_gun,50,,army.wait_gun id=50 ready=16 guns=0 need=gun_siege09_serpentine_cannon reason=paid
+61717,2,8568071,army.pair,50,17,army.pair id=50 n=17 need=gun_artillery08_bombard guns=1
+61718,2,5479811,army.release,21,,army.release id=21 filled=30 cancelled=46
+61718,2,5480837,army.march,21,30,army.march id=21 n=30 at=1
+61718,2,5661413,army.release,33,,army.release id=33 filled=30 cancelled=87
+61718,2,5662439,army.march,33,30,army.march id=33 n=30 at=1
+61718,2,5733233,army.release,35,,army.release id=35 filled=30 cancelled=83
+61718,2,5755805,army.march,35,30,army.march id=35 n=30 at=1
+61718,2,6584813,army.release,37,,army.release id=37 filled=30 cancelled=64
+61718,2,6586865,army.march,37,30,army.march id=37 n=30 at=1
+61718,2,6815663,army.release,42,,army.release id=42 filled=30 cancelled=47
+61718,2,6816689,army.march,42,30,army.march id=42 n=30 at=1
+61718,2,7409717,army.pair,44,30,army.pair id=44 n=30 need=gun_siege04_catapult guns=1
+61718,2,7577981,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=5
+61718,2,8158697,army.wait_gun,44,,army.wait_gun id=44 ready=55 guns=1 need=gun_siege06_trebuchet reason=paid
+61718,2,8214101,army.release,44,,army.release id=44 filled=58 cancelled=11
+61718,2,8215127,army.march,44,58,army.march id=44 n=58 at=1
+61718,2,8467523,army.release,56,,army.release id=56 filled=29 cancelled=20
+61718,2,8481887,army.march,56,29,army.march id=56 n=29 at=1
+61720,1,4788800,army.release,15,,army.release id=15 filled=30 cancelled=55
+61720,1,4812398,army.march,15,30,army.march id=15 n=30 at=1
+61720,1,5353100,army.release,22,,army.release id=22 filled=30 cancelled=46
+61720,1,5354126,army.march,22,30,army.march id=22 n=30 at=1
+61720,1,6483752,army.pair,25,30,army.pair id=25 n=30 need=gun_siege04_catapult guns=1
+61720,1,6522740,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=5
+61720,1,6790526,army.wait_gun,25,,army.wait_gun id=25 ready=59 guns=1 need=gun_siege06_trebuchet reason=paid
+61720,1,6845930,army.release,25,,army.release id=25 filled=61 cancelled=30
+61720,1,6846956,army.march,25,61,army.march id=25 n=61 at=1
+61720,1,7764200,army.release,39,,army.release id=39 filled=30 cancelled=33
+61720,1,7784720,army.march,39,30,army.march id=39 n=30 at=1
+61730,2,5006825,army.pair,20,30,army.pair id=20 n=30 need=gun_siege04_catapult guns=0
+61730,2,5180219,army.wait_gun,20,,army.wait_gun id=20 ready=36 guns=0 need=gun_siege04_catapult reason=paid
+61730,2,5307443,army.release,20,,army.release id=20 filled=41 cancelled=22
+61730,2,5308469,army.march,20,41,army.march id=20 n=41 at=1
+61730,2,5442875,army.release,23,,army.release id=23 filled=30 cancelled=70
+61730,2,5464421,army.march,23,30,army.march id=23 n=30 at=1
+61730,2,5636789,army.pair,25,30,army.pair id=25 n=30 need=gun_siege04_catapult guns=1
+61730,2,6300611,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=5
+61730,2,6322157,army.wait_gun,25,,army.wait_gun id=25 ready=56 guns=1 need=gun_siege06_trebuchet reason=paid
+61730,2,6377561,army.release,25,,army.release id=25 filled=57 cancelled=41
+61730,2,6378587,army.march,25,57,army.march id=25 n=57 at=1
+61730,2,7857053,army.release,34,,army.release id=34 filled=30 cancelled=38
+61730,2,7874495,army.march,34,30,army.march id=34 n=30 at=1
+61005,1,4901660,army.release,12,,army.release id=12 filled=30 cancelled=37
+61005,1,4902686,army.march,12,30,army.march id=12 n=30 at=1
+61005,1,5346944,army.release,17,,army.release id=17 filled=30 cancelled=40
+61005,1,5374646,army.march,17,30,army.march id=17 n=30 at=1
+61005,1,5557274,army.release,20,,army.release id=20 filled=30 cancelled=61
+61005,1,5588054,army.march,20,30,army.march id=20 n=30 at=1
+61005,1,6518636,army.pair,25,30,army.pair id=25 n=30 need=gun_siege04_catapult guns=0
+61005,1,6543260,army.wait_gun,25,,army.wait_gun id=25 ready=30 guns=0 need=gun_siege04_catapult reason=paid
+61005,1,6662276,army.release,25,,army.release id=25 filled=32 cancelled=45
+61005,1,6669458,army.march,25,32,army.march id=25 n=32 at=1
+61005,1,6963920,army.wait_gun,35,,army.wait_gun id=35 ready=30 guns=1 need=gun_siege04_catapult reason=paid
+61005,1,7014194,army.release,35,,army.release id=35 filled=33 cancelled=34
+61005,1,7044974,army.march,35,33,army.march id=35 n=33 at=1
+61005,1,7236836,army.pair,40,30,army.pair id=40 n=30 need=gun_siege04_catapult guns=0
+61005,1,7837046,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=6
+61005,1,7850384,army.wait_gun,40,,army.wait_gun id=40 ready=70 guns=0 need=gun_siege06_trebuchet reason=paid
+61008,1,4436882,army.release,15,,army.release id=15 filled=30 cancelled=18
+61008,1,4437908,army.march,15,30,army.march id=15 n=30 at=1
+61008,1,4596938,army.release,20,,army.release id=20 filled=22 cancelled=10
+61008,1,4597964,army.march,20,22,army.march id=20 n=22 at=1
+61008,1,5382854,army.release,22,,army.release id=22 filled=26 cancelled=15
+61008,1,5383880,army.march,22,26,army.march id=22 n=26 at=1
+61008,1,5603444,army.release,27,,army.release id=27 filled=30 cancelled=38
+61008,1,5616782,army.march,27,30,army.march id=27 n=30 at=1
+61008,1,6026156,army.pair,30,30,army.pair id=30 n=30 need=gun_siege04_catapult guns=1
+61008,1,6124652,army.wait_gun,30,,army.wait_gun id=30 ready=39 guns=1 need=gun_siege04_catapult reason=paid
+61008,1,6174926,army.release,30,,army.release id=30 filled=41 cancelled=22
+61008,1,6205706,army.march,30,41,army.march id=30 n=41 at=1
+61008,1,6321644,army.release,35,,army.release id=35 filled=23 cancelled=9
+61008,1,6333956,army.march,35,23,army.march id=35 n=23 at=1
+61008,1,6788474,army.pair,40,20,army.pair id=40 n=20 need=gun_siege04_catapult guns=0
+61008,1,6876710,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=5
+61008,1,6933140,army.wait_gun,40,,army.wait_gun id=40 ready=24 guns=0 need=gun_siege06_trebuchet reason=paid
+61008,1,7531298,army.release,40,,army.release id=40 filled=26 cancelled=4
+61008,1,7542584,army.march,40,26,army.march id=40 n=26 at=1
+61008,1,8023778,army.pair,49,21,army.pair id=49 n=21 need=gun_artillery08_bombard guns=1
+61008,1,8473166,army.wait_gun,49,,army.wait_gun id=49 ready=27 guns=1 need=gun_artillery08_bombard reason=paid
+61008,1,8546012,army.march,49,29,army.march id=49 n=29 at=1
+61022,1,5323346,army.release,21,,army.release id=21 filled=20 cancelled=9
+61022,1,5324372,army.march,21,20,army.march id=21 n=20 at=1
+61022,1,5563430,army.pair,27,30,army.pair id=27 n=30 need=gun_siege04_catapult guns=0
+61022,1,5645510,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=6
+61022,1,6261110,army.wait_gun,27,,army.wait_gun id=27 ready=50 guns=0 need=gun_siege06_trebuchet reason=paid
+61022,1,6371918,army.release,27,,army.release id=27 filled=53 cancelled=24
+61022,1,6372944,army.march,27,53,army.march id=27 n=53 at=1
+61022,1,6376022,army.wait_gun,30,,army.wait_gun id=30 ready=39 guns=0 need=gun_siege06_trebuchet reason=paid
+61022,1,6481700,army.release,30,,army.release id=30 filled=41 cancelled=67
+61022,1,6482726,army.march,30,41,army.march id=30 n=41 at=1
+61026,2,4595399,army.release,17,,army.release id=17 filled=30 cancelled=23
+61026,2,4596425,army.march,17,30,army.march id=17 n=30 at=1
+61026,2,5070437,army.release,24,,army.release id=24 filled=30 cancelled=60
+61026,2,5071463,army.march,24,30,army.march id=24 n=30 at=1
+61026,2,5577281,army.pair,28,30,army.pair id=28 n=30 need=gun_siege04_catapult guns=0
+61026,2,5798897,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=6
+61026,2,5799923,army.wait_gun,28,,army.wait_gun id=28 ready=60 guns=0 need=gun_siege06_trebuchet reason=paid
+61026,2,5910731,army.release,28,,army.release id=28 filled=70 cancelled=11
+61026,2,5941511,army.march,28,70,army.march id=28 n=70 at=1
+61026,2,6623801,army.wait_gun,36,,army.wait_gun id=36 ready=30 guns=1 need=gun_siege06_trebuchet reason=paid
+61026,2,6627905,army.release,36,,army.release id=36 filled=31 cancelled=39
+61026,2,6658685,army.march,36,31,army.march id=36 n=31 at=1
+61026,2,6911081,army.pair,40,30,army.pair id=40 n=30 need=gun_siege07_basilisk_cannon guns=1
+61026,2,6965459,army.wait_gun,40,,army.wait_gun id=40 ready=33 guns=1 need=gun_siege07_basilisk_cannon reason=paid
+61026,2,7020863,army.release,40,,army.release id=40 filled=35 cancelled=23
+61026,2,7051643,army.march,40,35,army.march id=40 n=35 at=1
+61031,1,6162614,army.release,27,,army.release id=27 filled=30 cancelled=75
+61031,1,6175952,army.march,27,30,army.march id=27 n=30 at=1
+61031,1,6788474,army.release,30,,army.release id=30 filled=30 cancelled=68
+61031,1,6795656,army.march,30,30,army.march id=30 n=30 at=1
+61031,1,7171172,army.pair,38,30,army.pair id=38 n=30 need=gun_siege04_catapult guns=0
+61031,1,7216316,recruit.renew,,,recruit.renew from=gun_siege04_catapult to=gun_siege06_trebuchet slots=6
+61031,1,7363034,army.wait_gun,38,,army.wait_gun id=38 ready=31 guns=0 need=gun_siege06_trebuchet reason=paid
+61031,1,8103806,army.release,38,,army.release id=38 filled=77 cancelled=24
+61031,1,8134586,army.march,38,77,army.march id=38 n=77 at=1
+61031,1,8203328,army.pair,45,62,army.pair id=45 n=62 need=gun_siege07_basilisk_cannon guns=0
+61031,1,8232056,army.wait_gun,45,,army.wait_gun id=45 ready=63 guns=0 need=gun_siege07_basilisk_cannon reason=paid
+61031,1,8816876,army.pair,48,40,army.pair id=48 n=40 need=gun_artillery08_bombard guns=1

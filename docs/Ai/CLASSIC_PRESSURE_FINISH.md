@@ -431,3 +431,63 @@ orders and samples until a difference or the common cutoff. A blank
 change time indicates agreement through the cutoff. The large new
 test removes only the temporary health print from the last rule
 and uses the current worker and defense policy.
+
+## Fresh results for the isolated shooter and fast finish
+
+Keep this rule off. **It changed no orders on the 23 usable maps.**
+All three runs on 60007 hit the same step budget at 225:48.788.
+Keep the failure visible and exclude the map. The
+[budget correction](CLASSIC_TURN_BUDGET.md) has a separate test.
+
+| Minute | Wins | Losses | Unfinished | Tied maps |
+| --- | ---: | ---: | ---: | ---: |
+| 150 | 3 | 3 | 40 | 23 |
+| 210 | 14 | 14 | 18 | 23 |
+| 300 | 17 | 17 | 12 | 23 |
+
+All 46 seat comparisons kept the same observed commands and
+trajectory through the common endpoint. There is no changed fight
+for the two-minute comparison. This answers how often the rule
+matters on these maps. It leaves the value of pressing an isolated
+tower open.
+
+### What the pushes actually fought
+
+Count each mirror once. Of 59 pushes, 30 recorded a recall.
+Two recalled for losing, 13 for recent attrition and 15 for
+falling below the original strength threshold. Only the last reason
+can enter this rule. Three of those fifteen were outside its ages.
+Twelve passed the age, size and strength conditions.
+
+Look at the last 20.52 seconds before each of the twelve recalls.
+Follow the original push including reported upgrades. In eleven
+cases two or more different enemy weapons damaged the group.
+In the twelfth, 60017 P1 at 72:49, one Spearman dealt 124 damage.
+The push was hitting **two Town Centers**, dealing 306 and 394.
+Eight members had damaged each building in the interval. They can
+change targets. Those counts alone cannot tell us which building
+a majority was targeting at the decision.
+
+The hit window uses recorded damage, including fire from sources
+that may no longer be visible. It cannot reconstruct exact targeting,
+current building health after repairs, home alarms or the sources
+known to the AI at a specific assessment. In particular it cannot
+show a fast finish simply by adding damage across the interval.
+Investigate the choice of objective and how to keep fire on it
+before making the army stay longer.
+
+[Panel](results/classic_pace_press_watch_panel.csv) ·
+[Games including errors](results/classic_pace_press_watch_games.csv) ·
+[Outcomes](results/classic_pace_press_watch_outcomes.csv) ·
+[Map pairs](results/classic_pace_press_watch_maps.csv) ·
+[Order checks](results/classic_pace_press_watch_orders.csv) ·
+[Seat comparisons](results/classic_pace_press_watch_matched.csv) ·
+[Estimates](results/classic_pace_press_watch_measures.csv)
+
+[Pushes](results/classic_pace_press_watch_pushes.csv) ·
+[Objects involved in the last exchanges](results/classic_pace_press_watch_targets.csv)
+
+Times are milliseconds. Join the object table on seed, seat and
+launch. `damage` is damage to the named object, `received` is
+damage from it to the push and `attackers` counts distinct members
+who hit it. A blank class means the replay did not identify it.

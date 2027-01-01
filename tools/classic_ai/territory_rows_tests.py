@@ -319,6 +319,15 @@ class TerritoryRowTests(unittest.TestCase):
         self.assertEqual((result["low_metal_samples"], result["enemy_copper_plus_samples"]), (1, 4))
         self.assertNotIn("metal", report.collect([("a", self.folder)])[0])
 
+    def test_closed_mine_does_not_count_as_a_raid_guard(self):
+        events = [
+            "EE-AI 11 p1 next next.print classic_lua metal.hold patch=44 kind=iron tower=33 own=0 enemy=4",
+            "EE-AI 12 p1 - next.print classic_lua metal.hold patch=22 kind=gold tower=42 own=1 enemy=2",
+            "EE-AI 13 p1 - next.print classic_lua metal.hold patch=22 n=5",
+        ]
+        self.assertEqual(report.metal_counts(events, 1, 12)["mine_guards"], 0)
+        self.assertEqual(report.metal_counts(events, 1, 13)["mine_guards"], 1)
+
     def test_reversed_seat_inverts_exchange_and_outcome(self):
         row = dict(result="win", workers="30", enemy_workers="45", military_exchange="10", net_advantage="-20")
         changed = report.orient(row, 2)

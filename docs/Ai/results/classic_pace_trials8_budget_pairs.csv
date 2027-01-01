@@ -1,0 +1,7 @@
+control,test,indications,flagged,checks,first_check,records,first_record,previous,current
+mixhhh2358,mixhhh0150,0,,2620,2234599,2119,2234485,"(2234485, 1) next next.cmd train n=1 a=1074 b=1 ids=410c0ffc first=16777297 result=ok reason=none","(2235166, 3) next next.cmd move n=15 a=54 b=54 ids=d95f9242 first=50331843 result=ok reason=none"
+mixhhh0150,mixhhh0205,0,,6334,,8944,,,
+plain2309,mixhby0150,0,,2917,2487420,2607,2486796,"(2486796, 1) next next.cmd train n=1 a=1074 b=1 ids=760c636b first=16777228 result=ok reason=none","(2487477, 3) next next.cmd attack n=1 a=16777274 b=0 ids=7f0c35c4 first=50331753 result=ok reason=none"
+mixhby0150,mixhby0205,0,,4407,3755782,5870,3755499,"(3755499, 1) next next.cmd train n=1 a=3040 b=1 ids=490c1c94 first=16777305 result=ok reason=none","(3756180, 3) next next.cmd move n=1 a=38 b=59 ids=220a105d first=50332042 result=ok reason=none"
+mixhyb2358,mixhyb0150,0,,6334,,11615,,"(5401664, 2) next next.cmd attack n=1 a=16778908 b=0 ids=5c001242 first=33556531 result=ok reason=none",
+mixhby0150,mixhby0203,0,,4789,,6720,,"(4081017, 3) next next.cmd move n=1 a=38 b=59 ids=220a105d first=50332042 result=ok reason=none",

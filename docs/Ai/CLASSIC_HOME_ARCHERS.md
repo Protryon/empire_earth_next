@@ -133,3 +133,117 @@ count treated full fishing-boat class names as military. Use the
 forms. Include the generic boat label in the separate by-attacker
 count. The revised order and boat columns leave the six selections,
 land citizen losses and military exchange unchanged.
+
+## Decision after 72 games
+
+Make the ordinary bow order available when home is under attack
+and the army has fewer than eight soldiers. Keep the eight-soldier
+threshold in a quiet town. This applies from Bronze until Renaissance.
+Use the current income, population room, availability of an idle
+producer and food for two replacement citizens. If a bow cannot be
+paid for, keep the original quotas for the other units. The change
+is in `8861d95864`.
+
+The main benefit was preserving a town under pressure. The 24 new
+maps give **no evidence of a higher win rate**. All 11 players who
+used the new rule in this sample lost in both versions. Eight held
+out longer. The mean extension was 4.76 minutes and the median
+was 41 seconds. One player held on for 25.48 extra minutes.
+
+### At the first different order
+
+In all 11 changed seats a paid standing bow was the first change.
+Seven bought the simple bowman, three bought a composite bow and
+one bought a longbow. Within ten minutes, ordinary bow orders
+rose from 50 to 113. There were 63 orders below eight and no
+`relief.train` orders on either side. The 37 other seats had
+identical commands through the common end.
+
+Totals below refer only to those 11 defenses. Median changes use
+the difference within each defense. Buildings count finished
+structures destroyed by the opponent. Troop losses and exchange
+use listed prices. Positive exchange favors the defender.
+
+| Measure | Two minutes, previous → new | Median change | Ten minutes, previous → new | Median change |
+| --- | ---: | ---: | ---: | ---: |
+| Land citizen combat deaths | 73 → 69 | 0 | 478 → 461 | −6 |
+| Citizen hires | 24 → 27 | 0 | 224 → 212 | 0 |
+| Living land workers | 1,189 → 1,189 | 0 | 950 → 974 | +3 |
+| Completed buildings lost | 61 → 57 | 0 | 279 → 252 | −1 |
+| Army | 58 → 63 | 0 | 72 → 100 | +1 |
+| Military losses | 10,095 → 10,245 | +60 | 41,915 → 42,065 | +30 |
+| Military exchange | −5,290 → −5,045 | 0 | −16,655 → −18,740 | −195 |
+
+At ten minutes the towns used an average of 326 more resources
+after subtracting stock growth, median +421. Nine spent more.
+The decline in military exchange still matters. In seven of 11
+defenses it went down. At the common end the aggregate gain in
+exchange was 10,520 but the median was −860. Use the shorter
+window to evaluate the immediate defense.
+
+### Whole games and the next age
+
+One previous-policy mirror and two substitutions per map.
+Count a substitution by the seat that ran the test script.
+At minute 150 the candidate led 12–9 with 27 open. Three
+defeats had been delayed. At 210 it was 17–17 with 14 open.
+At 300 it was 22–22 with four open. Every map had zero net
+margin at 210 and 300. A seat finishing at the time limit counts
+as open, with no estimate of its eventual winner.
+
+Across all 24 maps at common samples, including unchanged seats,
+the mean change was +2.19 land workers, +0.23 military units,
+−3.60 land citizen combat deaths, +206 metal, +313 receipts
+after stock growth, +187 raw exchange and +398 exchange adjusted
+for receipts after stock growth. All seven map medians were zero.
+
+Dark completions by the earlier endpoint of each pair went from
+42 to 43 of 48. Middle remained 35 of 48, with one later arrival.
+Renaissance went from 30 to 31. The difference in age timing was
+zero at the median, including when an unfinished advance is
+charged the time remaining to the matched end.
+
+### Check on the newer build
+
+Repeat six pressured starts that changed in the original comparison.
+Use `0e9c1517e3` and `8861d95864` against the same `3098eb7f38`
+opponent through minute 140. Treat these replays separately. The
+earlier policies chose the sample. Two games stayed identical.
+In all four others the first change was again a paid bow.
+
+* Ten minutes later completed buildings lost fell from 60 to 44.
+  Citizen deaths totaled 108 in both versions. Three towns lost
+  fewer citizens. One lost 23 more. Army counts were 67 and 69.
+* By each common end citizen deaths fell from 549 to 409. All
+  four lost fewer. There were 62 more land workers and two more
+  troops in total. Additional income of 15,159 exceeded the 9,135
+  in extra troop losses. After subtracting stock growth only 5,020
+  more resources went into use. The economy did not immediately
+  turn all the extra production into replacements.
+* Three of the four were still fighting at 140 in both versions.
+  The fourth lost at minute 112 instead of 115. The two unchanged
+  towns had already fallen.
+
+### Files
+
+[All games](results/classic_pace_home_archers_games.csv) ·
+[Map margins](results/classic_pace_home_archers_maps.csv) ·
+[Outcomes](results/classic_pace_home_archers_outcomes.csv) ·
+[Matched endpoints](results/classic_pace_home_archers_matched.csv) ·
+[Measures](results/classic_pace_home_archers_measures.csv) ·
+[All maps](results/classic_pace_home_archers_panel.csv)
+
+[First changes](results/classic_pace_home_archers_orders.csv) ·
+[Payment records](results/classic_pace_home_archers_events.csv) ·
+[Ten-minute orders](results/classic_pace_home_archers_payments.csv) ·
+[Defense windows](results/classic_pace_home_archers_windows.csv) ·
+[Age completions](results/classic_pace_home_archers_ages.csv) ·
+[Repeat checks](results/classic_pace_home_archers_checks.csv)
+
+`home` identifies the 24 new maps. `repeat` uses the six selected
+starts. In the windows table, count events from the first different
+command and read worker and army counts at the last common sample
+in each window. A 300 label always selects the earlier endpoint,
+including a defeat or the 140-minute repeat limit. `faster` gives
+seconds saved until the age or the matched endpoint. `both` gives
+seconds saved only if both completed. Other game timestamps use ms.

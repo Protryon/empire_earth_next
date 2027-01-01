@@ -1,0 +1,7 @@
+rule,seed,seat,policy,changed,through,attempt,priority,have,add,guns,guard,left,status,status_ms,first_group,first_at,first_n,first_guns,first_complete,first_dealt,first_gun_damage,first_dead,first_buildings,first_towers,first_exchange
+partial,61032,2,previous,6449381,8880431,,0,,,,,,,,,,,,,,,,,,
+partial,61032,2,current,6449381,8880431,35,1,17,8,3,12,12,army.march,6450407,35,6450407,25,3,1,7950,2889,25,1,0,-840
+partial_both,61032,2,previous,6449381,8880431,,0,,,,,,,,,,,,,,,,,,
+partial_both,61032,2,current,6449381,8880431,35,1,17,8,3,12,12,army.march,6450407,35,6450407,25,3,1,7950,2889,25,1,0,-840
+direct,61032,2,previous,6449381,8880431,,0,,,,,,,,,,,,,,,,,,
+direct,61032,2,current,6449381,8880431,35,1,17,8,3,12,12,army.march,6450407,35,6450407,25,3,1,7518,3077,25,1,0,-1200

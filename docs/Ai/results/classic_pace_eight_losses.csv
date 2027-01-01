@@ -1,0 +1,91 @@
+case,seat,attacker,start,end,citizens,boats,military,cost,structures,killers
+original,1,2,0,75,21,24,9,720,1,13*inf02_spearman 5*arch02_slinger 1*inf01_clubman
+original,1,2,75,112.5,1,0,1,120,0,1*b_guard_tower_bronze
+original,1,2,112.5,135,0,0,0,0,0,
+original,1,3,0,75,1,0,39,2530,2,1*inf04_phalanx
+original,1,3,75,112.5,12,1,21,1930,5,8*inf07_arquebus 2*gun_siege06_trebuchet 1*arch05_cross_bow
+original,1,3,112.5,135,70,5,77,6300,11,31*inf09_grenadier 19*inf08_musketeer 14*s09_royal_battleship
+original,2,1,0,75,3,0,26,1810,1,3*inf02_spearman
+original,2,1,75,112.5,1,5,0,0,1,1*cav04_bronze_spear_cavalry
+original,2,1,112.5,135,8,2,0,0,0,8*s06_middle_age_frigate
+original,2,3,0,75,7,3,49,3090,0,5*inf02_spearman 2*arch04_elephant_archer
+original,2,3,75,112.5,81,6,146,12435,53,35*gun_siege06_trebuchet 21*arch06_long_bow 9*inf05_barbarian
+original,2,3,112.5,135,101,1,5,510,75,36*gun_siege06_trebuchet 31*inf08_musketeer 14*s08_imperial_battleship
+original,3,1,0,75,0,1,26,1590,0,
+original,3,1,75,112.5,4,0,20,2230,0,2*inf06_pikeman 2*cav05_cataphract
+original,3,1,112.5,135,10,4,29,2550,6,5*gun_siege06_trebuchet 2*b_guard_tower_middle 1*s06_middle_age_frigate
+original,3,2,0,75,8,4,30,1930,0,5*inf02_spearman 2*inf01_rock_thrower 1*b_guard_tower_paleo
+original,3,2,75,112.5,0,1,49,5770,0,
+original,3,2,112.5,135,0,0,1,70,0,
+recent,1,2,0,75,31,8,23,1780,3,23*inf02_spearman 5*inf03_maceman 2*s03_copper_frigate
+recent,1,2,75,112.5,4,2,22,2855,0,4*b_guard_tower_bronze
+recent,1,2,112.5,135,0,0,30,2760,0,
+recent,1,3,0,75,7,0,34,2230,3,4*inf02_spearman 3*arch03_simple_bowman
+recent,1,3,75,112.5,20,0,52,4800,17,11*cav05_cataphract 5*cav03_horseman 4*arch05_composite_bow
+recent,1,3,112.5,135,18,0,21,1755,1,6*gun_siege09_serpentine_cannon 5*inf08_musketeer 3*inf09_grenadier
+recent,2,1,0,75,10,0,50,3230,0,5*inf02_spearman 4*b_guard_tower_copper 1*inf01_clubman
+recent,2,1,75,112.5,9,0,4,430,2,4*b_guard_tower_bronze 3*arch03_simple_bowman 2*inf04_phalanx
+recent,2,1,112.5,135,13,0,25,2010,6,7*inf04_phalanx 6*gun_siege04_catapult
+recent,2,3,0,75,6,4,38,2810,0,3*inf02_spearman 1*inf01_clubman 1*s04_bronze_frigate
+recent,2,3,75,112.5,87,18,192,13575,43,24*gun_siege06_trebuchet 17*arch06_long_bow 15*inf06_pikeman
+recent,2,3,112.5,135,67,12,100,8220,25,29*inf09_grenadier 16*inf08_musketeer 9*gun_siege06_trebuchet
+recent,3,1,0,75,8,2,28,1850,0,8*inf02_spearman
+recent,3,1,75,112.5,11,0,26,2640,0,7*cav03_horseman 3*cav04_bronze_spear_cavalry 1*b_guard_tower_bronze
+recent,3,1,112.5,135,2,0,3,360,0,2*cav04_bronze_spear_cavalry
+recent,3,2,0,75,6,0,25,2260,0,3*b_guard_tower_paleo 1*inf01_clubman 1*inf02_spearman
+recent,3,2,75,112.5,0,0,79,8250,0,
+recent,3,2,112.5,135,0,2,48,4345,2,
+blue,1,2,0,75,29,21,16,1150,5,11*inf02_spearman 9*inf01_clubman 8*arch03_simple_bowman
+blue,1,2,75,112.5,0,0,3,190,0,
+blue,1,2,112.5,135,1,5,1,250,1,1*s07_renaissance_battleship_galleon
+blue,1,3,0,75,14,0,35,2480,1,9*inf02_spearman 3*arch03_simple_bowman 2*b_guard_tower_copper
+blue,1,3,75,112.5,37,7,50,6350,51,15*cav05_cataphract 9*inf06_pikeman 7*cav06_knight
+blue,1,3,112.5,135,0,21,1,250,3,
+blue,2,1,0,75,13,0,28,1930,0,9*inf02_spearman 4*arch03_simple_bowman
+blue,2,1,75,112.5,3,0,0,0,0,3*gun_siege04_catapult
+blue,2,1,112.5,135,0,0,0,0,1,
+blue,2,3,0,75,6,1,23,1750,0,5*inf02_spearman 1*arch03_simple_bowman
+blue,2,3,75,112.5,53,14,161,11660,17,19*cav07_royal_cuirassier_sword 9*cav06_knight 8*s05_byzantine_battleship_septrireme
+blue,2,3,112.5,135,12,3,141,10160,7,7*s07_renaissance_battleship_galleon 3*gun_siege06_trebuchet 2*cav07_royal_cuirassier_sword
+blue,3,1,0,75,5,3,9,540,1,3*inf02_spearman 2*inf01_clubman
+blue,3,1,75,112.5,0,0,39,4360,0,
+blue,3,1,112.5,135,0,0,3,750,0,
+blue,3,2,0,75,8,0,13,970,0,3*b_guard_tower_copper 2*inf02_spearman 1*b_guard_tower_paleo
+blue,3,2,75,112.5,1,0,68,6305,0,1*s04_bronze_frigate
+blue,3,2,112.5,135,6,0,43,5450,1,6*s07_renaissance_battleship_galleon
+rivals,1,2,0,75,6,18,36,2150,0,2*inf01_clubman 1*inf02_spearman 1*inf01_rock_thrower
+rivals,1,2,75,112.5,3,7,5,1250,1,3*s04_bronze_frigate
+rivals,1,2,112.5,135,0,0,0,0,0,
+rivals,1,3,0,75,40,0,36,2550,9,23*inf02_spearman 7*inf04_phalanx 4*gun_siege04_catapult
+rivals,1,3,75,112.5,114,8,0,0,35,51*gun_siege04_catapult 35*inf04_phalanx 17*inf04_javelin
+rivals,1,3,112.5,135,0,0,0,0,0,
+rivals,2,1,0,75,6,0,38,2290,0,5*inf02_spearman 1*inf01_clubman
+rivals,2,1,75,112.5,0,0,0,0,0,
+rivals,2,1,112.5,135,0,0,0,0,0,
+rivals,2,3,0,75,3,12,54,3710,3,3*inf04_phalanx
+rivals,2,3,75,112.5,101,2,268,19865,61,29*arch05_cross_bow 20*inf05_pilum 17*gun_siege06_trebuchet
+rivals,2,3,112.5,135,182,4,46,3940,117,88*arch05_cross_bow 40*gun_siege06_trebuchet 28*inf09_grenadier
+rivals,3,1,0,75,0,2,15,900,0,
+rivals,3,1,75,112.5,0,0,0,0,0,
+rivals,3,1,112.5,135,0,0,0,0,0,
+rivals,3,2,0,75,8,0,40,2890,0,4*inf01_clubman 2*b_guard_tower_paleo 2*arch02_slinger
+rivals,3,2,75,112.5,0,1,75,6580,1,
+rivals,3,2,112.5,135,0,0,23,1990,0,
+ordinary,1,2,0,75,20,0,32,1920,0,10*inf02_spearman 8*arch02_slinger 2*inf01_rock_thrower
+ordinary,1,2,75,112.5,2,0,17,1140,2,1*arch03_simple_bowman 1*inf04_phalanx
+ordinary,1,2,112.5,135,4,0,4,280,2,3*b_guard_tower_bronze 1*inf05_barbarian
+ordinary,1,3,0,75,23,0,24,1620,4,9*inf02_spearman 5*arch03_simple_bowman 3*inf01_clubman
+ordinary,1,3,75,112.5,41,0,75,6890,9,9*gun_siege06_trebuchet 8*cav05_cataphract 7*inf06_pikeman
+ordinary,1,3,112.5,135,15,0,44,3775,7,12*gun_siege06_trebuchet 3*arch06_long_bow
+ordinary,2,1,0,75,20,0,47,2820,1,15*inf02_spearman 3*inf01_clubman 2*s03_copper_frigate
+ordinary,2,1,75,112.5,2,0,16,1465,0,2*inf04_phalanx
+ordinary,2,1,112.5,135,0,0,11,660,1,
+ordinary,2,3,0,75,8,0,9,910,2,6*inf02_spearman 1*inf01_clubman 1*arch03_simple_bowman
+ordinary,2,3,75,112.5,34,0,80,6260,13,13*gun_siege06_trebuchet 12*cav04_war_elephant 5*inf04_phalanx
+ordinary,2,3,112.5,135,10,0,68,5765,2,9*arch06_long_bow 1*gun_siege06_trebuchet
+ordinary,3,1,0,75,2,0,5,300,0,2*inf02_spearman
+ordinary,3,1,75,112.5,0,0,59,5535,1,
+ordinary,3,1,112.5,135,0,0,13,890,0,
+ordinary,3,2,0,75,2,4,9,540,0,1*inf01_clubman 1*b_guard_tower_copper
+ordinary,3,2,75,112.5,0,18,39,5980,1,
+ordinary,3,2,112.5,135,6,9,21,1950,2,3*inf05_barbarian 3*inf05_viking

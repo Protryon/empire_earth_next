@@ -1,0 +1,172 @@
+# Getting two guns behind the escort
+
+When a second gun takes a direct melee hit, let it cross behind its
+own escort even if another gun is still moving. Keep a single
+intercept target for the troops. This addresses a specific problem
+in the [one-gun withdrawal](CLASSIC_GUN_SCREEN.md).
+
+## The order that went missing
+
+The old rescue scan returned on the first threat it recognized and
+the group could remember only one landing tile. A hit on a second
+weapon could go unanswered even with an open escape route. That
+gun could also lose its movement order on the next assessment if
+some other gun owned the landing record.
+
+Track accepted moves by gun within the group. Give a move priority
+over normal aiming only while that weapon is still travelling to
+the same destination under the same group objective. Stop on
+arrival, on a changed order or on a new objective. An existing
+single-gun record remains readable. Do not send more troops after
+the second attacker. Every new crossing still needs a fresh hit,
+a nearby melee threat, an escort capable of fighting it and a safe
+accessible landing on explored ground.
+
+The [Lua checks](../../tools/classic_ai/siege_tests.lua) exercise
+two simultaneous hits, a hit one second into a crossing, separate
+arrivals, a previous save record and a replacement destination.
+The simultaneous case failed on the previous release at the second
+gun's order. Existing cases cover rejected moves and unsafe landings.
+
+## First try the alternatives on the battlefield
+
+Use `9dd62fbcf9` with the paid PGO simulator. Swap only
+`siege.lua`. Compare each battle against the same attack with the
+same starting state on the other policy. The three sets in
+[escort_screen.py](../../tools/classic_ai/battles/escort_screen.py)
+give 144 pairs per rule, five game minutes each.
+
+* **Phalanx** has 48 positions with 30 or 36 infantry, four or six
+  guns, two ages, cavalry and mixed attacks, optional towers and walls.
+* **Approaches** adds 60 positions with different ground, formations
+  and reinforcement timing.
+* **Charge** uses 36 positions with the actual mixed march orders
+  from three campaign battles. The defenders hunt the guns.
+
+The baseline rows agree between runs on every audited field.
+Verify every `fort.screen` report against an accepted move for
+that gun and destination on that tick. Check the damage and losses
+of individual guns against the independent battle score.
+
+| Total across 144 positions | Existing | Anticipate approach | Independent moves |
+| --- | ---: | ---: | ---: |
+| Positions with different orders | — | 103 | 46 |
+| Accepted crossings | 280 | 369 | 339 |
+| Guns credited with damage after moving | 217 | 262 | 266 |
+| Damage by guns | 703,625 | 690,599 | 711,042 |
+| Guns lost | 409 | 408 | 399 |
+| Total attackers lost, including guns | 3,323 | 3,369 | 3,293 |
+| Mobile defenders killed | 3,236 | 3,221 | 3,234 |
+| Towers destroyed | 154 | 153 | 155 |
+| Raw military exchange | −16,430 | −21,440 | −12,500 |
+| Positions cleared | 106 | 105 | 107 |
+
+A later hit may be an earlier shot already in flight. Multiple hit
+records from one impact can include splash damage. Count actual
+damage and survivors separately. These scenarios share rosters,
+ground and formations, so the totals describe this test suite.
+
+### Why wait for the hit
+
+The alternative at `8597455f66` compared two visible positions of an
+enemy melee unit within six tiles. Move when the projected line of
+travel came within two tiles of a gun. It saved twelve guns on
+Phalanx and cleared two more positions. On Approaches it cost five
+guns. On Charge it cost another six and **76 more attackers overall**.
+Keep this anticipation rule off. The earlier attempt at
+`edd1f8d1d6` looked for the enemy's target ID. Enemy orders are
+private and none of its 48 Phalanx positions changed an order.
+
+### Where separate moves helped
+
+| Set | Guns lost | Total losses | Gun damage | Exchange change | Cleared |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Phalanx | 168 → 162 | 1,279 → 1,247 | 278,016 → 281,866 | +2,910 | 27 → 27 |
+| Approaches | 165 → 163 | 1,447 → 1,445 | 311,539 → 314,442 | +810 | 47 → 48 |
+| Charge | 76 → 74 | 597 → 601 | 114,070 → 114,734 | +210 | 32 → 32 |
+
+At `8c7f74301c`, ten positions lost fewer guns and one lost more.
+Exchange improved in 22 and fell in 12. Total gun damage rose even
+though 25 positions did less and 19 did more. All these medians
+were zero. The narrow reason to adopt the change is that individual
+guns can take a valid move, with fewer losses in each of the three
+sets. This does not establish a higher match win rate.
+
+[Battle pairs](results/classic_pace_paired_guns_cases.csv) ·
+[Individual guns](results/classic_pace_paired_guns_units.csv) ·
+[Unavailable enemy orders](results/classic_pace_paired_guns_visibility.csv)
+
+The two branches are `early` and `each`. Match by branch, set and
+adjacent index. The even row uses the existing orders and the odd
+row the trial orders. Each pair has the same initial fingerprint.
+Times are milliseconds. The gun table records initial gun IDs,
+the first crossing, first and last hit times and death where seen.
+
+## Campaign check
+
+Freeze `3350507905` against `9dd62fbcf9` on 61901–61924. Use both
+resource settings, ordinary Classic permissions and Prehistoric
+starts. Run the mirror and both seat changes through minute 300.
+Count maps equally, including unchanged starts. Report the 150, 210
+and 300 minute outcomes. Identify the first different order and the
+original column, then check losses, damage, completed buildings and
+military exchange two, five and ten minutes later. Separate the
+short tactical effect from the later economy and war.
+
+## Decision and campaign pilot
+
+Enable the independent moves. The single-gun return in the rescue
+scan dropped valid movement opportunities even when a different
+weapon needed cover. The tests show fewer gun losses under each
+battle setup and better early survival in campaign fighting.
+The full 24-map test above is still running.
+
+For a direct comparison use the earlier
+[release columns](CLASSIC_RELEASE_COLUMNS.md). Look for full
+ten-minute observations starting before minute 133 with at least
+two guns and at least two guns lost. Of 106 matching columns on
+47 seats, 50 had already crossed behind an escort at least once.
+Rank by distinct guns moved, then number of moves, then guns lost.
+Take the first eight distinct maps and replay from Prehistoric to
+minute 136. This selects a problem on purpose. Do not use the
+success rate to estimate the average over maps.
+
+Use `19f2858516` against `3098eb7f38` with the opponent fixed at
+`2b8e411853`. The normal paid PGO simulator ran all eight cleanly.
+Five changed. On all five the first different tick had an extra
+accepted one-gun move. Check unit ID, selection hash and destination.
+The column had the same roster at departure in both games.
+Count from that decision, including members who later changed
+assignments. Track replacements on upgrade.
+
+| Minutes | Gun losses | Total losses | Gun damage | Completed buildings destroyed | Raw exchange |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | 12 → 8 | 38 → 37 | 6,096 → 10,464 | 1 → 2 | −1,880 → −255 |
+| 5 | 12 → 14 | 44 → 61 | 24,405 → 22,187 | 1 → 5 | −2,350 → −2,760 |
+| 10 | 16 → 16 | 70 → 71 | 25,186 → 23,084 | 1 → 6 | −4,460 → −2,660 |
+
+At ten minutes the exchange improved for all five columns, by
+260 at the median. Gun damage fell in three, with a median change
+of −56. None destroyed a tower. They killed 21 enemy land workers,
+down from 28. Three of the five individual guns that received the
+first extra move were dead at two minutes, down from four. All five
+were dead on both policies by ten minutes. Their own two-minute
+damage rose from 1,893 to 2,827.
+
+Over the whole battlefront the attacking side lost five land workers
+in the ten-minute windows, down from 26. Other troops were fighting
+elsewhere, so keep those totals separate from the original column.
+Additional survival at two minutes does not guarantee that the gun
+gets home. Look at disengagement once it has crossed the escort.
+
+[Order checks](results/classic_pace_paired_guns_checks.csv) ·
+[Crossings](results/classic_pace_paired_guns_moves.csv) ·
+[First extra move](results/classic_pace_paired_guns_direct.csv) ·
+[Original columns](results/classic_pace_paired_guns_departures.csv) ·
+[Buildings](results/classic_pace_paired_guns_buildings.csv) ·
+[All units](results/classic_pace_paired_guns_windows.csv)
+
+The `300` follow-up uses the earlier game end or pilot limit.
+The `alarm` field in this shared window format records the first
+difference in milliseconds. The baseline and trial labels are
+`previous` and `current`.

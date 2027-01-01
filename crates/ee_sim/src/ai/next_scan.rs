@@ -157,13 +157,21 @@ pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>
     UnitView::from_world_handle(world, target)
 }
 
+/// A hunter can be attacking or gathering an animal. Missing targets stay unclassified.
+pub(super) fn targets_animal(world: &crate::World, citizen: &UnitView<'_>) -> bool {
+    citizen_target(world, citizen)
+        .filter(UnitView::is_unit)
+        .and_then(|u| u.class_in(world))
+        .is_some_and(|k| k.family() == ee_data::known::family::ANIMAL)
+}
+
 #[test]
 fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
     let (id, citizen) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    let (_, prey) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (target, prey) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.active_goal = Some(goal);
     world.goals_mut().get_mut(goal).unwrap().state =
@@ -174,6 +182,20 @@ fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
     let citizen = UnitView::from_world_handle(&world, citizen).unwrap();
     assert_eq!(citizen_target(&world, &citizen).unwrap().key(), prey);
     assert!(citizen_target(&crate::World::new(), &citizen).is_none());
+    assert!(!targets_animal(&world, &citizen));
+
+    let key = citizen.key();
+    let class = crate::ids::ClassId::new(3);
+    let unit = world.units_mut().get_mut(target).unwrap();
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    unit.unit.unit_class = Some(class);
+    for (family, hunting) in [(ee_data::known::family::BUILDING, false), (ee_data::known::family::ANIMAL, true)] {
+        let mut data = crate::world::UnitClass::new();
+        data.fields.family = family;
+        world.unit_classes_mut().insert(class, data);
+        let c = UnitView::from_world_handle(&world, key).unwrap();
+        assert_eq!(targets_animal(&world, &c), hunting);
+    }
 }
 
 impl Scan {

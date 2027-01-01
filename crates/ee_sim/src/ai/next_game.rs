@@ -1630,10 +1630,7 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
             }
         }
         Some(EEUnitGoalKind::kGoalAttackUnit) => {
-            let animal = super::next_scan::citizen_target(world, c)
-                .and_then(|t| t.class_in(world))
-                .is_some_and(|k| k.family() == known::family::ANIMAL);
-            if animal {
+            if super::next_scan::targets_animal(world, c) {
                 2
             } else {
                 11

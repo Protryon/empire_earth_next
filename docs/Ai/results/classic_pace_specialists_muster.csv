@@ -1,0 +1,8 @@
+model,seed,seat,policy,ms,group,event,formed,detail
+repeat1755,60709,2,original,11622473,74,army.attack,11622473,id=74 kind=0 mission=2 target=1 size=12 held=0 slots=12 str=32 sea=357 air=229 airslots=0 goal=27 carriers=0
+repeat1755,60709,2,original,12549977,74,strategy.cancel,11622473,id=74 have=10 need=12 why=stalled
+repeat1755,60709,2,fixed,11622473,74,army.attack,11622473,id=74 kind=0 mission=2 target=1 size=12 held=0 slots=12 str=32 sea=357 air=229 airslots=0 goal=27 carriers=0
+wave1745,60709,2,original,11735333,61,army.attack,11735333,id=61 kind=0 mission=2 target=1 size=15 held=0 slots=15 str=29 sea=182 air=279 airslots=0 goal=25 carriers=0
+wave1745,60709,2,original,12508937,61,strategy.cancel,11735333,id=61 have=8 need=12 why=stalled
+wave1745,60709,2,fixed,11735333,61,army.attack,11735333,id=61 kind=0 mission=2 target=1 size=15 held=0 slots=15 str=29 sea=182 air=279 airslots=0 goal=25 carriers=0
+wave1745,60709,2,fixed,11896415,61,army.release,11735333,id=61 filled=12 cancelled=3

@@ -982,6 +982,63 @@ local function finish_dodges(view, memory)
     if not next(active) then memory.militia.dodging = nil end
 end
 
+-- Siege can kill a worker before the usual reaction to a hit.
+-- Withdraw only the miners still at this deposit. A tower beside
+-- the ore may be inside the same gun's range.
+local function shelter_mine(memory, death, gun)
+    local jobs = memory.rm and memory.rm.mine_orders
+    local id = jobs and jobs[death.unit]
+    if not id or not death.x or not death.y or not memory.cp or memory.t.deathmatch
+            or (memory.cp.era or 0) < ERA.copper or not gun or not gun.player
+            or gun.player <= 0 or gun.player == memory.me or (memory.allies or {})[gun.player]
+            or (gun.range or 0) < RANGED_REACH or not siege_weapon(gun) then return end
+    local site = R.unit(id)
+    if not site or not near(site, death.x, death.y, MINE_RADIUS) then return end
+
+    local crew = {}
+    for _, key in ipairs(ai.units{category="citizen", near={site.x, site.y, MINE_RADIUS}}) do
+        if key ~= death.unit and jobs[key] == id then
+            local u = R.unit(key)
+            if u and not u.inside and u.held == "lua" and u.action == "gather" and u.target == id then
+                crew[#crew + 1] = u
+            end
+        end
+    end
+    if #crew < 2 then return end
+
+    local cover = {}
+    for _, key in ipairs(ai.units{category="building", built=true, near={site.x, site.y, 16}}) do
+        local tower = R.unit(key)
+        if tower and (tower.attack or 0) > 0 and tower.type:find("^b_guard_tower_") then
+            local dist = R.d2(site.x, site.y, tower.x, tower.y)
+            if dist >= 4^2 and dist <= 16^2
+                    and R.d2(gun.x, gun.y, tower.x, tower.y) * 10000 > (gun.range + 100)^2 then
+                cover[#cover + 1] = {tower=tower, dist=dist}
+            end
+        end
+    end
+    table.sort(cover, function(a,b)
+        if a.dist ~= b.dist then return a.dist < b.dist end
+        return a.tower.id < b.tower.id
+    end)
+    for _, option in ipairs(cover) do
+        local ids, tower = {}, option.tower
+        for _, u in ipairs(crew) do
+            if ai.reach(u.x, u.y, tower.x, tower.y) and R.travel_clear(memory, u, tower, "return", true) then
+                ids[#ids + 1] = u.id
+            end
+        end
+        if #ids >= 2 then
+            local code, _, sent = R.return_crew(memory, ids, tower.x, tower.y)
+            if code == "ok" and sent == #ids then
+                print(string.format("classic_lua mine.pull site=%d kind=%s at=%d,%d gun=%d tower=%d to=%d,%d ids=%s",
+                    id, site.kind, site.x, site.y, gun.id, tower.id, tower.x, tower.y, table.concat(ids, ",")))
+            end
+            return
+        end
+    end
+end
+
 -- The micro step answers hits on citizens and fishing boats.
 function M.on_events(memory, events, time)
     local personality = memory.t ~= nil and memory.t.personality or nil
@@ -994,6 +1051,9 @@ function M.on_events(memory, events, time)
     -- even if a soldier also hits the same worker.
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
+        if (e.kind == "created" or e.kind == "swapped") and e.type and e.type:match("^s%d%d?_") then
+            print(string.format("classic_lua vessel.%s id=%d name=%s", e.kind, e.new or e.unit, e.type))
+        end
         -- An epoch upgrade replaces even an unfinished tower. Keep the
         -- original foundation linked to later shots and building losses.
         if (e.kind == "swapped" or e.kind == "built") and e.type
@@ -1023,6 +1083,7 @@ function M.on_events(memory, events, time)
         -- A lethal first hit can remove the worker before ai.unit returns it.
         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
             local a = ai.unit(e.killer)
+            shelter_mine(memory, e, a)
             if enemy_guard_tower(memory, a) then
                 R.note_tower(memory, a, time, e.unit)
             end
@@ -1195,16 +1256,20 @@ local function exposed_cutter(view, rm, u)
         or view.time >= rm.ashore[u.id] - R.SHORE_REST_MS + RECALL_MS)
 end
 
-local function shelter_cutters(view, memory, rm, exposed, ship)
+local function shelter_cutters(view, memory, rm, exposed, ship, blocked)
     local x, y, tx, ty = exposed.x, exposed.y, view.town_x, view.town_y
     if R.d2(x, y, tx, ty) < 6^2 or R.d2(ship.x, ship.y, tx, ty) <= R.d2(x, y, ship.x, ship.y) then return end
     local ids = {}
     for _, id in ipairs(ai.units{category="citizen", near={x, y, 3}}) do
         local u = R.unit(id)
-        if exposed_cutter(view, rm, u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
-                and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
-            ids[#ids+1] = id
-            if #ids == 4 then break end
+        if not blocked[id] and exposed_cutter(view, rm, u) and near(u, x, y, 3)
+                and R.d2(u.x, u.y, tx, ty) >= 5^2 then
+            if ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
+                ids[#ids+1] = id
+                if #ids == 4 then break end
+            else
+                blocked[id] = true
+            end
         end
     end
     if #ids == 0 then return end
@@ -1365,6 +1430,10 @@ local function shore_watch(view, memory, rm)
             or not memory.t.personality.naval_flee or memory.t.island or memory.t.planets or memory.t.deathmatch
             or view.stock.wood < R.SHORE_WOOD or #rm.lists.wood < rm.wanted.wood + 8 then return end
     local ships = ai.seen{enemy=true, armed=true, category="ship", near={view.town_x, view.town_y, 48}}
+    -- Overlapping crews can include the same worker under several ships.
+    -- Every approach leads to the same home tile. A move ends this review,
+    -- and the next review starts with a fresh route check.
+    local blocked = {}
     for _, id in ipairs(ships) do
         local ship = R.unit(id)
         if ship and (ship.range or 0) > 0 then
@@ -1376,7 +1445,7 @@ local function shore_watch(view, memory, rm)
                 local u = R.unit(uid)
                 if exposed_cutter(view, rm, u) and (u.hp or 0) > 0 and damage >= u.hp * 100
                         and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2 then
-                    local sent = shelter_cutters(view, memory, rm, u, ship)
+                    local sent = shelter_cutters(view, memory, rm, u, ship, blocked)
                     if sent ~= nil then return sent end
                 end
             end

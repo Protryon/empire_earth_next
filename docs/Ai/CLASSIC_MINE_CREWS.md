@@ -6,6 +6,91 @@ future age was enough to keep a town waiting. The normal opening
 also reserved its early exception to the center limit for players
 who could fill the extra seats instantly.
 
+## Full comparison without grants
+
+In the [24-map comparison](#eight-unseen-starts-with-no-grants)
+all 72 games finished or reached the limit without an interruption.
+Both sides had full costs, no free garrison credit and no
+full-map vision. Compare `06be6ebc17` with `6d2f73561a` from
+Prehistoric. Take the last common half-minute sample for each
+substitution against the previous policy's mirror. Average both
+seats on each map before counting signs and taking medians.
+
+The rule won **23, lost 16 and left nine games open** at minute
+300. Seven maps improved, 13 tied and four declined. The two-sided
+map sign test gives 0.549. The clearer result was economic. The
+typical map gained both carried metal and bonus credit. Raw
+deliveries account for about 68% of the mean increase.
+
+| Measure | Previous mean | Current mean | Mean change | Median change | Maps up / down |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Metal carried | 37,592 | 40,224 | +2,632 | +1,162 | 15 / 9 |
+| Metal bonus | 6,411 | 7,668 | +1,257 | +818 | 17 / 7 |
+| Metal credited | 44,003 | 47,892 | +3,889 | +2,490 | 15 / 9 |
+| Metal loads with at least 25% bonus | 1,453 | 1,769 | +316 | +218 | 18 / 6 |
+| Citizens ordered into garrisons | 118.0 | 121.1 | +3.1 | +8.3 | 15 / 8 |
+| Citizens entering garrisons | 69.0 | 73.2 | +4.2 | +2.3 | 14 / 8 |
+| Citizen hires | 307.7 | 299.3 | −8.3 | −14.0 | 10 / 14 |
+| Land workers | 97.1 | 125.8 | +28.7 | +30.3 | 17 / 7 |
+| Land workers killed in combat | 141.0 | 101.8 | −39.1 | −38.0 | 7 / 17 |
+| Army | 61.5 | 66.8 | +5.3 | +4.3 | 13 / 11 |
+| Receipts less positive stock growth | 125,714 | 132,725 | +7,011 | +5,212 | 16 / 8 |
+| Raw military exchange | +197 | +1,860 | +1,663 | +1,856 | 13 / 11 |
+| Exchange adjusted for receipts less positive stock growth | −592 | +4,233 | +4,826 | +1,670 | 13 / 11 |
+
+Count accepted garrison orders in workers, including repeated
+assignments. Count arrivals using the off-map removal record.
+Reconcile raw loads plus bonuses against each seat's running
+metal total. The `spent` column in the crew data also includes
+consumption of opening stock. The release statistic `used` only
+credits spending from new deposits, following the
+[stockpile rule](CLASSIC_RELEASE_CLAIMS.md#all-maps-at-matched-times).
+
+### Early army size
+
+All 48 pairs reached a common minute 90. At minute 60 the
+average change was +209 metal, +1.5 land workers and −2.4 troops.
+At 90 it was +576 metal, +8.1 workers and −0.6 troops. The army
+median at 90 fell by five. Sixteen maps had fewer troops, seven
+more and one tied. All seats reached Bronze in both versions.
+The mean was 21 seconds earlier, the map median one second later.
+Keep monitoring exposed openings even when late economies grow.
+
+[Games](results/classic_pace_unassisted_games.csv) ·
+[Outcomes](results/classic_pace_unassisted_outcomes.csv) ·
+[Paired times](results/classic_pace_unassisted_effects.csv) ·
+[Summary](results/classic_pace_unassisted_summary.csv) ·
+[Income by time](results/classic_pace_unassisted_samples.csv) ·
+[Crew totals](results/classic_pace_unassisted_end.csv) ·
+[Crew distributions](results/classic_pace_unassisted_stats.csv)
+
+### Default when every seat costs a citizen
+
+`85f6dc56c4` applies the rule to standard land openings without
+free garrison credit. It keeps both existing permission settings
+unchanged. A full metal crew can justify a new drop-off during
+recruitment from Stone through Bronze with at least 44 workers
+on land and no home alarm. The same rule allows a busy mine
+above the early limit during Stone and Copper. To reserve that
+optional promotion, require three spare workers within 16 tiles,
+or fewer if the town needs fewer. Use the same route checks for
+qualification and dispatch. The ordinary garrison order can draw
+idle or waiting workers from the existing wider recruitment area.
+Only arrivals complete a seat. Leave active miners working.
+See the [promotion checks](../../tools/classic_ai/promotion_tests.lua).
+
+### Replay checks
+
+Run [six starts](results/classic_pace_unassisted_verify.csv) to
+minute 91. In four games without grants, compare the cleaned-up
+rule on the same frozen parent (`000db01400`) to the tested
+`06be6ebc17`. For both seats on 61401 with the usual Classic
+permissions, compare `85f6dc56c4` with the previous factory
+budget build. All 38,424 state checks and 45,358 command and
+sample records match their respective references. The four
+frozen replays check the implementation change. The two regular
+games check that the new exception stays inactive with grants.
+
 ## Game eight
 
 Use the [same setup and Blue replacement](CLASSIC_GAME_8.md) with

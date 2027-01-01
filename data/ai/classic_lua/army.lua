@@ -1491,17 +1491,25 @@ end
 
 M.escort_class = escort_class
 
+-- Specialists already chosen for this fight count towards the size
+-- of the escort. Keep their slots even though they are not candidates
+-- to replace with a gun or the default recruit.
+local function specialist(c)
+    return (c.ai_kind == KIND_SPECIAL or c.ai_kind == KIND_ANTI_TANK)
+        and c.category == "soldier" and (c.attack or 0) > 0 and (c.speed or 0) > 0
+end
+
 -- Preserve the requested land strength in slots and keep every held
 -- fighter. For a fortified target, give part of that order to ranged
 -- siege. Too many requests for engines can leave them without an escort.
 local function plan_battery(view, target, sel)
-    local held, guns, bombards = 0, 0, 0
+    local held, guns, bombards, dedicated = 0, 0, 0, 0
     local ranged, other, fighters = {}, {}, {}
     for _, u in ipairs(sel.held) do
         if TAC.SIEGE[u.type] then
             guns, held = guns + 1, held + 1
             if u.type == T.BOMBARD then bombards = bombards + 1 end
-        elseif domain_of(cls(u.type)) == "land" and favorite_land_ok(u.type) then
+        elseif domain_of(cls(u.type)) == "land" and (favorite_land_ok(u.type) or specialist(cls(u.type))) then
             held = held + 1
         end
     end
@@ -1510,10 +1518,11 @@ local function plan_battery(view, target, sel)
         if domain_of(c) == "land" then
             if TAC.SIEGE[name] then ranged[#ranged+1] = i
             elseif c.ai_kind == KIND_SIEGE then other[#other+1] = i
+            elseif specialist(c) then dedicated = dedicated + 1
             elseif favorite_land_ok(name) then fighters[#fighters+1] = i end
         end
     end
-    local strength = held + #ranged + #other + #fighters
+    local strength = held + dedicated + #ranged + #other + #fighters
     if strength < 12 or (guns + #ranged + #other == 0 and not R.known_fortification(target)) then return end
     local weapon, epoch
     local partner, use_long = T.bombard_partner[view.era], false
@@ -1747,7 +1756,11 @@ function M.finish_battery(view, memory, g, list, used)
     if view.era < ERA.bronze or view.era > ERA.industrial then return end
     local missing = {}
     for _, sl in ipairs(g.slots) do
-        if sl.asked and TAC.SIEGE[sl.c] then missing[#missing+1] = sl.c end
+        -- A home alarm pauses payment. The formation still needs the
+        -- pair it asked for before responding to the alarm.
+        if (sl.asked or g.breach and sl.asked_t) and TAC.SIEGE[sl.c] then
+            missing[#missing+1] = sl.c
+        end
     end
     if #missing == 0 or not U.hire_for_jobs(memory) then return end
     local team = ai.get(g.units, {"type", "inside"})
@@ -1760,6 +1773,15 @@ function M.finish_battery(view, memory, g, list, used)
         end
     end
     -- Keep the full request. Only the first pair can delay departure.
+    -- The unit tree can change before purchasing renews the slots
+    -- later in this turn. Check the same trainable replacement here
+    -- without changing the order book or spending anything.
+    if g.breach and guns < 2 then
+        for i, name in ipairs(missing) do
+            local current = U.successor(name)
+            if current and TAC.SIEGE[current] then missing[i] = current end
+        end
+    end
     if guns < 2 and (g.march_size or view.time - g.phase_t < 240000 or view.time < (g.gun_collect_until or 0)) then
         local function wait(name, reason)
             if not g.waited_for_gun then
@@ -2979,7 +3001,7 @@ function M.on_course(memory, g)
     return true
 end
 
-local function update_groups(view, memory)
+local function update_groups(view, memory, column_ready)
     local mem = army(memory)
     local returned
     -- (the transports the crossings hold, for the ferries)
@@ -3041,7 +3063,8 @@ local function update_groups(view, memory)
                         all = false
                     end
                 end
-                if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0 then
+                if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0
+                        and (not column_ready or column_ready(view, memory, g)) then
                     g.phase = "task"
                     assign_task(view, memory, g)
                 end
