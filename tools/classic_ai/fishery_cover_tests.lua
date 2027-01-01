@@ -112,11 +112,51 @@ local function patrol(px, kind, extra)
     task(view,m,g)
     assert(g.x==px and g.y==2 and g.task==kind, g.x)
     if kind=="defend" then assert(g.radius==12) end
+    return g
 end
 patrol(42,"defend") -- nearest member of the closer of two equal clusters
 x=54; patrol(54,"defend"); x=99 -- the chosen point already covers it
 patrol(99,"defend",{units={1,2,3,4}})
-patrol(99,"defend",{sub=true})
+function ai.unit(id) assert(id==1) return {type="submarine"} end
+local memory=ai.memory
+local guns={}
+function ai.memory(q)
+    assert(q.buildings and q.armed and q.enemy)
+    return guns
+end
+function ai.class(t) assert(t=="tower") return {range=800} end
+local dangerous=false
+function ai.can_hurt(t,u) assert(t=="tower" and u=="submarine") return dangerous end
+assert(not patrol(99,"defend",{sub=true}).route)
+guns={{id=81,type="tower",x=72,y=4}}
+assert(not patrol(99,"defend",{sub=true}).route)
+dangerous=true
+assert(not patrol(99,"defend",{units={1,2,3,4}}).route)
+local sub=patrol(99,"defend",{sub=true})
+assert(sub.route and sub.route_avoid==12)
+local move=get(get(require("lib.groups").step,"group_step"),"move")
+local calls,orders=0,{}
+function ai.route(cx,cy,tx,ty,q)
+    assert(tx==99 and ty==2)
+    calls=calls+1
+    if calls==3 then assert(not q.sea and q.avoid==8) return nil end
+    assert(q.sea and q.avoid==12)
+    if calls==1 then return {{46,2},{72,18},{99,2}} end
+end
+function ai.move(ids,tx,ty)
+    assert(ids[1]==1)
+    orders[#orders+1]={tx,ty}
+end
+move(sub,45,2,99,2,false)
+assert(calls==1 and orders[1][1]==72 and orders[1][2]==18)
+move(sub,72,18,99,2,false)
+assert(calls==1 and orders[2][1]==99)
+view.time=view.time+31000
+move(sub,72,18,99,2,false)
+assert(calls==2 and orders[3][1]==99) -- fallback when no water path was returned
+move({units={1},route=true,way_t=0},90,2,99,2,false)
+assert(calls==3 and orders[4][1]==99) -- land routes keep their original options
+ai.memory=memory
 work=851; patrol(99,"defend"); work=0
 view.era=ERA.atomic_ww1; patrol(99,"defend"); view.era=ERA.bronze
 pick=20; patrol(66,"attack") -- remembered enemy

@@ -2325,6 +2325,13 @@ local function assign_sea_task(view, memory, g)
         set_place(g, "defend", rx, ry, GUARD_RADIUS, 0)
         why = "return"
     end
+    -- A safe destination can still take a submarine past a hostile
+    -- tower. Route its movement legs while a known battery can hit it.
+    if g.sub then
+        local u = g.units[1] and R.unit(g.units[1])
+        g.route = u and #require("classic_lua.coast").batteries(u.type) > 0
+        g.route_avoid = 12
+    end
     g.task_t = view.time
     g.task_check = view.time + ai.random(10, 120) * 1000
     print(string.format("classic_lua army.task id=%d mission=%d %s at=%d,%d units=%d navy", g.id, g.mission, why, g.x,

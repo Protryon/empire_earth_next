@@ -964,7 +964,11 @@ end
 local function routed(g, cx, cy, x, y)
     local now = ai.time()
     if g.path == nil or g.path_tx ~= x or g.path_ty ~= y or now - (g.path_t or 0) >= 30000 then
-        local path = ai.route(cx, cy, x, y, {avoid = g.route_avoid or 8})
+        local path = ai.route(cx, cy, x, y, {avoid = g.route_avoid or 8, sea = g.sub or nil})
+        if g.sub and not g.path and path and #path > 0 then
+            print(string.format("classic_lua sea.route id=%d via=%d,%d at=%d,%d to=%d,%d waypoints=%d",
+                g.id, path[1][1], path[1][2], cx, cy, x, y, #path))
+        end
         g.path, g.path_tx, g.path_ty, g.path_t, g.path_k = {}, x, y, now, 1
         if path ~= nil then
             for k, w in ipairs(path) do
