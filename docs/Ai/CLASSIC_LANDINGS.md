@@ -600,15 +600,16 @@ granted in the game runs below.
 * Give a complete convoy a clear sea lane even if the air is contested.
   Check the actual channel for threats. A gun on the coast can be a
   target for supporting fire before the transports leave.
-* To fly, require a visible landing zone, at least two covering aircraft
-  and no known enemy that could shoot down the helicopters along the
+* To fly, require a visible landing zone, at least two nearby ships
+  or aircraft capable of engaging fighters, and no known enemy
+  that could shoot down the helicopters along the
   route. Check again while airborne. A complete flight can look for an
   alternative beach on the same island.
 * If neither can carry the force alone, use both when both routes
   qualify. Assign each passenger once. Both groups aim for the same
   beach. If conditions change, recall endangered transports without
   pulling troops already ashore back across the water.
-* A destroyer screens the approach. Do not commit cruisers to a
+* An available destroyer screens the approach. Do not commit cruisers to a
   known submarine contact just to get more air cover. On land,
   available missile submarines can engage visible anti-tank guns or
   artillery near the troops. A home emergency can reclaim the escort.
