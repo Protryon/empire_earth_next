@@ -4,6 +4,7 @@ local G = require("lib.groups")
 local weapon = require("lib.tactics").SIEGE
 local M = {}
 local OPENING_MS = 180000
+local VOLLEY_MS = 25000
 
 local function d2(x, y, a, b)
     return (a-x)*(a-x) + (b-y)*(b-y)
@@ -32,6 +33,14 @@ function M.raid_goal(g, now)
     if line and line.firing and same_goal(g, line)
             and now-line.firing <= 2200 and now-line.last <= 14000 then return line end
     if hole and same_goal(g, hole) and now < (g.advance_until or 0) then return hole end
+end
+
+-- Keep the last assignment long enough to recognize an escort
+-- whose guns have just fallen. A wall order cannot qualify it.
+function M.recent_tower(g, now)
+    local line = g.line
+    return line and line.gun and line.id and not line.wall and line.firing and same_goal(g, line)
+        and now - line.firing <= VOLLEY_MS
 end
 
 -- An opening only applies to this approach. A second wall behind
@@ -379,7 +388,7 @@ function M.battery(g, recs, view)
     check_opening(g, now)
     if #recs < 2 then return end
     local line = g.line
-    if line and (not same_goal(g, line) or now-line.last > 25000) then
+    if line and (not same_goal(g, line) or now-line.last > VOLLEY_MS) then
         g.line, line = nil, nil
         g.retry_at = now + 10000
     end

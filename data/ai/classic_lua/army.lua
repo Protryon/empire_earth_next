@@ -2925,15 +2925,16 @@ function M.has_breach_unit(g)
     return false
 end
 
--- Pull a small territory force out of armed building fire. Keep a
--- breach attempt together while it has its own artillery, ram or
--- Sampson in the field. A hit elsewhere cannot recall this group.
+-- A large force can still overrun a lightly defended site. After
+-- losing the last gun in a tower attack, pull its escort back on
+-- the next building hit. Any remaining breach unit keeps it there.
 function M.tower_shot(view, memory, g)
     if not view.guard_hits or not memory.t or g.phase ~= "task" or g.task ~= "attack" or g.mission ~= 2
         or g.sea or g.air or g.spaceship or g.crossing or not g.cx or view.town_x < 0
         or view.era < ERA.copper or view.era > ERA.industrial
         or memory.t.deathmatch or memory.t.island or memory.t.planets
-        or #g.units > 16 or d2(g.cx, g.cy, view.town_x, view.town_y) <= GUARD_RADIUS^2 then return end
+        or d2(g.cx, g.cy, view.town_x, view.town_y) <= GUARD_RADIUS^2
+        or (#g.units > 16 and not SIEGE.recent_tower(g, view.time)) then return end
     for _, id in ipairs(g.units) do
         if view.guard_hits[id] then
             if M.has_breach_unit(g) then return end
@@ -3021,6 +3022,11 @@ local function update_groups(view, memory, column_ready)
             if hit then
                 print(string.format("classic_lua army.recall id=%d n=%d hit=%d by=%d at=%d,%d", g.id, #g.units,
                     hit, view.guard_hits[hit], g.cx, g.cy))
+                if #g.units > 16 then
+                    local line = g.line
+                    print(string.format("classic_lua army.last_gun id=%d gun=%d tower=%d elapsed=%d",
+                        g.id, line.gun, line.id, view.time - line.firing))
+                end
                 -- Walk home in legs. A stalled formation gets a direct
                 -- order to the town after three minutes.
                 g.phase, g.phase_t = "recover", view.time

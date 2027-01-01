@@ -141,6 +141,35 @@ a.cover_n=1
 assert(sent(16,until_ms-1)==14)
 mem,a,g=mission(17)
 assert(not hit())
+-- A large escort must have been firing on a tower for this
+-- objective, lost its final breach weapon and been hit itself.
+local line = {task=g.task, gx=g.x, gy=g.y, gun=54, id=99, wall=false, firing=view.time}
+g.line = line
+assert(hit()==1)
+view.guard_hits = {[18]=99}
+assert(not hit())
+view.guard_hits = {[1]=89}
+assert(hit()==1) -- the second tower is still firing
+for _, field in ipairs({"task","gx","gy","firing","id","gun"}) do
+    local before=line[field]
+    line[field]=nil
+    assert(not hit(), field)
+    line[field]=before
+end
+line.wall=true
+assert(not hit())
+line.wall=false
+line.firing=view.time-25001
+assert(not hit())
+line.firing=view.time-25000
+assert(hit()==1)
+for _, name in ipairs({"gun_siege04_catapult", "inf02_sampson", "siege04_ram", "artillery"}) do
+    records[17].type=name
+    assert(not hit())
+end
+spawn(17)
+g.line=nil
+view.guard_hits = {[1]=99}
 g.units[17]=nil
 assert(hit()==1)
 update(view,mem)
