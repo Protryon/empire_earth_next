@@ -141,6 +141,19 @@ function R.travel_clear(_, w) return w.id == 20 end
 R.begin_step(view)
 assert(B.find_site(view,m,T.C.navy_yard) == 480)
 
+do
+    local used, place = ai.used, ai.can_place
+    -- A crowded coast can reject all 128 sites before reaching the
+    -- builder check. The scan must still respect the turn budget.
+    local denied = 0
+    ai.can_place = function() denied = denied + 1 return false end
+    ai.used = function() return denied < 3 and 0 or 1700000, 2000000 end
+    R.begin_step(view)
+    assert(B.find_site(view,m,T.C.navy_yard) == nil)
+    assert(denied == 8, "do not scan every unusable tile on a busy turn")
+    ai.used, ai.can_place = used, place
+end
+
 -- On a Modern deathmatch island, a legal shallow site can trap
 -- a large ship. Score only charted water and keep all ordinary
 -- reach, safety and turn limits in force.
@@ -167,4 +180,5 @@ ai.can_place = can_place
 ai.used = function() return 1560001, 2000000 end
 assert(yard(true,true)==10, "keep the best site so far when the search runs out of time")
 ai.used = nil
+
 print("Classic shore builder choice ok")

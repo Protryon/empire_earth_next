@@ -406,3 +406,35 @@ turns and needs its own checks on ordering and availability.
 
 [Five replay checks](results/classic_pace_turn_fleet_61522.csv) ·
 [Decisions and budget probes](results/classic_pace_turn_fleet_orders.csv)
+
+## Age requirements on a crowded shore
+
+In the [guard release](CLASSIC_RELEASE_GUARD.md#results-on-the-frozen-maps)
+on 63232 P1, the search for two missing age requirements ran into
+the two-million-instruction limit at 17,153,588 ms. The coast search
+compares candidate tiles with existing docks. Those comparisons can
+reject many sites without ever reaching a placement probe. The
+placement counter alone could not bound that work.
+
+Change `9ec4fc3cde` checks the turn's instruction share before
+another eligible building search. Above 78% it uses the candidates
+already found. If none fit it leaves a cursor just before the next
+untested entry. The next call wraps through the list from there.
+Inside the coast search, check before each block of eight sites
+and stop above 82%, preserving any usable fallback. Tests include
+the two limits, resumption and a shore too crowded to make a probe.
+
+Repeat the original High game on the same simulator. Use
+`82d0246caf` with only this change for P1 and `6c4e5e7d48`
+for P2. Both runs reached 18,000,252 ms. The original logged one
+budget error and the replay none. At the offending step the replay
+recorded the deferred search with cursor 13028.
+
+The first 20,125 simulation checks agreed through 17,184,612 ms,
+including the random state and unit checksum. Ignore the separate
+AI memory hash for this comparison. The first 60,054 commands and
+samples in sequence matched. The repair order at 17,184,836 ms
+broke the match, roughly 31 seconds **after** the interrupted step.
+The repaired run had 63,947 commands against the original 64,073,
+with 1,202 samples each. Keep it as a recovery check only. No result
+on this map enters the release estimate.

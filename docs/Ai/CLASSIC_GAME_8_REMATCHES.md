@@ -156,3 +156,96 @@ collection on land, fishing, citizen losses and the wait for farms.
 A [later rematch of the same opening](CLASSIC_GAME_8_COLUMNS.md) follows
 Blue's catapults and escorts through two attacks, the capture of a mine
 and deliveries to a new settlement.
+
+## After game eight on fresh Continental maps
+
+The later package won 17, lost seven and left eight open against
+the playtest AI. The clearest improvement was in worker survival and
+metal supply. Results on Low were close. We still need to understand
+why the larger armies at the end often had less fighting strength.
+
+Use `e01b328c62` for the playtest package and `8b98ac7243` for
+the later one, including the [barracks change](CLASSIC_FRONTLINE_UPGRADES.md).
+This predates the crowded-shore fix. Use the archived PGO executable,
+rules and [paired setup](CLASSIC_WOODLINE.md#sixteen-fresh-maps).
+Play a mirror and both seat orders of the challenge on 65401–65416.
+Small Continental, Medium, random civilizations, Prehistoric start,
+High on seed remainders 0 and 3 modulo four and Low otherwise.
+Both sides had the same Classic permissions as the two computers
+in game eight, including `sees_all=1` and `fills_garrison=1`. The
+logs show `cheats=none` and full prices. The permissions are separate
+from those settings.
+All 48 games passed the script, setup and trace checks. No exclusions.
+This tests the whole change since the playtest in ordinary 1v1
+matches. The three-player rematches above answer the geography question.
+
+| Check | Wins | Losses | Open | Maps ahead / even / behind |
+| --- | ---: | ---: | ---: | ---: |
+| 150 min | 3 | 2 | 27 | 1 / 15 / 0 |
+| 210 min | 10 | 5 | 17 | 5 / 10 / 1 |
+| 300 min | 17 | 7 | 8 | 7 / 8 / 1 |
+| Low at 300 | 7 | 6 | 3 | 1 / 6 / 1 |
+| High at 300 | 10 | 1 | 5 | 6 / 2 / 0 |
+
+Score a win +1, a loss −1 and an open game zero. Average both
+challenge seats on each map. The mean at 300 minutes was +0.3125,
+median zero. The mean stayed between +0.267 and +0.367 when dropping
+any one map. The two-sided sign test on the eight nonzero maps
+gives p = 0.070. The resource split covers only eight maps each.
+
+### When the difference appeared
+
+Match the challenger to its own seat in the playtest mirror. Average
+the two differences on each map before summarizing. At minute 90 the
+new policy had collected more metal on 14 maps. Bronze arrived a
+median of 40 seconds sooner, averaging 140 seconds sooner. The
+opening gain in workers was uneven, particularly on Low.
+
+| Change | Mean | Median | Maps up / down |
+| --- | ---: | ---: | ---: |
+| Workers at 60 min | +3.3 | +6.5 | 9 / 7 |
+| Workers at 90 min | +6.3 | +0.75 | 8 / 7 |
+| Metal at 90 min | +1,026 | +989 | 14 / 2 |
+| Armed land units at 90 min | −2.7 | −5.25 | 6 / 9 |
+| Armed land strength at 90 min | +13,211 | +34,827 | 10 / 6 |
+| Epoch at the final paired sample | +0.69 | +0.75 | 11 / 2 |
+| Workers | +40.3 | +46.5 | 15 / 1 |
+| Workers killed | −56.3 | −63.25 | 2 / 14 |
+| Army | +10.8 | +5.75 | 10 / 6 |
+| Army strength | −299,306 | −491,734 | 6 / 10 |
+| Military exchange | +2,437 | −471 | 7 / 9 |
+| Exchange adjusted for spending | +5,441 | +1,049 | 10 / 6 |
+| Metal | +4,809 | +4,123 | 14 / 2 |
+| Deposits | +19,244 | +16,064 | 14 / 2 |
+| Increase in stores | +10,856 | +9,648 | 13 / 3 |
+| Increase in stored wood | +1,259 | +1,524 | 10 / 6 |
+| Spending | +8,388 | +7,061 | 12 / 4 |
+
+Rows from epoch onward use the last shared sample in each seat pair.
+More than half the extra deliveries went into stock. Only 12% of
+that extra stock was wood. Spending is deposits less stock growth.
+Raw exchange counts enemy military losses less ours at replacement
+cost. The adjusted figure accounts for how quickly the two sides can
+replace them. Track the raw cost for tactics and the adjusted cost for
+strategy. Army strength at the end includes the other military
+branches, unlike the land count at minute 90.
+
+On Low at minute 90 the mean changes were −2.4 workers, −6.4 armed
+land units and +290 metal. On High they were +15.1, +1.1 and +1,762.
+By the final shared sample Low still gained 23.6 workers on average,
+but spending was up only 3,600 versus 13,176 on High. Check which
+resource stalled replacements in Low towns. Narrow losses from
+these maps can suggest follow-up tests, but should stay separate
+from independent comparisons.
+
+The repeat panel is fixed at 65501–65516 with the same policies,
+runner, scoring and stock rotation. Keep the two sets separate in
+the report and show all maps together as a secondary summary.
+
+[Games](results/classic_pace_eight_since_games.csv) ·
+[Effects](results/classic_pace_eight_since_effects.csv) ·
+[Outcomes](results/classic_pace_eight_since_outcomes.csv) ·
+[First orders](results/classic_pace_eight_since_decisions.csv) ·
+[Final paired changes](results/classic_pace_eight_since_summary.csv) ·
+[Seat changes by time](results/classic_pace_eight_since_timing.csv) ·
+[Timing by stock](results/classic_pace_eight_since_clocks.csv)

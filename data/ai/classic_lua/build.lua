@@ -1397,7 +1397,10 @@ local function find_shore_site(view, memory, class)
         and view.era >= ERA.atomic_modern
     local best
     local crew, leads, origin
-    for _, s in ipairs(sites) do
+    for i, s in ipairs(sites) do
+        -- Even rejected sites compare against every existing port.
+        -- Cap that scan too, including coasts with no placeable tile.
+        if i % 8 == 1 and require("lib.groups").over_share(820) then break end
         local x, y = s[1], s[2]
         local clearance = 76
         for _, u in ipairs(docks) do
