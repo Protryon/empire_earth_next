@@ -72,6 +72,19 @@ class WaveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             waves.score(self.case, self.ready + select + self.finish)
 
+    def test_sweep_needs_a_local_observation(self):
+        case = waves.Wave(3592, 50, "limited", "fighters", "carrier", sweep=True)
+        self.assertEqual(case.seconds, case.wait + 600)
+        select = message("select route=mixed visible=1 cover=2 aa=- gun=-")
+        close = message("sweep ms=180010 why=close near=1")
+        row = waves.score(case, self.ready + close + select + self.finish)
+        self.assertEqual((row["wait"], row["sweep"], row["near"]), (180010, "close", 1))
+        for token in ("", close*2, close.replace("near=1", "near=0"),
+                      close.replace("close", "timeout"), close.replace("close", "contact"),
+                      close.replace("180010", "160000")):
+            with self.assertRaises(ValueError):
+                waves.score(case, self.ready + token + select + self.finish)
+
     def test_two_landed_tactics_can_still_lose_troops(self):
         row = waves.score(self.case, self.ready + self.finish)
         self.assertEqual((row["ships"], row["aircraft"]), (3, 6))

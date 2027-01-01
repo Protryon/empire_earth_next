@@ -18,18 +18,20 @@ local function close(a, b, t, radius)
 end
 
 local function protection(x, y)
-    local n = 0
+    local n, close_in = 0, false
     for _, id in ipairs(ai.units{armed=true,near={x,y,14}}) do
         local u = ai.unit(id)
         if u and u.player == ai.me() and not u.inside and ai.can_hurt(u.type, FIGHTER) then
             local c = ai.class(u.type)
             if c and (c.category == "ship" or c.category == "air") then
-                n = n+1
-                if n >= 2 then return n end
+                n = math.min(2, n+1)
+                local dx, dy = u.x-x, u.y-y
+                if dx*dx+dy*dy <= 16 then close_in = true end
+                if n >= 2 and close_in then break end
             end
         end
     end
-    return n
+    return n, close_in
 end
 
 -- A clear-looking beach in the fog is insufficient for aircraft.
@@ -38,7 +40,8 @@ end
 function M.survey(home, zone, ship, aircraft)
     local t = ai.tile(zone.x, zone.y)
     local seen = t and t.visible or false
-    local risk = {visible=seen, cover=protection(zone.x, zone.y), sea=true}
+    local cover, near = protection(zone.x, zone.y)
+    local risk = {visible=seen, cover=cover, near=near}
     local stats = {}
     for _, enemy in ipairs(ai.memory{armed=true, enemy=true}) do
         local name = enemy.type
@@ -58,6 +61,17 @@ function M.survey(home, zone, ship, aircraft)
     risk.air = seen and not risk.aa and risk.cover >= 2
     risk.sea = not risk.gun
     return risk
+end
+
+-- Sight of the shore does not mean that submerged ships have
+-- been spotted. If a screen is on its way, give it a chance to
+-- reach the water first. Do not chase anti-air fire for a closer look.
+function M.swept(risk)
+    if risk.aa then return "contact" end
+    if risk.cover >= 2 and risk.visible then
+        if risk.gun then return "contact" end
+        if risk.near then return "close" end
+    end
 end
 
 -- The escort can turn for fuel while the first passengers are

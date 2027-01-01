@@ -20,8 +20,8 @@ local units = {}
 for i, k in ipairs({"tank","foot","cannon","scout","outpost","tank","tank"}) do
     units[i]={type=k,player=1}
 end
-units[55] = {player=1,type="escort"}
-units[56] = {player=1,type="fighter"}
+units[55] = {player=1,type="escort",x=43,y=20}
+units[56] = {player=1,type="fighter",x=44,y=20}
 units[57] = {player=2,type="fighter"}
 units[59] = {player=1,type="aa"}
 units[88] = {player=1,cargo=1,x=42,y=20}
@@ -46,6 +46,9 @@ ai = {
 }
 local function assess() return R.survey(home,zone,"ship","heli") end
 assert(assess().air and assess().sea)
+assert(not R.swept(assess()))
+units[55].x=46
+assert(R.swept(assess())=="close")
 seen=false
 assert(not assess().air and assess().sea)
 seen=true
@@ -54,6 +57,7 @@ assert(assess().cover==1 and not assess().air)
 units[56].inside=nil
 enemies={{type="sub",x=25,y=32}, {type="fighter",x=50,y=39}}
 assert(assess().air and not assess().sea and assess().gun=="sub")
+assert(R.swept(assess())=="contact")
 enemies={{type="aa",x=38,y=32}, {type="sub",x=63,y=20}}
 assert(not assess().air and assess().aa=="aa" and assess().sea)
 -- A threat behind the embarkation point or past the beach counts

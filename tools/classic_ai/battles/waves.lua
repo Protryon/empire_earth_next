@@ -353,6 +353,14 @@ function M.step(view, m)
     if view.time < spec.wait then return {} end
     if not m.ids then
         m.release = spec.wait
+        if spec.sweep == 1 then
+            local route = require("lift")
+            local status = route.survey(m.a, m.b, SHIP, LIFT)
+            local why = route.swept(status)
+            if not why and view.time < spec.wait + 90000 then return {} end
+            m.release = view.time
+            print(string.format("wave.sweep ms=%d why=%s near=%d",view.time,why or "timeout",status.near and 1 or 0))
+        end
         if spec.confirm == 1 then
             local ready = cleared(m)
             if not ready and view.time < spec.wait + 180000 then return {} end

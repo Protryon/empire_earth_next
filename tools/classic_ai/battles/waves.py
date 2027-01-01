@@ -44,7 +44,7 @@ METRICS = ("ms first peak last halfway landed assembled lost home other aboard "
            "ships_lost aircraft_lost deployed escorts_lost carrier_lost").split()
 COLUMNS = ["seed", "version", "n", "route", "defense", "cover", "ships", "aircraft", "result",
            "wait", "cleared", "release", "probe", "scout_lost", "advance", "arrival",
-           "selected", "visible", "covering", "aa", "gun", "recalled", "sea", "air", *METRICS]
+           "selected", "visible", "covering", "aa", "gun", "recalled", "sweep", "near", "sea", "air", *METRICS]
 
 
 @dataclass(frozen=True)
@@ -59,13 +59,14 @@ class Wave:
     confirm: bool = False
     spotter: bool = False
     advance: str = "beach"
+    sweep: bool = False
     guard_upgrades = True
     gun_levels = range_trial = False
     epoch = 11
 
     @property
     def seconds(self):
-        return self.wait + 510 + (180 if self.confirm else 0)
+        return self.wait + 510 + (180 if self.confirm else 90 if self.sweep else 0)
 
     @property
     def wait(self):
@@ -90,7 +91,7 @@ class Wave:
                     defense=self.defense, defender=defender,
                     batteries=batteries, cover=self.cover, escort=escort, support=support,
                     wait=self.wait * 1000, confirm=int(self.confirm), spotter=int(self.spotter),
-                    patrol=int(self.defense in PATROL), advance=self.advance)
+                    patrol=int(self.defense in PATROL), advance=self.advance, sweep=int(self.sweep))
 
 
 def score(case, trace):
@@ -171,6 +172,22 @@ def score(case, trace):
             raise ValueError("movement during hold")
         decision = dict(selected=route, visible=visible, covering=covering, aa=s["aa"], gun=s["gun"],
                         recalled=recalls)
+    sweeps = [msg for msg in logs if msg.startswith("sweep ")]
+    if len(sweeps) != int(case.sweep):
+        raise ValueError("missing or duplicate sweep")
+    if sweeps:
+        record = dict(token.split("=", 1) for token in sweeps[0].split()[1:])
+        why, near, ms = record["why"], int(record["near"]), int(record["ms"])
+        if not selections or near not in (0, 1) or ms < wait or why not in ("close", "contact", "timeout"):
+            raise ValueError("invalid sweep")
+        if why == "close" and not (near and visible and covering >= 2):
+            raise ValueError("escort has not reached the shore")
+        if why == "contact" and s["aa"] == s["gun"] == "-":
+            raise ValueError("no contact")
+        if why == "timeout" and ms < wait + 90000:
+            raise ValueError("early timeout")
+        decision.update(sweep=why, near=near)
+        wait = ms
     return dict(row, result=fields["result"], sea=fields["sea"], air=fields["air"], **decision,
                 advance=case.advance, arrival=arrival[0] if arrival else 0,
                 probe=probes[0] if probes else 0, scout_lost=int(case.spotter) - sum(scout),
@@ -204,6 +221,7 @@ def main():
     parser.add_argument("--preparation", type=int, default=0, help="extra seconds of support before boarding")
     parser.add_argument("--confirm", action="store_true", help="wait until the attacker sees the tower is gone")
     parser.add_argument("--spotter", action="store_true", help="send a scout after the guns stop firing")
+    parser.add_argument("--sweep", action="store_true", help="allow the escort to reach the shore before choosing")
     parser.add_argument("--advance", choices=("beach", "together", "ahead"), default="beach",
                         help="place cruisers off the beach or send them from home at boarding or at startup")
     args = parser.parse_args()
@@ -221,8 +239,10 @@ def main():
         parser.error("a spotter requires --confirm")
     if args.advance != "beach" and set(args.cover) - {"cruiser", "cruisers"}:
         parser.error("the approach test needs cruiser cover")
+    if args.sweep and (args.confirm or set(args.routes) - set(DECISIONS) or "none" in args.cover):
+        parser.error("sweep needs a decision and escorts, without tower confirmation")
     cases = [Wave(*values, preparation=args.preparation, confirm=args.confirm, spotter=args.spotter,
-                  advance=args.advance)
+                  advance=args.advance, sweep=args.sweep)
              for values in product(*fields, versions)]
     out = args.out.resolve()
     files = controller(args.prior_navy)
