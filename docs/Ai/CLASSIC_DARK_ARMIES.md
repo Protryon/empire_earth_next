@@ -109,3 +109,6 @@ The raw outcome field is from the attacker's perspective.
 [Defenders](results/classic_pace_chariots_summary.csv) ·
 [Each matchup](results/classic_pace_chariots_raids.csv) ·
 [All 3,184 fights](results/classic_pace_chariots_fights.csv)
+
+A second independent run of the 1,152 full-army fights with the same
+seeds reproduced the entire engagement table byte for byte.

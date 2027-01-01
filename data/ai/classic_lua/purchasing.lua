@@ -4220,7 +4220,8 @@ local function middle_conversion(view, memory, t, why)
     return false
 end
 
--- Four archers already in the fight can benefit from one purchase.
+-- One upgrade benefits every existing bowman on the line. Count
+-- the whole roster when the alarm sounds, including troops away.
 -- Only the gold saved for the next age can yield to this line order.
 local function protect_bows(view, memory, t)
     if not t.conversions or (view.era ~= ERA.dark and view.era ~= ERA.middle)

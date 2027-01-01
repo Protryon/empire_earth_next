@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Upgrade defending archers and recruit Flaming Arrows](CLASSIC_ARCHER_DEFENSE.md) | `c196c26d95` and `603d2d4e87` | In 24 selected defenses, 87 more bow kills and 101 fewer citizen deaths after 20 minutes. The powered classes were absent from standing orders in all 28 eligible towns. | Default. Longer exchanges were mixed. Measure mounted counters separately. |
 | [Start looking for food before the hiring pause](CLASSIC_FOOD_SEARCH.md) | `6c3f7411ae` | On twelve new maps, first delivery 22 seconds sooner on average and more workers on ten maps at minute 80. Copper earlier on nine maps and later on three. Blue lost its fishery in the first game-eight repeat. | Default. 11–10 with three open so far. Keep escort and dock changes experimental. |
 | [Resume tower searches and protect choke builders](CLASSIC_TOWER_SEARCH.md) | `d4a4611fdd` and `32e2398262` | On nine new maps, long funded waits fell from 33 to 15. In eight selected towns, repeat losses at the same site fell from 11 to one. | Default. Long-term strength and the collapse on 63405 need follow-up. |
 | [Respond to clustered artillery](CLASSIC_GUN_PAIRS.md) | `c4016fff2a` | 25 changed battles of 32 selected. At five minutes 84 fewer citizen deaths and two more military deaths. The army was smaller after twenty minutes. | Default. First six fresh maps had the same winners. Full series in progress. |

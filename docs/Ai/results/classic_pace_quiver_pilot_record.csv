@@ -1,0 +1,172 @@
+variant,seed,seat,policy,ms,record
+aim0818,62401,1,previous,4205006,next next.cmd research n=1 a=5080 b=1 ids=5e0f63a3 first=16777844 result=ok reason=none
+aim0818,62401,1,previous,4205006,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=7
+aim0818,62401,1,previous,5885594,next next.cmd research n=1 a=6080 b=1 ids=a60988fb first=16778812 result=ok reason=none
+aim0818,62401,1,previous,5885594,line.paid id=6080 name=long_bow_upgrade epoch=5 units=13
+aim0818,62401,1,current,4205006,next next.cmd research n=1 a=5080 b=1 ids=5e0f63a3 first=16777844 result=ok reason=none
+aim0818,62401,1,current,4205006,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=7
+aim0818,62401,1,current,5346944,bow.convert tech=6080 have=13 gold=394 need=55
+aim0818,62401,1,current,5346944,next next.cmd research n=1 a=6080 b=1 ids=5e0f63a3 first=16777844 result=ok reason=none
+aim0818,62401,1,current,5346944,line.paid id=6080 name=long_bow_upgrade epoch=5 units=13
+aim0818,62409,1,previous,5884568,next next.cmd research n=1 a=5080 b=1 ids=9b0b0aaa first=16777515 result=ok reason=none
+aim0818,62409,1,previous,5884568,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=6
+aim0818,62409,1,previous,5956388,next next.cmd research n=1 a=6080 b=1 ids=9b0b0aaa first=16777515 result=ok reason=none
+aim0818,62409,1,previous,5956388,line.paid id=6080 name=long_bow_upgrade epoch=5 units=6
+aim0818,62409,1,current,5408504,bow.convert tech=5080 have=6 gold=962 need=65
+aim0818,62409,1,current,5408504,next next.cmd research n=1 a=5080 b=1 ids=9b0b0aaa first=16777515 result=ok reason=none
+aim0818,62409,1,current,5408504,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=6
+aim0818,62409,1,current,5897906,next next.cmd research n=1 a=6080 b=1 ids=9b0b0aaa first=16777515 result=ok reason=none
+aim0818,62409,1,current,5897906,line.paid id=6080 name=long_bow_upgrade epoch=5 units=5
+aim0818,62415,2,previous,5655257,next next.cmd research n=1 a=5080 b=1 ids=a30d1a07 first=33555448 result=ok reason=none
+aim0818,62415,2,previous,5655257,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=3
+aim0818,62415,2,previous,6317027,next next.cmd research n=1 a=6080 b=1 ids=a30d1a07 first=33555448 result=ok reason=none
+aim0818,62415,2,previous,6317027,line.paid id=6080 name=long_bow_upgrade epoch=5 units=3
+aim0818,62415,2,current,5048891,bow.convert tech=5080 have=6 gold=440 need=65
+aim0818,62415,2,current,5048891,next next.cmd research n=1 a=5080 b=1 ids=a30d1a07 first=33555448 result=ok reason=none
+aim0818,62415,2,current,5048891,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=6
+aim0818,62415,2,current,5638841,next next.cmd research n=1 a=6080 b=1 ids=b60558f0 first=33555605 result=ok reason=none
+aim0818,62415,2,current,5638841,line.paid id=6080 name=long_bow_upgrade epoch=5 units=8
+aim0818,62420,1,previous,5417738,next next.cmd research n=1 a=5080 b=1 ids=700ac6f9 first=16777478 result=ok reason=none
+aim0818,62420,1,previous,5417738,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=16
+aim0818,62420,1,previous,7508726,next next.cmd research n=1 a=6080 b=1 ids=190a3e04 first=16777641 result=ok reason=none
+aim0818,62420,1,previous,7508726,line.paid id=6080 name=long_bow_upgrade epoch=5 units=10
+aim0818,62420,1,current,5417738,next next.cmd research n=1 a=5080 b=1 ids=700ac6f9 first=16777478 result=ok reason=none
+aim0818,62420,1,current,5417738,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=16
+aim0818,62420,1,current,6970076,bow.convert tech=6080 have=15 gold=245 need=55
+aim0818,62420,1,current,6970076,next next.cmd research n=1 a=6080 b=1 ids=700ac6f9 first=16777478 result=ok reason=none
+aim0818,62420,1,current,6970076,line.paid id=6080 name=long_bow_upgrade epoch=5 units=15
+aim0818,62427,1,previous,6819254,next next.cmd research n=1 a=5080 b=1 ids=630f6b82 first=16777843 result=ok reason=none
+aim0818,62427,1,previous,6819254,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=6
+aim0818,62427,1,previous,6947504,next next.cmd research n=1 a=6080 b=1 ids=630f6b82 first=16777843 result=ok reason=none
+aim0818,62427,1,previous,6947504,line.paid id=6080 name=long_bow_upgrade epoch=5 units=5
+aim0818,62427,1,current,5064794,bow.convert tech=5080 have=5 gold=691 need=65
+aim0818,62427,1,current,5064794,next next.cmd research n=1 a=5080 b=1 ids=630f6b82 first=16777843 result=ok reason=none
+aim0818,62427,1,current,5064794,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=5
+aim0818,62427,1,current,7411256,next next.cmd research n=1 a=6080 b=1 ids=630f6b82 first=16777843 result=ok reason=none
+aim0818,62427,1,current,7411256,line.paid id=6080 name=long_bow_upgrade epoch=5 units=5
+line0818,62503,1,current,7500518,bow.convert tech=5080 have=4 gold=153 need=65
+line0818,62503,1,current,7500518,next next.cmd research n=1 a=5080 b=1 ids=360d91ab first=16778060 result=ok reason=none
+line0818,62503,1,current,7500518,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+line0818,62506,2,current,5713739,bow.convert tech=5080 have=12 gold=82 need=65
+line0818,62506,2,current,5713739,next next.cmd research n=1 a=5080 b=1 ids=d70efee3 first=33555124 result=ok reason=none
+line0818,62506,2,current,5713739,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=12
+line0818,62506,2,current,7162451,bow.convert tech=6080 have=6 gold=957 need=55
+line0818,62506,2,current,7162451,next next.cmd research n=1 a=6080 b=1 ids=6104d321 first=33555774 result=ok reason=none
+line0818,62506,2,current,7162451,line.paid id=6080 name=long_bow_upgrade epoch=5 units=6
+line0818,62507,1,previous,9008738,next next.cmd research n=1 a=5080 b=1 ids=060d461b first=16778140 result=ok reason=none
+line0818,62507,1,previous,9008738,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=7
+line0818,62507,1,previous,9065168,next next.cmd research n=1 a=6080 b=1 ids=560dc40b first=16778092 result=ok reason=none
+line0818,62507,1,previous,9065168,line.paid id=6080 name=long_bow_upgrade epoch=5 units=7
+line0818,62507,1,current,7016246,bow.convert tech=5080 have=4 gold=1763 need=65
+line0818,62507,1,current,7016246,next next.cmd research n=1 a=5080 b=1 ids=d50b65f8 first=16777453 result=ok reason=none
+line0818,62507,1,current,7016246,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+line0818,62507,1,current,8739926,next next.cmd research n=1 a=6080 b=1 ids=d50b65f8 first=16777453 result=ok reason=none
+line0818,62507,1,current,8739926,line.paid id=6080 name=long_bow_upgrade epoch=5 units=9
+line0818,62508,1,current,7852436,bow.convert tech=5080 have=4 gold=101 need=65
+line0818,62508,1,current,7852436,next next.cmd research n=1 a=5080 b=1 ids=9c0fc53d first=16777770 result=ok reason=none
+line0818,62508,1,current,7852436,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=4
+line0818,62511,1,previous,9518660,next next.cmd research n=1 a=5080 b=1 ids=c60b4e5b first=16777436 result=ok reason=none
+line0818,62511,1,previous,9518660,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=6
+line0818,62511,1,previous,9628442,next next.cmd research n=1 a=6080 b=1 ids=9a04bd17 first=16778536 result=ok reason=none
+line0818,62511,1,previous,9628442,line.paid id=6080 name=long_bow_upgrade epoch=6 units=6
+line0818,62511,1,current,9164690,bow.convert tech=5080 have=6 gold=1215 need=65
+line0818,62511,1,current,9164690,next next.cmd research n=1 a=5080 b=1 ids=c60b4e5b first=16777436 result=ok reason=none
+line0818,62511,1,current,9164690,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=6
+line0818,62511,1,current,9303200,bow.convert tech=6080 have=6 gold=1587 need=55
+line0818,62511,1,current,9303200,next next.cmd research n=1 a=6080 b=1 ids=c60b4e5b first=16777436 result=ok reason=none
+line0818,62511,1,current,9303200,line.paid id=6080 name=long_bow_upgrade epoch=5 units=6
+line0818,62514,1,previous,7478972,next next.cmd research n=1 a=5080 b=1 ids=af099726 first=16777671 result=ok reason=none
+line0818,62514,1,previous,7478972,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=1
+line0818,62514,1,previous,8458802,next next.cmd research n=1 a=6080 b=1 ids=af099726 first=16777671 result=ok reason=none
+line0818,62514,1,previous,8458802,line.paid id=6080 name=long_bow_upgrade epoch=5 units=7
+line0818,62514,1,current,7478972,next next.cmd research n=1 a=5080 b=1 ids=af099726 first=16777671 result=ok reason=none
+line0818,62514,1,current,7478972,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=1
+line0818,62514,1,current,8063792,bow.convert tech=6080 have=8 gold=1601 need=55
+line0818,62514,1,current,8063792,next next.cmd research n=1 a=6080 b=1 ids=af099726 first=16777671 result=ok reason=none
+line0818,62514,1,current,8063792,line.paid id=6080 name=long_bow_upgrade epoch=5 units=8
+line0818,62515,2,previous,5222285,next next.cmd research n=1 a=5080 b=1 ids=380ade96 first=33554711 result=ok reason=none
+line0818,62515,2,previous,5222285,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=12
+line0818,62515,2,current,5222285,next next.cmd research n=1 a=5080 b=1 ids=380ade96 first=33554711 result=ok reason=none
+line0818,62515,2,current,5222285,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=12
+line0818,62515,2,current,7861157,bow.convert tech=6080 have=5 gold=77 need=55
+line0818,62515,2,current,7861157,next next.cmd research n=1 a=6080 b=1 ids=380ade96 first=33554711 result=ok reason=none
+line0818,62515,2,current,7861157,line.paid id=6080 name=long_bow_upgrade epoch=5 units=5
+span0818,62605,2,current,6383717,bow.convert tech=5080 have=4 gold=520 need=65
+span0818,62605,2,current,6383717,next next.cmd research n=1 a=5080 b=1 ids=fe0a8348 first=33554781 result=ok reason=none
+span0818,62605,2,current,6383717,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+span0818,62605,2,current,8449055,bow.convert tech=6080 have=4 gold=904 need=55
+span0818,62605,2,current,8449055,next next.cmd research n=1 a=6080 b=1 ids=fe0a8348 first=33554781 result=ok reason=none
+span0818,62605,2,current,8449055,line.paid id=6080 name=long_bow_upgrade epoch=5 units=4
+span0818,62612,2,current,6321131,bow.convert tech=5080 have=4 gold=119 need=65
+span0818,62612,2,current,6321131,next next.cmd research n=1 a=5080 b=1 ids=9809e2b6 first=33554935 result=ok reason=none
+span0818,62612,2,current,6321131,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+dark0818,62303,2,current,5995889,bow.convert tech=5080 have=7 gold=77 need=65
+dark0818,62303,2,current,5995889,next next.cmd research n=1 a=5080 b=1 ids=8f0b678b first=33554668 result=ok reason=none
+dark0818,62303,2,current,5995889,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=7
+dark0818,62304,1,current,7752914,bow.convert tech=5080 have=4 gold=95 need=65
+dark0818,62304,1,current,7752914,next next.cmd research n=1 a=5080 b=1 ids=a30e3d42 first=16778035 result=ok reason=none
+dark0818,62304,1,current,7752914,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+dark0818,62305,2,current,7801649,bow.convert tech=5080 have=7 gold=65 need=65
+dark0818,62305,2,current,7801649,next next.cmd research n=1 a=5080 b=1 ids=3f0ae99b first=33554716 result=ok reason=none
+dark0818,62305,2,current,7801649,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=7
+dark0818,62306,1,previous,7616456,next next.cmd research n=1 a=5080 b=1 ids=a60caefb first=16777276 result=ok reason=none
+dark0818,62306,1,previous,7616456,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=8
+dark0818,62306,1,previous,8105858,next next.cmd research n=1 a=6080 b=1 ids=a60caefb first=16777276 result=ok reason=none
+dark0818,62306,1,previous,8105858,line.paid id=6080 name=long_bow_upgrade epoch=5 units=2
+dark0818,62306,1,current,6303176,bow.convert tech=5080 have=11 gold=65 need=65
+dark0818,62306,1,current,6303176,next next.cmd research n=1 a=5080 b=1 ids=a60caefb first=16777276 result=ok reason=none
+dark0818,62306,1,current,6303176,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=11
+dark0818,62307,2,previous,8468549,next next.cmd research n=1 a=5080 b=1 ids=c20bb7d4 first=33554585 result=ok reason=none
+dark0818,62307,2,previous,8468549,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=1
+dark0818,62307,2,current,6119009,bow.convert tech=5080 have=5 gold=937 need=65
+dark0818,62307,2,current,6119009,next next.cmd research n=1 a=5080 b=1 ids=c20bb7d4 first=33554585 result=ok reason=none
+dark0818,62307,2,current,6119009,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=5
+dark0818,62307,2,current,7752401,next next.cmd research n=1 a=6080 b=1 ids=fa0a7cfc first=33554769 result=ok reason=none
+dark0818,62307,2,current,7752401,line.paid id=6080 name=long_bow_upgrade epoch=5 units=11
+dark0818,62309,1,previous,6808994,next next.cmd research n=1 a=5080 b=1 ids=d20e873f first=16777952 result=ok reason=none
+dark0818,62309,1,previous,6808994,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=2
+dark0818,62309,1,previous,7958114,next next.cmd research n=1 a=6080 b=1 ids=d20e873f first=16777952 result=ok reason=none
+dark0818,62309,1,previous,7958114,line.paid id=6080 name=long_bow_upgrade epoch=5 units=35
+dark0818,62309,1,current,6005636,bow.convert tech=5080 have=4 gold=543 need=65
+dark0818,62309,1,current,6005636,next next.cmd research n=1 a=5080 b=1 ids=d20e873f first=16777952 result=ok reason=none
+dark0818,62309,1,current,6005636,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+dark0818,62309,1,current,7458452,bow.convert tech=6080 have=6 gold=390 need=55
+dark0818,62309,1,current,7458452,next next.cmd research n=1 a=6080 b=1 ids=d20e873f first=16777952 result=ok reason=none
+dark0818,62309,1,current,7458452,line.paid id=6080 name=long_bow_upgrade epoch=5 units=6
+dark0818,62312,1,current,7753940,bow.convert tech=5080 have=4 gold=176 need=65
+dark0818,62312,1,current,7753940,next next.cmd research n=1 a=5080 b=1 ids=830ae4e2 first=16777491 result=ok reason=none
+dark0818,62312,1,current,7753940,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+scope0818,62201,2,previous,5356691,next next.cmd research n=1 a=5080 b=1 ids=1f0c4a3b first=33554556 result=ok reason=none
+scope0818,62201,2,previous,5356691,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=2
+scope0818,62201,2,previous,7613891,next next.cmd research n=1 a=6080 b=1 ids=d4f438bd first=33559466 result=ok reason=none
+scope0818,62201,2,previous,7613891,line.paid id=6080 name=long_bow_upgrade epoch=6 units=9
+scope0818,62201,2,current,5356691,next next.cmd research n=1 a=5080 b=1 ids=1f0c4a3b first=33554556 result=ok reason=none
+scope0818,62201,2,current,5356691,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=2
+scope0818,62201,2,current,7392275,bow.convert tech=6080 have=5 gold=1893 need=55
+scope0818,62201,2,current,7392275,next next.cmd research n=1 a=6080 b=1 ids=1f0c4a3b first=33554556 result=ok reason=none
+scope0818,62201,2,current,7392275,line.paid id=6080 name=long_bow_upgrade epoch=5 units=5
+scope0818,62202,2,current,7430237,bow.convert tech=5080 have=7 gold=137 need=65
+scope0818,62202,2,current,7430237,next next.cmd research n=1 a=5080 b=1 ids=010a8801 first=33554782 result=ok reason=none
+scope0818,62202,2,current,7430237,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=7
+scope0818,62202,2,current,9695645,next next.cmd research n=1 a=6080 b=1 ids=010a8801 first=33554782 result=ok reason=none
+scope0818,62202,2,current,9695645,line.paid id=6080 name=long_bow_upgrade epoch=5 units=6
+scope0818,62204,2,previous,7444601,next next.cmd research n=1 a=5080 b=1 ids=55032d3d first=33557034 result=ok reason=none
+scope0818,62204,2,previous,7444601,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=6
+scope0818,62204,2,previous,8320805,next next.cmd research n=1 a=6080 b=1 ids=55032d3d first=33557034 result=ok reason=none
+scope0818,62204,2,previous,8320805,line.paid id=6080 name=long_bow_upgrade epoch=5 units=2
+scope0818,62204,2,current,7080371,bow.convert tech=5080 have=4 gold=1713 need=65
+scope0818,62204,2,current,7080371,next next.cmd research n=1 a=5080 b=1 ids=cc0eed92 first=33555107 result=ok reason=none
+scope0818,62204,2,current,7080371,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+scope0818,62204,2,current,7213751,bow.convert tech=5080 have=5 gold=1663 need=65
+scope0818,62204,2,current,7213751,next next.cmd research n=1 a=5080 b=1 ids=55032d3d first=33557034 result=ok reason=none
+scope0818,62204,2,current,7213751,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=5
+scope0818,62204,2,current,9047213,bow.convert tech=6080 have=15 gold=70 need=55
+scope0818,62204,2,current,9047213,next next.cmd research n=1 a=6080 b=1 ids=55032d3d first=33557034 result=ok reason=none
+scope0818,62204,2,current,9047213,line.paid id=6080 name=long_bow_upgrade epoch=5 units=15
+scope0818,62205,1,current,7157834,bow.convert tech=5080 have=7 gold=563 need=65
+scope0818,62205,1,current,7157834,next next.cmd research n=1 a=5080 b=1 ids=190a3e04 first=16777641 result=ok reason=none
+scope0818,62205,1,current,7157834,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=7
+scope0818,62211,2,previous,5370029,next next.cmd research n=1 a=5080 b=1 ids=c10a2341 first=33554846 result=ok reason=none
+scope0818,62211,2,previous,5370029,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=6
+scope0818,62211,2,current,5370029,next next.cmd research n=1 a=5080 b=1 ids=c10a2341 first=33554846 result=ok reason=none
+scope0818,62211,2,current,5370029,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=6

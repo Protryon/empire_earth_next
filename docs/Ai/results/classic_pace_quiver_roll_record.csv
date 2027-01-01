@@ -1,0 +1,33 @@
+draws,seed,seat,policy,ms,record
+0,62215,2,previous,7685711,next next.cmd research n=1 a=5080 b=1 ids=b40ba1ca first=33554571 result=ok reason=none
+0,62215,2,previous,7685711,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=5
+0,62215,2,previous,7742141,next next.cmd research n=1 a=6080 b=1 ids=b40ba1ca first=33554571 result=ok reason=none
+0,62215,2,previous,7742141,line.paid id=6080 name=long_bow_upgrade epoch=5 units=5
+0,62215,2,current,5866613,bow.convert tech=5080 have=4 gold=144 need=65
+0,62215,2,current,5866613,next next.cmd research n=1 a=5080 b=1 ids=640344da first=33557051 result=ok reason=none
+0,62215,2,current,5866613,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+1,62215,2,previous,7267103,next next.cmd research n=1 a=5080 b=1 ids=b40ba1ca first=33554571 result=ok reason=none
+1,62215,2,previous,7267103,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=8
+1,62215,2,current,5866613,bow.convert tech=5080 have=4 gold=144 need=65
+1,62215,2,current,5866613,next next.cmd research n=1 a=5080 b=1 ids=640344da first=33557051 result=ok reason=none
+1,62215,2,current,5866613,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+2,62215,2,current,5866613,bow.convert tech=5080 have=4 gold=144 need=65
+2,62215,2,current,5866613,next next.cmd research n=1 a=5080 b=1 ids=640344da first=33557051 result=ok reason=none
+2,62215,2,current,5866613,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+2,62215,2,current,7490771,bow.convert tech=6080 have=4 gold=96 need=55
+2,62215,2,current,7490771,next next.cmd research n=1 a=6080 b=1 ids=5a04c81c first=33555761 result=ok reason=none
+2,62215,2,current,7490771,line.paid id=6080 name=long_bow_upgrade epoch=5 units=4
+3,62215,2,previous,7267103,next next.cmd research n=1 a=5080 b=1 ids=b40ba1ca first=33554571 result=ok reason=none
+3,62215,2,previous,7267103,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=8
+3,62215,2,previous,7327637,next next.cmd research n=1 a=6080 b=1 ids=b40ba1ca first=33554571 result=ok reason=none
+3,62215,2,previous,7327637,line.paid id=6080 name=long_bow_upgrade epoch=5 units=7
+3,62215,2,current,5866613,bow.convert tech=5080 have=4 gold=144 need=65
+3,62215,2,current,5866613,next next.cmd research n=1 a=5080 b=1 ids=640344da first=33557051 result=ok reason=none
+3,62215,2,current,5866613,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+3,62215,2,current,7879625,next next.cmd research n=1 a=6080 b=1 ids=b40ba1ca first=33554571 result=ok reason=none
+3,62215,2,current,7879625,line.paid id=6080 name=long_bow_upgrade epoch=5 units=8
+4,62215,2,current,5866613,bow.convert tech=5080 have=4 gold=144 need=65
+4,62215,2,current,5866613,next next.cmd research n=1 a=5080 b=1 ids=640344da first=33557051 result=ok reason=none
+4,62215,2,current,5866613,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+4,62215,2,current,7879625,next next.cmd research n=1 a=6080 b=1 ids=b40ba1ca first=33554571 result=ok reason=none
+4,62215,2,current,7879625,line.paid id=6080 name=long_bow_upgrade epoch=5 units=8

@@ -327,16 +327,17 @@ local function archers(age, flaming)
         id = dark and 5081 or 6078
         from, to = from.."_flaming", to.."_flaming"
     end
-    guns(age, from, to, id, 65)
+    local cost = dark and 65 or 55
+    guns(age, from, to, id, cost)
     own[from][4] = 104
-    tree.byId[id].cost = {wood=65, gold=65}
-    view.stock.wood, view.stock.gold = 65, 65
+    tree.byId[id].cost = {wood=cost, gold=cost}
+    view.stock.wood, view.stock.gold = cost, cost
     memory.dispatch = {time=view.time, alert=view.time+60000}
     reserve = {gold=3000}
-    return from, id
+    return from, id, cost
 end
 for _, age in ipairs({ERA.dark, ERA.middle}) do
-    local _, id = archers(age)
+    local _, id, cost = archers(age)
     refused = true
     run()
     assert(#paid==0 and R.state(memory).needs.gold==0)
@@ -344,12 +345,13 @@ for _, age in ipairs({ERA.dark, ERA.middle}) do
     run(5000)
     run(5000)
     assert(#paid==1 and paid[1]==id)
-    assert(R.state(memory).needs.gold==65 and R.state(memory).needs.wood==65)
+    assert(R.state(memory).needs.gold==cost and R.state(memory).needs.wood==cost)
 end
 for _, age in ipairs({ERA.dark, ERA.middle}) do
-    local _, id = archers(age, true)
+    local _, id, cost = archers(age, true)
     run()
     assert(#paid==1 and paid[1]==id)
+    assert(R.state(memory).needs.gold==cost and R.state(memory).needs.wood==cost)
 end
 for _, reason in ipairs({"three","quiet","expired","gold","wood","producer","queued","farm",
         "disabled","island","deathmatch","planets","normal","other","earlier","later"}) do
