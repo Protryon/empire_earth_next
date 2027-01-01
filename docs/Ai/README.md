@@ -172,6 +172,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare the combined artillery, mine and fishing changes with the previous release](CLASSIC_RELEASE_BATTERIES.md).
 * [Compare protected siege orders and field spending on 32 fresh maps](CLASSIC_RELEASE_FIELDS.md).
 * [Compare home defense, age requirements and mining over 32 maps](CLASSIC_RELEASE_GUARD.md).
+* [Compare food searches, tower sites and paid bowmen over 32 maps](CLASSIC_RELEASE_ARCHERS.md).
 * [Compare the price of a Stone war raft with the food the fishery keeps](CLASSIC_WAR_RAFT.md).
 * [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
 * [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
