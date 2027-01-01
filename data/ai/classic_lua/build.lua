@@ -1357,6 +1357,24 @@ local function can_reach_port(memory, class, x, y, crew, leads, origin)
     return false
 end
 
+-- A legal site can still leave a completed ship stuck in the yard.
+-- Prefer open water across the two-tile footprint and its first
+-- ring. A deep tile counts twice as much as a shallow tile. Keep
+-- the nearest equally open site and stop after 12 deep tiles'
+-- worth of room. The building and builder checks still apply.
+function M.water_room(x, y)
+    local total = 0
+    for dy = -1, 2 do
+        for dx = -1, 2 do
+            local t = ai.tile(x+dx, y+dy)
+            if t and t.sea and t.sea > 0 and (t.terrain == 1 or t.terrain == 10) then
+                total = total + (t.terrain == 1 and 2 or 1)
+            end
+        end
+    end
+    return total
+end
+
 local function find_shore_site(view, memory, class)
     local sites = water_sites(view, memory)
     if #sites == 0 then
@@ -1375,6 +1393,9 @@ local function find_shore_site(view, memory, class)
     -- existing docks if the wider spacing leaves only edge sites.
     local first_yard = class == C.navy_yard and #ai.units{type = C.navy_yard} == 0
     local asked, fallback, compact = 0, nil, nil
+    local yard = class == C.navy_yard and memory.t.island and memory.t.deathmatch
+        and view.era >= ERA.atomic_modern
+    local best
     local crew, leads, origin
     for _, s in ipairs(sites) do
         local x, y = s[1], s[2]
@@ -1393,10 +1414,15 @@ local function find_shore_site(view, memory, class)
             if #crew == 0 then break end
             if can_reach_port(memory, class, x, y, crew, leads, origin) then
                 if launch_room(x, y) then
-                    if clearance > 75 then
+                    if yard then
+                        local score = M.water_room(x, y)
+                        if not best or score > best then best, compact = score, s end
+                        if best >= 24 then break end
+                    elseif clearance > 75 then
                         return x, y
+                    else
+                        compact = s
                     end
-                    compact = s
                 elseif #docks == 0 then
                     fallback = fallback or s
                 end
