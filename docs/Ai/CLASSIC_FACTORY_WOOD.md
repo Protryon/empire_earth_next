@@ -131,3 +131,105 @@ The stricter rule increased deliveries by 1,572 and brought Middle
 Ages forward a median 101 seconds on those seats. Keep the
 production requirement. The pilots cannot establish a win-rate
 gain.
+
+## Results on 24 new maps
+
+All 72 games completed without a simulation error or replay drift.
+At minute 300 the new version had **19 wins, 21 losses and 8 still
+playing**. It did better across both seats on one map and worse
+on three, with 20 ties. The purchase rule worked more often than
+the selected problem recurred.
+
+Of 48 substitutions, 27 on 19 maps changed a command. Both versions
+requested the building, placed a foundation and ordered a gun in 47
+of 48. In the affected seats 21 foundations were earlier, four later
+and two unchanged. Nineteen first gun orders were earlier, seven
+later and one unchanged. Times below are changes in seconds. Each
+map needs both seats observed in both versions for the map columns.
+The changed seats help explain the mechanism and do not define the
+score.
+
+| Milestone | Previous / current reached | Paired maps | Map mean | Map median | Changed pairs | Seat mean | Seat median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Foundation | 47 / 47 | 23 | −57 | −52 | 27 | −103 | −117 |
+| First accepted gun | 47 / 47 | 23 | −61 | −8 | 27 | −110 | −93 |
+| Dark | 46 / 47 | 22 | −29 | 0 | 26 | −49 | −6 |
+| Middle | 39 / 40 | 14 | +15 | 0 | 23 | +31 | +6 |
+| Renaissance | 38 / 38 | 14 | +144 | +65 | 22 | +202 | +198 |
+
+Only one previous march fell between the queue and the foundation.
+The new version had none. Among marches in the first 15 minutes
+after commands diverged, groups with at least two guns rose from
+10 of 11 to 12 of 13. In the following ten minutes from each march
+27 guns fired and did 51,554 damage before the change, against
+37 and 50,370 after it. Soldiers lost rose from 246 of 308 to 294
+of 370. Towers destroyed fell from eight to seven.
+
+Across the full shared windows, 193 of 254 previous marches and
+182 of 239 new ones had at least two guns. Of the 242 and 229 with
+a complete ten minutes of follow-up, towers destroyed by artillery
+fell from 200 to 197 and artillery damage from 2,426,583 to
+2,370,231. March counts can include the same soldier more than once.
+
+| Change per map at the common samples | Mean | Median |
+| --- | ---: | ---: |
+| Workers | −8.6 | −5.25 |
+| Land workers killed | +23 | 0 |
+| Army | −7.2 | −0.75 |
+| Metal delivered | −1,227 | −1 |
+| Deliveries less ending stores | −1,469 | 0 |
+| Military exchange | −870 | −180 |
+| Exchange adjusted for usable income | −1,561 | 0 |
+| Net advantage after stores | −4,527 | −770 |
+
+Fish deliveries averaged 36 less, with a median change of zero.
+Both games together per map show the same average as the individual
+seats. Across the matched seats, paid fishing boats rose from
+1,198 to 1,225, boats lost to enemies rose from 941 to 975 and
+land worker orders rose from 15,249 to 15,974. In the first ten
+minutes of divergence 19 fewer land workers died. By the common
+sample total deaths rose from 7,996 to 9,100. The loss table checks
+both armies' replacement costs and our land worker deaths against
+the same scores, including every unchanged seat.
+
+### Why a factory can still take fifteen minutes
+
+Replay eight selected waits with a trace of the stock just before
+construction, the price, the reserve, the alarm and the construction
+pass. All 55,720 simulation checks and 67,709 recorded events
+matched through the shared ends. Of 4,304 seconds between the first
+recorded deferral and the foundations, 16 had enough wood at the
+construction pass. When short, 1,383 had the reserve active,
+2,107 had a home alarm or a reported threat and 652 had insufficient
+wood income. The trace ends at Middle, leaving 146 seconds
+unclassified on 61405. Times use the interval to the next recorded
+pass, with mutually exclusive reasons in the order given.
+
+The three longest waits spent 1,891 seconds under threat in total.
+The rule lets defense spend during that time. Keep the ability to
+pay for the first factory when an actual attack is missing guns.
+Check whether the army would otherwise leave without them before
+tying up wood. These games give little evidence for reserving more
+wood or overriding home defense.
+
+[All games](results/classic_pace_workshop_games.csv) ·
+[Scores](results/classic_pace_workshop_result.csv) ·
+[Maps](results/classic_pace_workshop_maps.csv) ·
+[Open games](results/classic_pace_workshop_open.csv) ·
+[Effects](results/classic_pace_workshop_effect.csv) ·
+[Seat changes](results/classic_pace_workshop_seats.csv) ·
+[Samples](results/classic_pace_workshop_samples.csv) ·
+[First differences](results/classic_pace_workshop_change.csv) ·
+[Milestones](results/classic_pace_workshop_yards.csv) ·
+[First deferrals](results/classic_pace_workshop_holds.csv) ·
+[Gun orders](results/classic_pace_workshop_orders.csv) ·
+[Waiting groups](results/classic_pace_workshop_formations.csv) ·
+[Guns after departure](results/classic_pace_workshop_shots.csv) ·
+[March windows](results/classic_pace_workshop_local.csv) ·
+[Paired comparisons](results/classic_pace_workshop_paired.csv) ·
+[Loss checks](results/classic_pace_workshop_loss.csv) ·
+[Worker jobs](results/classic_pace_workshop_jobs.csv) ·
+[Costs by unit and killer](results/classic_pace_workshop_cost.csv) ·
+[Replay checks](results/classic_pace_workshop_observe.csv) ·
+[Waits](results/classic_pace_workshop_waiting.csv) ·
+[Construction passes](results/classic_pace_workshop_trace.csv)

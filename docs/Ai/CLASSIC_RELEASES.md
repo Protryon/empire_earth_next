@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [First factory on 24 new maps](CLASSIC_FACTORY_WOOD.md#results-on-24-new-maps) | `b3af92afa2` | First gun paid 93 seconds earlier at the median in 27 changed seats. Only one previous march between the queue and foundation. | 19–21 with eight open. Keep defense spending and check which attacks actually need the reserve. |
 | [Stop short of the approaching gun](CLASSIC_APPROACHING_GUNS.md#stop-four-tiles-beyond-tower-range) | `1b79f5f237` | Thirteen changed attacks. At two minutes the first soldiers lost fell from 10 to 2 while losses among the other soldiers rose from 25 to 41. | Trial only. Test moving everyone exposed to that tower. |
 | [Paired guns on 24 new maps](CLASSIC_PAIRED_GUNS.md#results-across-24-new-maps) | `3350507905` | 24–22 with two games open. Of 16 guns receiving the first extra move, 13 died within ten minutes, down from 15. Tower kills against their columns fell from 33 to 20. | Keep independent moves. Check how the escort returns. |
 | [Finish the tower in range](CLASSIC_TOWER_FOCUS.md) | `9808cbdb9a` | Twenty repeated assaults. At two minutes 17 → 21 towers and 192 → 147 own losses. Ten minutes later the survival advantage is gone. | Default. Measure the approach to the next tower. |
