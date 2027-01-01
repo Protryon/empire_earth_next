@@ -1411,7 +1411,12 @@ end
 
 local function relief(view, memory, um)
     if view.era < ERA.stone or not U.hire_for_jobs(memory) then return end
-    local alarm = view.era <= ERA.copper and D.home_under_attack(memory)
+    -- A later town can lose its entire guard while saving for the
+    -- next age. Only extend the alert for an outmatched home force.
+    local saving = view.era >= ERA.bronze and view.era <= ERA.industrial
+        and memory.civ and memory.civ.advancing and view.army_count < 24
+        and (view.threat_strength or 0) > (view.army_strength or 0) and not G.over_share(720)
+    local alarm = (view.era <= ERA.copper or saving) and D.home_under_attack(memory)
     if view.era == ERA.stone and not (memory.spears and alarm) then return end
     -- A lost guard still needs replacements after the attackers leave.
     -- A request for a Slinger cannot use the surviving Barracks.
@@ -1435,10 +1440,14 @@ local function relief(view, memory, um)
     if alarm then
         local field = view.army_count + U.military_in_production_now(view, "land")
         if field >= 24 then return end
-        -- Preserve the time to Bronze. Try an existing request, then
+        -- Preserve the advance. Try an existing request, then
         -- an affordable alternative, before dipping into the scarce
         -- resource when even six defenders cannot be fielded.
         local deadline = P.reserve_deadline(view, goal)
+        if saving and view.deferred then
+            print(string.format("classic_lua relief.alarm age=%d army=%d field=%d own=%d threat=%d deadline=%d",
+                view.epoch, view.army_count, field, view.army_strength, view.threat_strength, deadline))
+        end
         if fund_defender(view, memory, um, goal, "spare", {deadline=deadline}) then return true end
         if choose_defender(view, memory, um, goal, deadline) then return true end
         if field < 6 then return fund_defender(view, memory, um, goal, "breach", {}) end
