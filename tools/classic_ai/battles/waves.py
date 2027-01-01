@@ -180,10 +180,10 @@ def score(case, trace):
 def controller(prior):
     ai = run.duel.pair.AI
     code = {"engagement.lua": (HERE / "waves.lua").read_bytes(),
-            "lift.lua": (ai / "classic_lua" / "lift.lua").read_bytes().replace(
-                b'require("lib.navy")', b'require("fleet_current")'),
-            "fleet_current.lua": (ai / "lib" / "navy.lua").read_bytes(),
-            "airlift.lua": (ai / "classic_lua" / "airlift.lua").read_bytes()}
+            "fleet_current.lua": (ai / "lib" / "navy.lua").read_bytes()}
+    for name in ("lift.lua", "airlift.lua"):
+        code[name] = (ai / "classic_lua" / name).read_bytes().replace(
+            b'require("lib.navy")', b'require("fleet_current")')
     if prior:
         code["fleet_prior.lua"] = prior.read_bytes()
     return code

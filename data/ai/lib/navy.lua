@@ -397,7 +397,7 @@ function M.landing_step(L, opts)
         local all = aboard >= #L.soldiers
         local most = not convoy and waited >= 60000 and aboard * 10 >= #L.soldiers * 9
         if all or most or waited >= 180000 then
-            if aboard * 2 < #L.soldiers and not all then
+            if (L.mixed or aboard * 2 < #L.soldiers) and not all then
                 return "aborted", "too_few_aboard"
             end
             -- the caller's last word before the commit (L.hold: the beach too strong for what is aboard, the sea on

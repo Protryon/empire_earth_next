@@ -110,7 +110,7 @@ function M.zone(x, y, tx, ty)
     for i = 3, 11 do
         local nx, ny = x+i*dx, y+i*dy
         local t = ai.tile(nx,ny)
-        if not t or not t.continent or t.continent == 0 or (t.sea or 0) ~= 0 or not ai.reach(x,y,nx,ny) then break end
+        if not t or not t.continent or t.continent == 0 or (t.sea or 0) ~= 0 or not N.same_island(x,y,nx,ny) then break end
         rx, ry = nx, ny
     end
     return {x=x, y=y, dx=dx, dy=dy, rx=rx, ry=ry}

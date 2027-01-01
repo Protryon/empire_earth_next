@@ -279,7 +279,12 @@ local function cross(m)
         end
     end
     local status, result = N.landing_step(m.sea)
-    if status == "landed" and m.back then
+    if status == "aborted" and m.sea.mixed and m.sea.state == "board" and not m.back then
+        N.return_home(m.sea)
+        m.back = true
+        m.air.stand_down = true
+        return
+    elseif status == "landed" and m.back then
         status = "returned"
     elseif status == "landed" then
         for _, id in ipairs(result) do
