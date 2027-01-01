@@ -372,3 +372,95 @@ the eight identical ones, are in the check table.
 [Loss checks](results/classic_pace_home_metal_loss.csv) ·
 [Civilian jobs](results/classic_pace_home_metal_jobs.csv) ·
 [Costs by unit and killer](results/classic_pace_home_metal_cost.csv)
+
+## Extend cover to actual outposts
+
+In game eight follow-up tests the Low-resource opening left a
+large difference in metal income. Use the 96 challenge seats on
+65301–16, 65401–16 and 65501–16. Each town played `8b98ac7243`
+against either `cccb322ebd` or `e01b328c62`. Compare the two
+players in the same game here. One Low win, 65502 P2, ended at
+minute 54 and cannot enter the 90-minute comparison.
+
+| Start and eventual outcome | Games reaching 90 | Behind in metal at 30 | At 60 | At 90 | Mean miners at 60, ours / theirs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Low win | 21 | 4 | 3 | 1 | 42.0 / 32.5 |
+| Low loss | 20 | 14 | 16 | 19 | 31.4 / 40.2 |
+| Low open | 6 | 3 | 2 | 4 | 38.0 / 36.3 |
+| High win | 25 | 12 | 4 | 3 | 40.1 / 34.1 |
+| High loss | 14 | 9 | 12 | 13 | 33.9 / 41.6 |
+| High open | 9 | 3 | 5 | 4 | 37.7 / 37.9 |
+
+Each [metal comparison](results/classic_pace_ring_income.csv) is
+gold and iron credited during the preceding ten minutes. Count
+gatherers from the 60-minute sample. Across the 20 Low losses the
+mean land workforce was 106.7 against 112.4 at that time. Over
+minutes 40 to 90 those towns lost 31.7 citizens on average to enemy
+attacks against 10.1 for the opponent. Losing land can both reduce
+income and predict a loss. These figures alone cannot tell us how
+much more metal would have saved a town.
+
+### Decision
+
+The guard check used to end 18 tiles from town. A broad regional
+enemy warning could close a working mine even when no weapon
+threatened its tower. From `16ba1be388` check tower cover through
+the existing 40-tile mine search distance for iron and gold.
+Keep the 18-tile boundary for quarries.
+
+Require a complete, armed tower that covers the mine. Keep the
+recent damage, hostile tower, contact and worker route checks.
+Reject an enemy inside ten tiles or weapon range plus two, whichever
+is greater. Two or more land threats within 16 tiles of an outpost
+now require at least as many fit defenders nearby even without a
+town alarm. Hiring, demand and actual orders share the test. An
+available slot never guarantees a safe route for a specific worker.
+
+### Selected starts
+
+Match mine and guard reports with the same player and timestamp.
+In the first 120 minutes, 54 of the 96 seats had an enemy warning
+at a covered mine between 18 and 40 tiles. Reports can repeat for
+the same site. Select six starts to test the rule. Replay each through
+minute 100 with and without the dispatch change on `8b98ac7243`.
+Match beginning commands and checksums. Include 65506 P2, which
+never changed. Measure both players from the first command change.
+
+| Change across the five affected games | 10 minutes | 20 minutes | Last paired sample |
+| --- | ---: | ---: | ---: |
+| Metal deposited | +1,161 | +2,548 | +8,476 |
+| Median metal change | +209 | +249 | +629 |
+| Spending | −344 | +12,177 | +24,663 |
+| Citizens lost | −8 | −22 | −60 |
+| Workers alive | +31 | +26 | +62 |
+| Army alive | −23 | −4 | −16 |
+| Military exchange | +1,500 | +1,655 | −6,465 |
+| Adjusted exchange | +2,011 | +3,480 | −474 |
+
+All five gained metal at each checkpoint. The late gains were
+concentrated on 65311 P1 and 65515 P1. Both finished a full epoch
+ahead of the corresponding controls. In 65515 the town had 46
+fewer troops and lost 2,195 in raw exchange relative to its control.
+In 65414 it lost nine more citizens. Treat military follow-through
+as a separate concern.
+
+Use the first `metal.resume` per worker with five minutes of follow-up
+and the nearest report for the same patch ID. Of 46 such orders, 21
+went beyond 18 tiles. Nineteen of those workers delivered metal
+before another assignment, a total of 437. None died within five
+minutes. This is a direct check that the rule can produce useful
+trips. Some orders would also have happened later or nearer town.
+It cannot directly explain every additional deposit in the table.
+
+The fresh check uses 65701–65716, the same resources and conditions
+as the [game eight comparisons](CLASSIC_GAME_8_REMATCHES.md).
+Mirror `860e5e41f8` then play each seat once with `16ba1be388`,
+keeping the other player fixed. Follow all 48 games to defeat or
+minute 300. Keep the Low and High splits alongside the overall result.
+
+[Mine reports by seat](results/classic_pace_ring_opportunities.csv) ·
+[First orders](results/classic_pace_ring_checks.csv) ·
+[Reopened jobs](results/classic_pace_ring_orders.csv) ·
+[Worker trips](results/classic_pace_ring_trips.csv) ·
+[Matched outcomes](results/classic_pace_ring_effects.csv) ·
+[Dispatch checks](../../tools/classic_ai/dispatch_tests.lua)

@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Protected metal outposts](CLASSIC_GUARDED_METAL.md#extend-cover-to-actual-outposts) | `16ba1be388` | All five changed starts gained metal. Of 21 outpost trips 19 produced metal before reassignment and none lost a worker within five minutes. | Default. Late military exchange slipped. Follow up on 16 new maps. |
 | [Submarine patrols](CLASSIC_GAME_8_FLEETS.md#submarine-patrols-past-towers) | `860e5e41f8` | Six selected sea games, tower losses of submarines fell from 50 to 6. In the original 65314 without the fleet fix they fell from 38 to 20. | Default. Outcomes unchanged, higher fleet spending in the six. |
 | [Return fire during an assault](CLASSIC_RELIEF_COLUMNS.md) | `4bce5c817c` | Barracks destroyed 27 → 71 in 90 paired battles. In six selected game replays military exchange gained 5,075, with four more citizen deaths. | Default. Check the fresh maps and air cover separately. |
 | [Independent game 8 repeat](CLASSIC_GAME_8_REMATCHES.md#independent-repeat) | `8b98ac7243` | 18 wins, 14 losses. The two panels together give 35 wins, 21 losses and eight open. Metal and spending improved on both. | Repeat completed. The larger survival gain did not repeat. |
