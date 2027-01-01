@@ -1756,7 +1756,11 @@ function M.finish_battery(view, memory, g, list, used)
     if view.era < ERA.bronze or view.era > ERA.industrial then return end
     local missing = {}
     for _, sl in ipairs(g.slots) do
-        if sl.asked and TAC.SIEGE[sl.c] then missing[#missing+1] = sl.c end
+        -- A home alarm pauses payment. The formation still needs the
+        -- pair it asked for before responding to the alarm.
+        if (sl.asked or g.breach and sl.asked_t) and TAC.SIEGE[sl.c] then
+            missing[#missing+1] = sl.c
+        end
     end
     if #missing == 0 or not U.hire_for_jobs(memory) then return end
     local team = ai.get(g.units, {"type", "inside"})
@@ -1769,6 +1773,15 @@ function M.finish_battery(view, memory, g, list, used)
         end
     end
     -- Keep the full request. Only the first pair can delay departure.
+    -- The unit tree can change before purchasing renews the slots
+    -- later in this turn. Check the same trainable replacement here
+    -- without changing the order book or spending anything.
+    if g.breach and guns < 2 then
+        for i, name in ipairs(missing) do
+            local current = U.successor(name)
+            if current and TAC.SIEGE[current] then missing[i] = current end
+        end
+    end
     if guns < 2 and (g.march_size or view.time - g.phase_t < 240000 or view.time < (g.gun_collect_until or 0)) then
         local function wait(name, reason)
             if not g.waited_for_gun then

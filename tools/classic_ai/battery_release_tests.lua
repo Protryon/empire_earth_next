@@ -282,4 +282,62 @@ for _, tick in ipairs({20000, 1200000}) do
         end
     end
 end
+-- Assignment runs before purchasing on the first turn without an alarm.
+-- Pausing the payment must preserve an earlier request for a pair.
+for _, case in ipairs({"fort", "open", "lost", "new", "ready"}) do
+    reset()
+    factory, obsolete = case ~= "lost", false
+    g = group(1, {cat, cat}, case == "ready" and 2 or 0)
+    g.breach, g.march_size = case ~= "open", 12
+    local all = require("lib.groups").all(memory.army)
+    for _, slot in ipairs(g.slots) do slot.asked = false end
+    if case ~= "new" then P.reconcile(view, memory, all, age, false) end
+    P.reconcile(view, memory, all, age, true)
+    assert(not g.slots[1].asked and memory.um.waiting[cat] == 0, "pause offensive spending")
+    local before = orders
+    fill(view, memory)
+    assert(orders == before, "assignment cannot spend the budget")
+    if case == "fort" then
+        assert(#g.slots == 2 and g.waited_for_pair, "keep a paused siege request")
+        P.reconcile(view, memory, all, age, false)
+        assert(g.slots[1].asked and orders == before + 2, "restore both unpaid engines")
+    else
+        assert(#g.slots == 0, case)
+    end
+end
+-- An upgrade can finish while a column waits. On that turn the old
+-- class is obsolete but purchasing has yet to rewrite the slots.
+do
+    local prior = U.successor
+    function U.successor(name)
+        if name == cat then return treb end
+    end
+    function U.class_tech(_, name)
+        return {producible=name==treb, obsolete=name==cat}
+    end
+    function U.producers(_, name, built)
+        assert(name == treb and built)
+        return factory and {{id=77}} or {}
+    end
+    for _, case in ipairs({"active", "paused", "lost"}) do
+        reset()
+        factory = case ~= "lost"
+        view.era = ERA.middle
+        g = group(1, {cat, cat})
+        g.breach, g.march_size = true, 12
+        for _, slot in ipairs(g.slots) do
+            slot.asked_t, slot.asked = view.time - 5000, case ~= "paused"
+        end
+        fill(view, memory)
+        if factory then
+            assert(g.waited_for_pair and #g.slots == 2, "factory can supply the new class")
+            assert(g.slots[1].c == cat and orders == 0, "only purchasing may renew the order")
+            P.reconcile(view, memory, require("lib.groups").all(memory.army), age, false)
+            assert(g.slots[1].c == treb and g.slots[2].c == treb and orders == 2)
+        else
+            assert(#g.slots == 0, "do not wait for an upgrade without a factory")
+        end
+    end
+    U.successor = prior
+end
 print("Classic siege release checks passed")
