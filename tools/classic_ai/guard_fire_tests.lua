@@ -200,6 +200,57 @@ step()
 assert(orders[1] == lure.id and orders[2] == lure.id)
 ai.memory = function() return {} end
 
+-- A Stone guard has followed a lure beyond its post. The tower
+-- protects the lure but leaves the post safe. Send the guard one
+-- leg home without taking a soldier from a militia order.
+local function pursuit()
+    start("army", 0)
+    units[1].x, units[2].x = 68, 68
+    g.state = "fighting"
+    add(12, "b_guard_tower_imperial", 1, 76, 600, "building")
+    add(101, enemy, 1, 71, 300)
+    g.aims[1] = 101
+end
+pursuit()
+step(false)
+assert(orders[1] == 101 and orders[2] == 101)
+view.stone_guard = true
+pursuit()
+G.committed[2] = true
+step(false)
+assert(orders[1] == -(68 - G.LEG) and not orders[2] and g.state == "moving")
+assert(not next(g.aims))
+step(false)
+assert(not next(orders), "keep the first move while it is in progress")
+-- No recall when the post itself needs defense.
+pursuit()
+units[101].x = 74
+add(102, enemy, 1, 48, 300)
+step(false)
+assert(orders[1] == 102 or orders[2] == 102)
+-- At home both defenders keep their ordinary target choices.
+pursuit()
+units[1].x, units[2].x, units[101].x, units[12].x = 61, 61, 66, 72
+step(false)
+assert(orders[1] == 101 and orders[2] == 101)
+-- A forward post has its own protection radius. The group is
+-- exactly one move from that post and farther from the town.
+pursuit()
+g.x = 68 - G.LEG
+step(false)
+assert(orders[1] == 101 and orders[2] == 101)
+-- A town defender in the pool follows the same recall. An attack
+-- group keeps its own target selection under the same conditions.
+pursuit()
+g.role = "pool"
+step(false)
+assert(orders[1] == -(68 - G.LEG) and orders[2] == orders[1])
+pursuit()
+g.task = "attack"
+step(false)
+assert(orders[1] == 101 and orders[2] == 101)
+view.stone_guard = nil
+
 -- A guard returning to its post after a fight must be reviewable.
 -- It should get one walking order, even on a long or blocked trip.
 start("army", 0)

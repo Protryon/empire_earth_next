@@ -673,6 +673,7 @@ local function guard_targets(g, recs, cands, view)
             g.id, #recs, g.cx, g.cy, g.x, g.y, #cands))
         g.guard_log = ai.time() + 10000
     end
+    return cands.protected ~= nil
 end
 
 -- Consider the weapon's target family only when several soldier
@@ -984,6 +985,7 @@ local function move(g, cx, cy, x, y, forced, through)
     end
     if #idle > 0 then
         ai.move(idle, lx, ly, {forced = forced and true or false})
+        return idle
     end
 end
 
@@ -1252,6 +1254,31 @@ local function rear_guard(g, recs, cands, view)
     return true
 end
 
+-- Stone guards can pick up another target while pursuing the first
+-- one. Break off under enemy towers if the guard is more than one
+-- move from both home and its post. Answer threats at the post.
+local function recall_guard(g, view, recs, cands, cx, cy)
+    -- Keep ordinary target selection when holding the line. Checking
+    -- for tower cover removes protected enemies from the candidate list.
+    if g.task ~= "defend" or near(cx, cy, g.x, g.y, M.LEG)
+            or near(cx, cy, view.town_x, view.town_y, M.LEG) then return false end
+    if not guard_targets(g, recs, cands, view) then return false end
+    for _, c in ipairs(cands) do
+        if near(c.u.x, c.u.y, g.x, g.y, 6) then return false end
+    end
+    if g.state == "fighting" then g.way_t = 0 end
+    g.aims = {}
+    local ids = move(g, cx, cy, g.x, g.y, true)
+    if ids then
+        for i = 1, #ids, 24 do
+            print(string.format("classic_lua guard.recall id=%d n=%d from=%d,%d post=%d,%d members=%s",
+                g.id, #ids, cx, cy, g.x, g.y, table.concat(ids, ",", i, math.min(i+23, #ids))))
+        end
+    end
+    set_state(g, "moving")
+    return true
+end
+
 -- one group's step
 local function group_step(g, view, mem, full_post, siege, eligible)
     if g.sea or g.air or g.crossing or g.mission == 3 then eligible = nil end
@@ -1334,6 +1361,7 @@ local function group_step(g, view, mem, full_post, siege, eligible)
     if siege and follow_order(g, siege.escort(g, recs, mem, cands, view)) then return end
     local screening, reserved_wing
     if siege and full_post then screening, reserved_wing = rear_guard(g, recs, cands, view) end
+    if view.stone_guard and #cands > 0 and recall_guard(g, view, recs, cands, cx, cy) then return end
     local fighting, land, waiting = fight(g, recs, cands, siege, full_post and view)
     if fighting > 0 then
         set_state(g, "fighting")

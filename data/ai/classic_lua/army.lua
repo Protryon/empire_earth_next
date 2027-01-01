@@ -5224,6 +5224,8 @@ function M.move_groups(view, memory)
     a.step_max = GROUPS_A_STEP
     a.step_used_k = GROUPS_USED_K
     local classic_land = view.era >= ERA.copper and not memory.t.deathmatch
+    -- Stone defenders use the short sight radius, even at their post.
+    view.stone_guard = view.era == ERA.stone and not memory.t.deathmatch
     G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE,
            M.dispatch.objective_filter(memory))
     if tactics then
