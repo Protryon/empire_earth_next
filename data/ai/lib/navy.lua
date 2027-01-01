@@ -149,8 +149,9 @@ local function enemy_at(x, y, r, attacks)
 end
 
 -- Choose a shore on the target's land mass with the least known enemy
--- strength within 12 tiles, then the nearest. Return x, y, strength or nil.
-function M.beach(target, sea)
+-- strength within 12 tiles, then the nearest. An optional predicate
+-- can veto a site. Return x, y, strength or nil.
+function M.beach(target, sea, accept)
     local tt = ai.tile(target.x, target.y)
     local land = tt and tt.continent or 0
     -- Several origins can return the very same shore. The target
@@ -159,7 +160,7 @@ function M.beach(target, sea)
     local best, bs, bd = nil, nil, nil
     for _, off in ipairs({{0, 0}, {8, 0}, {-8, 0}, {0, 8}, {0, -8}, {8, 8}, {-8, -8}, {8, -8}, {-8, 8}, {16, 0}, {-16, 0}, {0, 16}, {0, -16}}) do
         local sx, sy = ai.shore(target.x + off[1], target.y + off[2], {sea = sea, land = land ~= 0 and land or nil, max = 20})
-        if sx ~= nil and not (seen[sx] and seen[sx][sy]) then
+        if sx ~= nil and not (seen[sx] and seen[sx][sy]) and (not accept or accept(sx, sy)) then
             seen[sx] = seen[sx] or {}
             seen[sx][sy] = true
             local str = enemy_at(sx, sy, 12, attacks)
@@ -173,6 +174,18 @@ function M.beach(target, sea)
         return nil
     end
     return best.x, best.y, bs
+end
+
+-- Keep the existing passenger list, boarding point and sailing
+-- deadline if new sightings rule out a landing site.
+function M.divert(L, accept)
+    local x, y = M.beach({x=L.tx,y=L.ty}, L.sea, accept)
+    if not x then return false end
+    local wx, wy = water_by(x, y, L.sea)
+    if not wx then return false end
+    L.site_x, L.site_y, L.water_x, L.water_y = x, y, wx, wy
+    if L.state == "sail" then L.order_t = nil end
+    return true
 end
 
 -- a landing plan: target {x, y, player} (a known enemy building), the soldiers (ids) to carry, the transports;

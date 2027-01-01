@@ -2543,6 +2543,24 @@ local function end_crossing(view, memory, g, why)
     end
 end
 
+M.coast = require("classic_lua.coast")
+
+function M.cover_landing(view, memory, L)
+    -- CoverLanding: air, sea and space groups cover the beach.
+    if L.site_x ~= nil then
+        M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover",
+            water_x = L.water_x, water_y = L.water_y})
+    end
+end
+
+function M.cross_back(c, g, why)
+    local L = c.L
+    c.home = true
+    L.site_x, L.site_y, L.water_x, L.water_y = L.board_x, L.board_y, L.board_wx, L.board_wy
+    L.state, L.state_t, L.order_t = "sail", ai.time(), 0
+    print(string.format("classic_lua army.cross id=%d back why=%s", g.id, why))
+end
+
 local function cross_step(view, memory, g)
     local c = g.crossing
     if not (c and c.home) and M.made_peace(view, g.enemy) then
@@ -2553,10 +2571,7 @@ local function cross_step(view, memory, g)
             return
         elseif L.state ~= "unload" then
             -- Back to the shore they left. A landing that has begun is finished.
-            c.home = true
-            L.site_x, L.site_y, L.water_x, L.water_y = L.board_x, L.board_y, L.board_wx, L.board_wy
-            L.state, L.state_t, L.order_t = "sail", ai.time(), 0
-            print(string.format("classic_lua army.cross id=%d back why=peace", g.id))
+            M.cross_back(c, g, "peace")
         end
     end
     if c == nil then
@@ -2593,15 +2608,16 @@ local function cross_step(view, memory, g)
                 end_crossing(view, memory, g, "plan_" .. tostring(why))
                 return
             end
+            local coast = M.coast.check(L, view.time, g.id)
+            M.cover_landing(view, memory, L)
+            if coast == "blocked" then
+                end_crossing(view, memory, g, "guarded")
+                return
+            end
             c.L = L
             if #screen > 0 then L.screen = screen end
             print(string.format("classic_lua army.cross id=%d board ships=%d units=%d screen=%d",
                 g.id, #lift.ships, #foot, #screen))
-            -- CoverLanding: the air, sea and space groups sent to cover the beach
-            if L.site_x ~= nil then
-                M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover",
-                    water_x = L.water_x, water_y = L.water_y})
-            end
             return
         end
         local class = FERRY.transport_class(view)
@@ -2612,6 +2628,11 @@ local function cross_step(view, memory, g)
         M.dispatch.needs(view).crossing = lift.missing
         return
     end
+    if not c.home then
+        local coast = M.coast.check(c.L, view.time, g.id)
+        if coast then M.cover_landing(view, memory, c.L) end
+        if coast == "blocked" then M.cross_back(c, g, "guarded") end
+    end
     FERRY.escort(c.L, view.time)
     local res, out = NAVY.landing_step(c.L)
     if res == "landed" then
@@ -2621,6 +2642,11 @@ local function cross_step(view, memory, g)
             if u and u.player == ai.me() and not u.inside then out[#out+1] = id end
         end
         G.landed(g, out)
+        if c.home then
+            print(string.format("classic_lua army.cross id=%d returned n=%d", g.id, landed))
+            end_crossing(view, memory, g, "home")
+            return
+        end
         print(string.format("classic_lua army.cross id=%d landed n=%d screen=%d", g.id, landed, #out-landed))
         end_crossing(view, memory, g, nil)
         set_place(g, "attack", g.x, g.y, g.radius, g.target)
