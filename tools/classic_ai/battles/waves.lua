@@ -43,7 +43,9 @@ local function deploy(m)
             assert(ai.test_spawn(spec.defender, b.x+b.dx*d-b.dy*w, b.y+b.dy*d+b.dx*w, 2), spec.defender)
         end
     end
-    if spec.cover == "carrier" then
+    if spec.cover == "airport" then
+        map.put(a, AIRPORT, -9, 4)
+    elseif spec.cover == "carrier" then
         map.put(b, CARRIER, 3, 0)
     elseif spec.cover == "trident" or spec.cover == "pair" then
         for i = 1, spec.support do map.put(b, spec.escort, 11, i == 1 and 2 or -2) end
@@ -102,7 +104,15 @@ local function defend(now, m)
         if u and (u.type == LIFT or u.type == SHIP or u.type == spec.escort)
                 and ai.can_hurt(spec.defender, u.type) then
             if m.target ~= id or now - m.last >= 10000 then
-                ai.attack(ids, id)
+                local code = ai.attack(ids, id)
+                -- A fighter can engage incoming escorts before the
+                -- scheduled patrol. A casualty may prevent another
+                -- launch with the original three-plane formation.
+                if spec.defense == "fighters" and not m.patrol and not m.scrambled
+                        and #ids == spec.batteries and code == "ok" then
+                    print("wave.scramble ready")
+                    m.scrambled = true
+                end
                 m.target, m.last = id, now
             end
             break
@@ -128,8 +138,9 @@ end
 
 local function support(now, m)
     if spec.cover == "none" then return end
-    if spec.cover == "carrier" and not m.training then
-        train(assert(ai.units{type=CARRIER}[1]), spec.escort, spec.support)
+    local base = spec.cover == "airport" and AIRPORT or spec.cover == "carrier" and CARRIER
+    if base and not m.training then
+        train(assert(ai.units{type=base}[1]), spec.escort, spec.support)
         m.training = true
     end
     local ids = ai.units{type=spec.escort}
@@ -165,7 +176,7 @@ local function support(now, m)
     end
     if #ids == 0 then return end
     approach(now, m, ids)
-    if spec.cover == "carrier" and not m.sortie and now >= spec.wait - 25000 then
+    if base and not m.sortie and now >= spec.wait - (base == AIRPORT and 42000 or 25000) then
         ai.move(ids, m.b.x, m.b.y, {forced=true})
         m.sortie = true
     end
@@ -194,6 +205,26 @@ local function board(m)
     local a, b = m.a, m.b
     m.ids, m.peak, m.formed = ids, 0, {}
     m.rx, m.ry = b.x-11*b.dx, b.y-11*b.dy
+    if spec.choose == 1 then
+        -- Offer the same hardware regardless of what the defender
+        -- brought. Only visible units and player memory inform the call.
+        local route = require("lift")
+        local zone = {x=b.x, y=b.y, dx=-b.dx, dy=-b.dy, rx=m.rx, ry=m.ry}
+        local home = {x=a.x, y=a.y, dx=-a.dx, dy=-a.dy}
+        local risk = route.survey(home, zone, SHIP, LIFT)
+        local sea, flight = route.routes(ids, ships, air, risk)
+        local pick = flight and (sea and "mixed" or "air") or (sea and "sea" or "hold")
+        print(string.format("wave.select route=%s visible=%d cover=%d aa=%s gun=%s",
+            pick, risk.visible and 1 or 0, risk.cover, risk.aa or "-", risk.gun or "-"))
+        if sea then
+            m.sea = assert(N.plan({x=b.x, y=b.y, player=2}, sea.units, sea.ships, {site_x=b.x, site_y=b.y}))
+            if flight then m.sea.mixed = true end
+        else
+            m.sail = "none"
+        end
+        if flight then m.air = assert(A.plan(flight, zone, home)) else m.fly = "none" end
+        return
+    end
     if #ships > 0 then
         local lift = N.manifest(ids, ships, "sea", spec.by_sea)
         assert(#lift.units == spec.by_sea)
@@ -214,10 +245,30 @@ local function board(m)
 end
 
 local function cross(m)
-    if not m.fly then m.fly = A.step(m.air, "go") end
+    if not m.fly then
+        local order = "go"
+        if spec.choose == 1 then
+            local cancel
+            order, cancel = require("lift").orders(m.air, m.sea, SHIP, LIFT, m.sail == "aborted")
+            if order == "recall" and not m.recall then
+                m.recall = true
+                print(string.format("wave.recall ms=%d phase=%s why=%s", ai.time(), m.air.state,
+                    m.air.warning or "abort"))
+            end
+            if cancel then
+                N.return_home(m.sea)
+                m.back = true
+            end
+        end
+        m.fly = A.step(m.air, order)
+        if m.fly == "aborted" and spec.choose == 1 and m.sea and m.sea.state == "board" then
+            N.return_home(m.sea)
+            m.back = true
+        end
+    end
     if m.sail then return end
     -- Both versions get the same orders to clear the shore.
-    if m.sea.state == "unload" then
+    if not m.back and m.sea.state == "unload" then
         for _, id in ipairs(m.sea.soldiers) do
             local b, u = m.b, ai.unit(id)
             if u and not u.inside and not m.formed[id] and ai.reach(u.x, u.y, b.x, b.y) then
@@ -228,7 +279,9 @@ local function cross(m)
         end
     end
     local status, result = N.landing_step(m.sea)
-    if status == "landed" then
+    if status == "landed" and m.back then
+        status = "returned"
+    elseif status == "landed" then
         for _, id in ipairs(result) do
             if not m.formed[id] then ai.move({id}, m.rx, m.ry, {forced=true}) end
         end
