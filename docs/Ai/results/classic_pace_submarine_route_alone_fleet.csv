@@ -1,0 +1,3 @@
+policy,full,result,trigger,detail,seed,seat,max_age,fleet,begin,last,ship_orders,sub_orders,deaths,tower,sub_deaths,sub_tower,kills,boats,citizens,sub_kills,sub_fish,block,reply,workers,army,strength,peak,towers,peak10,most
+previous,18000252,draw,,,65314,1,12,128,8221796,18000028,109,46,98,53,38,38,106,36,5,25,12,0,0,140,148,9795865,20,10,8,s12_nautilus_submarine
+current,18000252,draw,12571010,"sea.route id=85 via=74,30 at=81,28 to=10,59 waypoints=11",65314,1,13,127,8221796,18000028,115,32,97,48,25,20,117,39,10,26,16,0,0,146,131,9353133,18,11,11,s12_nautilus_submarine

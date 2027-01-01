@@ -387,3 +387,74 @@ A safe endpoint alone cannot fix this.
 [Orders and losses](results/classic_pace_shoreguns_fleet.csv) ·
 [Matched windows](results/classic_pace_shoreguns_effects.csv) ·
 [Approach tests](../../tools/classic_ai/fleet_approach_tests.lua)
+
+## Submarine patrols past towers
+
+The destination check left a separate problem. A submarine group
+can choose a random patrol or a known ship across the bay. It gave
+the full destination to the engine even with enemy towers in between.
+From `860e5e41f8`, Classic asks for water waypoints when a remembered
+battery can hurt the lead submarine. This uses the existing danger
+map and its 30-second route refresh, with avoidance weight 12.
+Ship targets, formation size and torpedo orders are unchanged.
+The ordinary destination still works if no waypoint is returned.
+A route can still come under fire. The playtest log records
+`sea.route` on the initial search with waypoints.
+
+### Check on the same six maps
+
+Use the six destination replays as controls. Add the patrol change
+alone on the same PGO runner, same seat and opponent. On the first
+four seats the experiment logged each detour. The released trace
+logs only the first search. The other two seats used the final
+logging rule and both had identical commands to their controls.
+Here the endpoint is the earlier finish of each **new** pair, so
+a previously truncated game can contribute more orders.
+
+| Through each paired endpoint | Destination check | Also route submarines |
+| --- | ---: | ---: |
+| Won / lost / still playing at 300 | 3 / 0 / 3 | 3 / 0 / 3 |
+| Warships ordered | 367 | 423 |
+| Submarines ordered | 62 | 88 |
+| Military hulls lost to enemy fire | 314 | 288 |
+| Submarines among those losses | 55 | 18 |
+| Military hulls lost to towers or fortresses | 149 | 128 |
+| Submarines among those losses | 50 | 6 |
+| Enemy fishing boats killed by submarines | 40 | 104 |
+
+All four affected seats lost fewer submarines to shore defenses.
+Across those four games, ten minutes after the first different
+command, military exchange fell by 1,650, or 3,283 adjusted for
+income. Through the paired end it improved by 32,350, median
+8,395, or 36,115 adjusted, median 5,029. Adjusted exchange
+improved in all four. Extra spending was 45,971 against 27,862
+in additional deposits. One win came about seven minutes later.
+The decision rests on navigation and submarine survival. These
+ship-heavy games were selected for losses.
+
+[Replay checks](results/classic_pace_submarine_route_checks.csv) ·
+[Ships](results/classic_pace_submarine_route_fleet.csv) ·
+[Effects](results/classic_pace_submarine_route_effects.csv) ·
+[Orders test](../../tools/classic_ai/fishery_cover_tests.lua)
+
+### Isolate the original 65314 loss
+
+Both arms above had already won 65314 before submarine group 85
+appeared in the original. To reproduce it, replay `8b98ac7243`
+against `cccb322ebd` with only the shared battery helper and
+submarine routing. Group 85 took a different path on its very
+first order at 12,571,010 ms, via (74,30) on the way to (10,59).
+This is earlier than the patrol on which the original loss occurred.
+
+Both games ran to 300 minutes. Enemy fire killed 38 submarines
+before and 25 after. Towers accounted for 38 and 20. The fleet
+ordered 46 submarines before and 32 after. Submarines sank 12
+fishing boats before and 16 after. Total exchange improved by
+4,680 at 20 minutes after the change, then finished 1,080 worse
+with ten more citizen deaths. Other hull losses to towers rose.
+The next question is how to keep a ship that acquires a target
+in mid-patrol from chasing it under a gun.
+
+[First change](results/classic_pace_submarine_route_alone_checks.csv) ·
+[Ships](results/classic_pace_submarine_route_alone_fleet.csv) ·
+[Effects](results/classic_pace_submarine_route_alone_effects.csv)
