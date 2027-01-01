@@ -207,6 +207,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
 * [See how Yellow held nine metal deposits and broke through in game eight](CLASSIC_GAME_8.md).
 * [Map the nine mines and compare the game eight rematches](CLASSIC_GAME_8_REMATCHES.md).
+* [Trace the food bottleneck before Copper in the game eight rematches](CLASSIC_GAME_8_FOOD.md).
 * [Reopen a protected stone quarry to pay for a tower](CLASSIC_HOME_QUARRY.md).
 * [Follow a shelled mining crew to cover and its next paid work](CLASSIC_MINE_SHELTER.md).
 * [Upgrade mining settlements with real citizens while hiring continues](CLASSIC_MINE_CREWS.md).

@@ -149,3 +149,6 @@ different checks for custom civilizations, so Blue always kept H.
 These games show that Yellow could build its lead without the fishing
 bonus. They leave geography, early contact, opponent choices and
 subsequent random draws intertwined.
+
+The [food and Copper comparison](CLASSIC_GAME_8_FOOD.md) separates
+collection on land, fishing, citizen losses and the wait for farms.
