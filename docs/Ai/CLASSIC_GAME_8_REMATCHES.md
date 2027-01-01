@@ -98,3 +98,54 @@ less ending stocks. The [comparison checks](results/classic_pace_eight_rematches
 show the common checksum and command prefixes and first different command
 time in milliseconds. Also see [losses by attacker](results/classic_pace_eight_losses.csv)
 and [completed Town Centers lost by Blue](results/classic_pace_eight_centers.csv).
+
+## Does Yellow need Carthage?
+
+Yellow's position led on metal in eight of nine games by minute 70,
+even though it led in only one at minute 30. At 112:30 its lead over
+the richer of the two opponents averaged 8,994 metal, with a median of
+9,370. It also held a clear age lead in eight games. It had the
+largest army in just five.
+
+Keep all three seats on the ordinary settings and `9dd62fbcf9`. Keep
+Blue's original upgrades. Give each opponent one of the three sets of
+starting bonuses. H is the human's Expansionism and spear cavalry
+package, B is Byzantine Rome, and Y is Carthage. The codes give the
+bonuses in Blue, Red, Yellow order. HBY reuses the ordinary run above.
+Check every starting upgrade, stock, town location and opening site
+list. Take the 112:30 sample in every game, including one that ended
+before the scheduled 135 minutes.
+
+| Bonuses | Blue metal / army | Red metal / army | Yellow metal / army |
+| --- | ---: | ---: | ---: |
+| HBB | 14,818 / 41 | 21,109 / 25 | 30,479 / 58 |
+| HBH | 14,551 / 27 | 17,820 / 29 | 34,086 / 184 |
+| HBY | 15,459 / 32 | 15,956 / 30 | 28,345 / 66 |
+| HHB | 15,264 / 32 | 20,896 / 6 | 30,789 / 121 |
+| HHH | 24,631 / 66 | 15,826 / 10 | 28,842 / 63 |
+| HHY | 18,087 / 32 | 22,312 / 132 | 29,552 / 74 |
+| HYB | 16,204 / 44 | 22,602 / 135 | 21,506 / 73 |
+| HYH | 11,882 / 16 | 26,752 / 58 | 35,128 / 36 |
+| HYY | 8,664 / 0 | 17,474 / 13 | 31,772 / 99 |
+
+At minute 60 Yellow had the most land workers in all nine games and
+the most metal workers in eight. The medians were 136 land workers
+and 51 metal workers for Yellow, 95 and 30 for Red, and 65 and 24 for
+Blue. The median lead over the stronger rival in metal deliveries grew
+from 960 then to 2,623 at minute 70 and 6,689 at minute 100.
+
+Two comparisons help interpret the position. With identical bonuses
+(HHH) Blue still led Yellow by 411 metal at minute 60. Yellow already
+had 38 more land workers and 12 more fishing boats. At 112:30 Yellow
+was two ages ahead with 4,211 more metal even though Blue had three
+more troops. Swapping the opponents' original bonuses (HYB) gave Red
+a lead of 1,096 metal and 62 troops over Yellow. Both reached the same
+age. Carthage could succeed in either seat.
+
+The [starting checks](results/classic_pace_eight_bonuses.csv) and
+[three-seat samples](results/classic_pace_eight_positions.csv) cover
+one map with one run per combination. The local player slot has
+different checks for custom civilizations, so Blue always kept H.
+These games show that Yellow could build its lead without the fishing
+bonus. They leave geography, early contact, opponent choices and
+subsequent random draws intertwined.
