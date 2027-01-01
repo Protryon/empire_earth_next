@@ -132,6 +132,37 @@ for _, kind in ipairs({"ship", "spaceship"}) do
     assert(g.task_t == view.time, "a stalled patrol must still be reviewed")
 end
 
+-- The counter mission holds a fixed guard post. A patrol of open
+-- water is temporary even when a counter group drew the assignment.
+for _, kind in ipairs({"ship", "sub", "land", "spaceship"}) do
+    local mem, g = group(kind)
+    local memory = {army=mem, t={largest_sea=8}}
+    R.begin_step{time=view.time}
+    g.phase, g.mission, g.state = "task", 3, "arrived"
+    g.cx, g.cy, g.x, g.y = 24, 46, 24, 46
+    g.task_t, g.task_check = view.time - 60000, view.time
+    local post = g.task_t
+    update(view, memory)
+    assert(g.task_t == post, "keep a real defense post")
+    if g.sea then
+        g.patrol_left = 17
+        g.state = "fighting"
+        update(view, memory)
+        assert(g.task_t == post, "finish the fight")
+        g.state, g.task_check = "arrived", view.time + 1
+        update(view, memory)
+        assert(g.task_t == post, "wait for the existing review")
+        view.time = g.task_check
+        update(view, memory)
+        if kind == "spaceship" then
+            assert(g.task_t == post)
+        else
+            assert(g.task_t == view.time and g.x == 32 and g.y == 82)
+            assert(g.patrol_left == 36 and g.state == "moving")
+        end
+    end
+end
+
 -- A landing has separate positions for troops and transports. The
 -- escort heads to the water, and cannot be diverted inland by a flare.
 do
