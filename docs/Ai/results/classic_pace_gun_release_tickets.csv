@@ -1,0 +1,38 @@
+seed,seat,ms,event,group,n,note
+61706,2,7475381,battery.audit,32,49,battery.audit id=32 n=49 age=6 guns=0 breach=true pair=true
+61706,2,7475381,battery.ticket,32,,battery.ticket id=32 class=gun_siege06_trebuchet slot=false available=true can=true obsolete=false upgrade=- paid=0
+61706,2,7475381,battery.ticket,32,,battery.ticket id=32 class=gun_siege07_basilisk_cannon slot=now available=true can=true obsolete=false upgrade=- paid=0
+61713,2,6779753,battery.audit,27,50,battery.audit id=27 n=50 age=5 guns=0 breach=true pair=true
+61713,2,6779753,battery.ticket,27,,battery.ticket id=27 class=gun_siege04_catapult slot=true available=false can=false obsolete=true upgrade=gun_siege06_trebuchet paid=0
+61713,2,6779753,battery.ticket,27,,battery.ticket id=27 class=gun_siege06_trebuchet slot=now available=true can=true obsolete=false upgrade=- paid=0
+61714,2,6668945,battery.audit,33,33,battery.audit id=33 n=33 age=5 guns=0 breach=true pair=true
+61714,2,6668945,battery.ticket,33,,battery.ticket id=33 class=gun_siege04_catapult slot=true available=false can=false obsolete=true upgrade=gun_siege06_trebuchet paid=0
+61714,2,6668945,battery.ticket,33,,battery.ticket id=33 class=gun_siege06_trebuchet slot=now available=true can=true obsolete=false upgrade=- paid=0
+61005,1,4901660,battery.audit,12,30,battery.audit id=12 n=30 age=4 guns=0 breach=true pair=nil
+61005,1,4901660,battery.ticket,12,,battery.ticket id=12 class=gun_siege04_catapult slot=true available=true can=true obsolete=false upgrade=- paid=0
+61005,1,7602092,battery.audit,40,70,battery.audit id=40 n=70 age=5 guns=0 breach=true pair=true
+61005,1,7602092,battery.ticket,40,,battery.ticket id=40 class=gun_siege04_catapult slot=false available=true can=true obsolete=false upgrade=- paid=0
+61005,1,7837046,battery.audit,50,45,battery.audit id=50 n=45 age=6 guns=0 breach=true pair=true
+61005,1,7837046,battery.ticket,50,,battery.ticket id=50 class=gun_siege04_catapult slot=true available=false can=false obsolete=true upgrade=gun_siege06_trebuchet paid=0
+61005,1,7837046,battery.ticket,50,,battery.ticket id=50 class=gun_siege06_trebuchet slot=now available=true can=true obsolete=false upgrade=- paid=0
+61005,1,7837046,battery.ticket,50,,battery.ticket id=50 class=gun_siege07_basilisk_cannon slot=now available=true can=true obsolete=false upgrade=- paid=0
+61008,1,4436882,battery.audit,15,30,battery.audit id=15 n=30 age=3 guns=0 breach=true pair=nil
+61008,1,4436882,battery.ticket,15,,battery.ticket id=15 class=gun_siege04_catapult slot=true available=true can=true obsolete=false upgrade=- paid=0
+61008,1,4596938,battery.audit,20,22,battery.audit id=20 n=22 age=3 guns=0 breach=true pair=nil
+61008,1,4596938,battery.ticket,20,,battery.ticket id=20 class=gun_siege04_catapult slot=true available=true can=true obsolete=false upgrade=- paid=0
+61008,1,6876710,battery.audit,40,23,battery.audit id=40 n=23 age=6 guns=0 breach=true pair=true
+61008,1,6876710,battery.ticket,40,,battery.ticket id=40 class=gun_siege04_catapult slot=true available=false can=false obsolete=true upgrade=gun_siege06_trebuchet paid=0
+61008,1,6876710,battery.ticket,40,,battery.ticket id=40 class=gun_siege06_trebuchet slot=now available=true can=true obsolete=false upgrade=- paid=0
+61008,1,6876710,battery.ticket,40,,battery.ticket id=40 class=gun_siege07_basilisk_cannon slot=now available=true can=true obsolete=false upgrade=- paid=0
+61022,1,5645510,battery.audit,27,40,battery.audit id=27 n=40 age=5 guns=0 breach=true pair=true
+61022,1,5645510,battery.ticket,27,,battery.ticket id=27 class=gun_siege04_catapult slot=true available=false can=false obsolete=true upgrade=gun_siege06_trebuchet paid=0
+61022,1,5645510,battery.ticket,27,,battery.ticket id=27 class=gun_siege06_trebuchet slot=now available=true can=true obsolete=false upgrade=- paid=0
+61022,1,6446816,battery.audit,32,34,battery.audit id=32 n=34 age=5 guns=0 breach=true pair=true
+61022,1,6446816,battery.ticket,32,,battery.ticket id=32 class=gun_siege06_trebuchet slot=false available=true can=true obsolete=false upgrade=- paid=0
+61026,2,5798897,battery.audit,28,59,battery.audit id=28 n=59 age=5 guns=0 breach=true pair=true
+61026,2,5798897,battery.ticket,28,,battery.ticket id=28 class=gun_siege04_catapult slot=true available=false can=false obsolete=true upgrade=gun_siege06_trebuchet paid=0
+61026,2,5798897,battery.ticket,28,,battery.ticket id=28 class=gun_siege06_trebuchet slot=now available=true can=true obsolete=false upgrade=- paid=0
+61031,1,7216316,battery.audit,38,31,battery.audit id=38 n=31 age=6 guns=0 breach=true pair=true
+61031,1,7216316,battery.ticket,38,,battery.ticket id=38 class=gun_siege04_catapult slot=true available=false can=false obsolete=true upgrade=gun_siege06_trebuchet paid=0
+61031,1,7216316,battery.ticket,38,,battery.ticket id=38 class=gun_siege06_trebuchet slot=now available=true can=true obsolete=false upgrade=- paid=0
+61031,1,7216316,battery.ticket,38,,battery.ticket id=38 class=gun_siege07_basilisk_cannon slot=now available=true can=true obsolete=false upgrade=- paid=0
