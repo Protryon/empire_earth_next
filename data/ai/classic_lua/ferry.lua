@@ -97,6 +97,37 @@ function M.escort(L, now)
     if #update > 0 then ai.move(update,x,y,{forced=true}) end
 end
 
+-- A load order also retasks the ship. Issuing it along with a
+-- move leaves the ship at its old beach, sometimes an island away.
+-- Move the two groups to the same shore before giving it passengers.
+function M.muster(L, now)
+    if L.mustered or L.state ~= "board" then return false end
+    local moving={}
+    for _,id in ipairs(L.ships) do
+        local u=ai.unit(id)
+        if u and (u.cargo or 0)==0 and R.d2(u.x,u.y,L.board_wx,L.board_wy)>25 then
+            moving[#moving+1]=id
+        end
+    end
+    if #moving==0 or now-L.state_t>=60000 then
+        L.mustered=true
+        return false
+    end
+    if now>=(L.muster_t or 0) then
+        L.muster_t=now+15000
+        ai.move(moving,L.board_wx,L.board_wy,{forced=true})
+        local far={}
+        for _,id in ipairs(L.soldiers) do
+            local u=ai.unit(id)
+            if u and u.player==ai.me() and not u.inside and R.d2(u.x,u.y,L.board_x,L.board_y)>36 then
+                far[#far+1]=id
+            end
+        end
+        if #far>0 then ai.move(far,L.board_x,L.board_y,{forced=true}) end
+    end
+    return true
+end
+
 -- the citizens on a ferry trip (the gatherer assignment leaves them alone)
 function M.busy(memory, id)
     local f = memory.ferry

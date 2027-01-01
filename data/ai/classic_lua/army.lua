@@ -2634,6 +2634,7 @@ local function cross_step(view, memory, g)
         if coast == "blocked" then M.cross_back(c, g, "guarded") end
     end
     FERRY.escort(c.L, view.time)
+    if FERRY.muster(c.L, view.time) then return end
     local res, out = NAVY.landing_step(c.L)
     if res == "landed" then
         local landed = #out
