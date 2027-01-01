@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Since game eight on 16 fresh maps](CLASSIC_GAME_8_REMATCHES.md#after-game-eight-on-fresh-continental-maps) | `8b98ac7243` vs `e01b328c62` | 17 wins, seven losses, eight open. Median +4,123 metal and +7,061 spending. Worker deaths fell on 14 maps. | Most of the win margin came on High. Fewer armed land units at 90 minutes on Low. |
 | [Resume the search for age requirements](CLASSIC_TURN_BUDGET.md#age-requirements-on-a-crowded-shore) | `9ec4fc3cde` | 63232 P1 cleared the instruction limit and finished 300 minutes without a script error. The first 20,125 simulation checks matched. | Default. Leave room to run the rest of the turn even on a crowded coast. |
 | [Home defense and recovery release comparison](CLASSIC_RELEASE_GUARD.md#results-on-the-frozen-maps) | `82d0246caf` | 31 complete maps. 23 wins, 26 losses and 13 open against the predecessor. 44 wins, ten losses and eight open against fixed paid. | Fewer early mine cancellations, worse military exchange. One map interrupted by an age requirement search. |
 | [Upgrade fielded troops while barracks are busy](CLASSIC_FRONTLINE_UPGRADES.md) | `24d019e5e7` and `8b98ac7243` | The first phalanx upgrades came 30–92 seconds sooner in five selected replays. On 65203 P1, time to the first pikeman fell from 649 to 125 seconds. | Land opening. Keep receipts for every recruit and charge the full upgrade price. |
