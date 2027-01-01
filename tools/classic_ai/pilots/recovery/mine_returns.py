@@ -18,7 +18,8 @@ def withdrawal(events):
         elif body.startswith("next next.cmd "):
             move = (ms, kv(body), members) if body.startswith("next next.cmd move ") else None
             members = None
-        elif body.startswith("next next.print classic_lua mine.leave "):
+        elif body.startswith(("next next.print classic_lua mine.leave ", "next next.print classic_lua mine.pull ",
+                              "- next.print classic_lua mine.pull ")):
             data = kv(body)
             crew = tuple(map(int, data["ids"].split(",")))
             if not move or move[0] != ms or len(crew) != len(set(crew)):
@@ -37,7 +38,7 @@ def withdrawal(events):
 
 def follow(events, crew, kind, start, stop):
     result = stops.outcomes(events, crew, start, stop)
-    ore = {"gold": "5", "iron": "6"}[kind]
+    ore = {"gold": "5", "iron": "6", "stone": "4"}[kind]
     paid, same, amount = set(), set(), 0
     for ms, body in events:
         if start <= ms < stop and body.startswith("- deposit "):
@@ -92,7 +93,8 @@ def measure(root, a, b, prices, windows=(120, 300, 600, 1200)):
         result = dict(seed=row["seed"], seat=seat, control=a["policy"], trial=b["policy"], policy=row["policy"],
                       end_ms=end, at_ms=at, crew=" ".join(map(str, crew)), size=len(crew))
         if at is not None:
-            result.update({k: data[k] for k in ("site", "kind", "at", "to", "foes", "guards")})
+            result.update({k: data[k] for k in ("site", "kind", "at", "to")})
+            result.update({k: data.get(k) for k in ("foes", "guards", "gun", "tower")})
             for seconds in windows:
                 stop = at + seconds * 1000
                 if stop <= end:

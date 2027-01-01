@@ -81,14 +81,15 @@ def recall_reason(body, order, members):
         counts = [fields.get(k, "") for k in ("gather", "build", "other")]
         if all(n.isdecimal() for n in counts) and sum(map(int, counts)) == size:
             return "enemy_tower"
-    elif body.startswith(("classic_lua fields.pull ", "classic_lua cutters.pull ", "classic_lua cutters.evade ")):
+    elif body.startswith(("classic_lua fields.pull ", "classic_lua cutters.pull ", "classic_lua cutters.evade ",
+                          "classic_lua mine.pull ")):
         fields = game_log.kv(body)
         if not members or fields.get("ids") != ",".join(map(str, members)) or fields.get("n", str(size)) != str(size):
             return None
         kind = body.split()[1]
         target = "home" if kind == "cutters.evade" else "to"
         if fields.get(target) == f"{order.a},{order.b}":
-            return {"fields.pull": "farm", "cutters.pull": "wood", "cutters.evade": "ship"}[kind]
+            return {"fields.pull": "farm", "cutters.pull": "wood", "cutters.evade": "ship", "mine.pull": "mine"}[kind]
     return None
 
 

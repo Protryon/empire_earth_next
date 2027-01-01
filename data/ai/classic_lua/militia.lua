@@ -982,6 +982,63 @@ local function finish_dodges(view, memory)
     if not next(active) then memory.militia.dodging = nil end
 end
 
+-- Siege can kill a worker before the usual reaction to a hit.
+-- Withdraw only the miners still at this deposit. A tower beside
+-- the ore may be inside the same gun's range.
+local function shelter_mine(memory, death, gun)
+    local jobs = memory.rm and memory.rm.mine_orders
+    local id = jobs and jobs[death.unit]
+    if not id or not death.x or not death.y or not memory.cp or memory.t.deathmatch
+            or (memory.cp.era or 0) < ERA.copper or not gun or not gun.player
+            or gun.player <= 0 or gun.player == memory.me or (memory.allies or {})[gun.player]
+            or (gun.range or 0) < RANGED_REACH or not siege_weapon(gun) then return end
+    local site = R.unit(id)
+    if not site or not near(site, death.x, death.y, MINE_RADIUS) then return end
+
+    local crew = {}
+    for _, key in ipairs(ai.units{category="citizen", near={site.x, site.y, MINE_RADIUS}}) do
+        if key ~= death.unit and jobs[key] == id then
+            local u = R.unit(key)
+            if u and not u.inside and u.held == "lua" and u.action == "gather" and u.target == id then
+                crew[#crew + 1] = u
+            end
+        end
+    end
+    if #crew < 2 then return end
+
+    local cover = {}
+    for _, key in ipairs(ai.units{category="building", built=true, near={site.x, site.y, 16}}) do
+        local tower = R.unit(key)
+        if tower and (tower.attack or 0) > 0 and tower.type:find("^b_guard_tower_") then
+            local dist = R.d2(site.x, site.y, tower.x, tower.y)
+            if dist >= 4^2 and dist <= 16^2
+                    and R.d2(gun.x, gun.y, tower.x, tower.y) * 10000 > (gun.range + 100)^2 then
+                cover[#cover + 1] = {tower=tower, dist=dist}
+            end
+        end
+    end
+    table.sort(cover, function(a,b)
+        if a.dist ~= b.dist then return a.dist < b.dist end
+        return a.tower.id < b.tower.id
+    end)
+    for _, option in ipairs(cover) do
+        local ids, tower = {}, option.tower
+        for _, u in ipairs(crew) do
+            if ai.reach(u.x, u.y, tower.x, tower.y) and R.travel_clear(memory, u, tower, "return", true) then
+                ids[#ids + 1] = u.id
+            end
+        end
+        if #ids >= 2 then
+            local code, _, sent = R.return_crew(memory, ids, tower.x, tower.y)
+            if code == "ok" and sent == #ids then
+                print(string.format("classic_lua mine.pull site=%d kind=%s at=%d,%d gun=%d tower=%d to=%d,%d ids=%s",
+                    id, site.kind, site.x, site.y, gun.id, tower.id, tower.x, tower.y, table.concat(ids, ",")))
+            end
+            return
+        end
+    end
+end
+
 -- The micro step answers hits on citizens and fishing boats.
 function M.on_events(memory, events, time)
     local personality = memory.t ~= nil and memory.t.personality or nil
@@ -1026,6 +1083,7 @@ function M.on_events(memory, events, time)
         -- A lethal first hit can remove the worker before ai.unit returns it.
         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
             local a = ai.unit(e.killer)
+            shelter_mine(memory, e, a)
             if enemy_guard_tower(memory, a) then
                 R.note_tower(memory, a, time, e.unit)
             end

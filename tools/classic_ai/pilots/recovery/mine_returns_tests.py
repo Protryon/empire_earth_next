@@ -8,6 +8,21 @@ import mine_returns as report
 
 
 class Withdrawals(unittest.TestCase):
+    def test_escape_after_bombardment(self):
+        events = self.moves()[:2] + [
+            (12, "- next.print classic_lua mine.pull site=9 kind=stone at=6,1 gun=7 tower=10 to=6,8 ids=3,1"),
+            (20, "- deposit unit=3 res=4 amount=17"),
+            (21, "- deposit unit=1 res=2 amount=14"),
+            (22, "- deposit unit=8 res=4 amount=30"),
+            (25, "- deposit unit=1 res=4 amount=11"),
+        ]
+        start, data, crew = report.withdrawal(events)
+        self.assertEqual((start, crew), (12, (3, 1)))
+        result = report.follow(events, crew, data["kind"], start, 25)
+        self.assertEqual((result["ore_payers"], result["same_ore"], result["kept_nonwood"]), (1, 17, 31))
+        with self.assertRaises(ValueError):
+            report.withdrawal(events[1:])
+
     def moves(self, ids="3,1", at=12):
         digest = report.retreat_audit.fingerprint(tuple(map(int, ids.split(","))))
         count = len(ids.split(","))
