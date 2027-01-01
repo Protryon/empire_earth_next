@@ -409,15 +409,30 @@ function M.plan_column(view, memory, a)
     -- to the raids against exposed gatherers. A Copper end date
     -- cannot wait for an age the game forbids.
     local screen = view.era == ERA.copper and (memory.t.era_end or ERA.copper) > ERA.copper
+    -- While saving for Bronze, keep the formation free for defense
+    -- and raids if the only towns we could attack are already ahead.
+    -- Use the target's public age. Other opponents remain eligible.
+    local ahead, wait
+    if screen and memory.civ and memory.civ.advancing then
+        ahead = {}
+        for _, enemy in ipairs(view.enemies or {}) do
+            if (enemy.epoch or 0) > view.epoch then ahead[enemy.player] = true end
+        end
+    end
     -- The controller chooses a building region at departure. A former
     -- town coordinate cannot launch a column if no such target remains.
     local target = M.attack_target(view, memory, a, function(player)
         if screen and R.known_fortification(player) then return false end
         for _, site in ipairs(ARMY.enemy_file(memory, player).buildings or {}) do
-            if Dispatch.objective_ready(memory, site.x, site.y) then return true end
+            if Dispatch.objective_ready(memory, site.x, site.y) then
+                if not ahead or not ahead[player] then return true end
+                wait = true
+                return false
+            end
         end
         return false
     end)
+    if not target and wait then return "bronze", ready, need end
     if not target then return "target" end
     local formed = ARMY.attack_player(view, memory, target, reserve)
     if not formed then return "capacity" end
