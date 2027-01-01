@@ -310,3 +310,159 @@ simulator change.
 ```sh
 waves shore --seeds 3530 3532 3533 3534 3535 3537 3538 3541 --sizes 50 --routes sea --defenses none tower subs --cover none
 ```
+
+## Stay on the right island
+
+An unload is useful only if the troops can fight on the intended
+island. Several different errors had been producing the same report.
+
+* In the [first replay](results/classic_pace_island_repeat.csv) the
+  second player landed twelve troops on seed 48517 at 853,452 ms.
+  The path region under the objective changed and the group asked
+  for another crossing **7.2 seconds later**. That ship was gone by
+  966,963 ms. `5cd577aa62` keeps the landing while the objective is
+  unchanged and the group can still walk to the beach. The first
+  1,011 checksum samples and 1,218 commands matched when testing that
+  change alone. The troops fought inland. Several still died to the
+  defending army.
+* The [island trace](results/classic_pace_island_regions.csv) shows
+  another failure with the opposite symptom. On 48516 the navy yard
+  at (59,65) was a land-class building in water. Its path region 2
+  also marked one shore tile at (79,57). Troops landed two tiles
+  away on their own island. On 48517 group 33 went from (41,27)
+  to (58,45) and reported eleven arrivals when region 13 became 9.
+  The terrain island was **4 at both ends**. Those were never eleven
+  reinforcements on enemy soil. These diagnostic runs included an
+  experimental transport budget and escorts. In this trace a `land`
+  event means the ship unloaded, including the return home by group
+  43. The board and beach columns distinguish the two trips.
+* `fea6c41239` checks the continent manager's land areas on explored
+  ground. It keeps naval yards in the threat estimate and in aircraft
+  targeting. When picking an objective for an island army it skips
+  buildings in water. The boarding shore must match the troops'
+  island and the destination must differ. Coastal raids can still
+  deliberately use two beaches on the same island. The new
+  `army.cross` boarding log includes the two terrain area ids and
+  beach coordinates. A zero id indicates unavailable information.
+
+Gunships in a ground group can fly alongside instead of occupying
+places they cannot use. The rendezvous first moves an empty transport
+and distant walkers toward a common boarding shore. An unload order
+stands while the ship closes on its destination. A captured vessel or
+passenger leaves the roster, and a failed trip with passengers aboard
+gets one return attempt. A new report of a tower able to hurt the
+ship can move the destination to a safer beach on the same island.
+If none is available, call the trip off before unloading starts.
+
+### Crossing checks
+
+The [same 24 convoy pairs](results/classic_pace_island_convoy.csv)
+on the corrected simulator delivered identical numbers in each pair,
+with identical troop and ship losses. Use the shore command above with
+`--prior-navy` pointing at `data/ai/lib/navy.lua` from `f18041b4e8`.
+These fixtures choose a beach and bypass the army's target selection.
+
+For the [full game checks](results/classic_pace_island_expeditions.csv),
+run two Hard Classic players with no cheats for 42 minutes from epoch
+11, Deathmatch, Large Islands, Small. The simulator was the same PGO
+build throughout. Each row is one player. `trips` counts boarding
+plans, `units` is their requested passenger total, and `reported` is
+what the army believed it had delivered. `proven` counts boarding
+plans with two distinct nonzero terrain area ids in the new log.
+
+| Same policy in both seats | 48516 reports | 48517 reports | Trips aborted with no ships left |
+| --- | ---: | ---: | ---: |
+| Baseline at `f18041b4e8` | 22 | 0 | 4 |
+| Rendezvous and guards, original island test | 11 | 11 | 2 |
+| Terrain check and coast guard | 0 | 13 | 3 |
+| Same terrain check, proceed if every beach is covered | 9 | 7 | 8 |
+
+The intermediate policy is `5cd577aa62`, also tested in each seat
+alone after the ownership and timeout checks in `7fdd4bb299`.
+`left` changes player one, `right` player two. In the baseline, 20
+attempts stopped because of ineligible passengers. None did in the
+new pair. The old arrival totals cannot measure the actual gain
+because the counting rule changed. On the two runs with the new
+test, bypassing the gun check got three more troops ashore but
+lost all the ships on five more trips. These two maps illustrate
+the trade and do not estimate overall strength. On 48516 a submarine
+and a tower both destroyed transports. Suppression and the fleet
+budget remain important. These checks do not enable the experimental
+budget or helicopter purchases.
+
+## Choosing a crossing from sightings
+
+[Paired ten-map results](results/classic_pace_island_routes.csv) · [Development runs](results/classic_pace_island_sweep.csv)
+
+The [crossing controller](../../data/ai/classic_lua/lift.lua) in
+`f2092a4909` takes a real passenger list, available transports, visible
+terrain and the player's enemy memory. It asks three questions in order.
+
+1. Can all the troops sail without passing a known threat to transports?
+   If so, take ships, including under hostile air cover that cannot hit ships.
+2. Can all the troops fly? Require sight of the destination, two friendly
+   units in position to fight aircraft, and no known threat to the airlift
+   along the corridor. Use this route to bypass a submarine screen.
+3. Can both fleets together take everyone? Reserve shipping for units
+   that cannot fly. Hold both parties until both have boarded. Recheck
+   before departure, and recall aircraft when cover fails. Keep a beachhead
+   already unloading. Otherwise wait with the army home.
+
+An early version chose at a fixed time. Against two Nautilus submarines
+it sent ships twice in nine tries. Those two trips lost 57 tanks and
+13 ships. On 3592 and 3593 contact came about 7 and 12 seconds after
+the decision. In `4e2bc76909` wait for contact or a close pass within
+four tiles before deciding, with a 90 second limit. On four development
+maps this got 200 of 200 tanks across the submarines by air. On one
+unopposed mixed crossing 29 tanks had to turn back after the first
+patrol ran out of time. Send a relief flight during loading. In
+`962ebd39c2` allow an already arriving helicopter to finish while a
+single fighter covers the last 14 tiles. With no cover this exception
+extends only eight tiles. The beach must still be visible and free of
+known threats.
+
+### One or two relief fighters
+
+Each column covers the same ten maps, 50 M1A1s per attempt. Both sides
+train aircraft at real airports. Tanks, transports, airfields, defensive
+guns and submarines are fixture units. The first two fighters scout.
+The airport trains one or two more for relief. The fourth F-15 costs
+100 gold and 100 iron. A full fleet has eight sea transports and ten
+Chinooks available. A limited fleet has three ships and six Chinooks,
+enough for 21 by sea and 29 by air. The controller cannot see the
+scenario label.
+
+| Fleet | Known defense | Outcome | Ashore with three fighters | Ashore with four | Friendly fighters lost, three / four |
+| --- | --- | --- | ---: | ---: | ---: |
+| Full | None | Sail | 498 | 500 | 0 / 0 |
+| Full | Three F-15s | Sail | 498 | 497 | 27 / 33 |
+| Full | Three 88 mm guns | Sail | 498 | 500 | 3 / 3 |
+| Full | Two Nautilus | Fly | 450 | 500 | 0 / 0 |
+| Full | Three stealth strike fighters | Hold | 0 | 0 | 6 / 6 |
+| Limited | None | Mixed | 442 | 500 | 0 / 0 |
+| Limited | Three F-15s | Hold seven times and recall three | 0 | 0 | 24 / 24 |
+| Limited | Three 88 mm guns | Hold | 0 | 0 | 2 / 2 |
+| Limited | Two Nautilus | Hold | 0 | 0 | 0 / 0 |
+| Limited | Three stealth strike fighters | Hold | 0 | 0 | 8 / 8 |
+
+No tanks or ships were lost. Across 100 tests per column 2,608 and
+2,500 tanks stayed home or returned. Six and three living tanks were
+on neither dry island at the count, including tanks in shallow water.
+We give no credit for these. Two Chinooks were lost on a four-fighter
+sea operation. Even if the army survives, an unnecessary fight for
+the skies can cost more than the extra escort. On 3611 the fixture's
+first dock position failed. The scenario now tries the opposite side
+once and verifies the fleet before accepting a run.
+
+Use the `waves` shell function above with the same PGO simulator and
+separate output directories. The relay panel includes a paid fourth jet.
+
+```sh
+waves air_choice --seeds 3610 3611 3612 3613 3614 3615 3616 3617 3618 3619 \
+    --sizes 50 --routes choice limited --defenses none subs guns fighters strike \
+    --cover airport relay --sweep
+```
+
+These are controlled operations. This step tests route selection and
+coordination. Production, defense of the home island, and the ability
+to win after landing need separate full games.

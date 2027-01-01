@@ -1,6 +1,7 @@
 -- One helicopter lift. Strategy supplies the objective, the transports
 -- and the decision to launch, hold or recall. A landing zone has
 -- a known point x/y, an inland direction dx/dy and a rally point.
+local N = require("lib.navy")
 local M = {}
 
 local function distance(u, x, y)
@@ -27,7 +28,7 @@ local function approach(zone, i, attempt)
         local d, w = 3 + 3*(k//4), 3*(k%4)-4
         local x, y = zone.x + d*zone.dx - w*zone.dy, zone.y + d*zone.dy + w*zone.dx
         local t = ai.tile(x, y)
-        if t and (t.continent or 0) ~= 0 and (t.sea or 0) == 0 and ai.reach(x, y, zone.x, zone.y) then
+        if t and (t.continent or 0) ~= 0 and (t.sea or 0) == 0 and N.same_island(x, y, zone.x, zone.y) then
             return x, y
         end
     end
@@ -132,7 +133,7 @@ function M.step(f, order)
     local arrived = {}
     for _, id in ipairs(f.ids) do
         local u = ai.unit(id)
-        if u and u.player == me and not u.inside and ai.reach(u.x, u.y, zone.x, zone.y) then
+        if u and u.player == me and not u.inside and N.same_island(u.x, u.y, zone.x, zone.y) then
             arrived[#arrived+1] = id
             if zone.rx and not f.sent[id] then
                 local code = ai.move({id}, zone.rx, zone.ry, {forced=true})

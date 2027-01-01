@@ -1,0 +1,10 @@
+variant,seed,seat,ms,group,event,n,to
+original,48517,2,727669,43,start,15,"43,51"
+original,48517,2,728691,43,board,14,
+original,48517,2,853452,43,landed,12,
+original,48517,2,860610,43,start,12,"43,51"
+original,48517,2,861633,43,board,12,
+original,48517,2,966963,43,end=aborted_no_ships,,
+stay,48517,2,727669,43,start,15,"43,51"
+stay,48517,2,728691,43,board,14,
+stay,48517,2,853452,43,landed,12,

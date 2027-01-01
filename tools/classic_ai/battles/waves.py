@@ -13,10 +13,11 @@ import landings
 import run
 
 
-# The attacker pays for carrier fighters and the defender pays for
+# The attacker pays for fighters and the defender pays for
 # interceptors. Other hardware is placed by the fixture. This measures
 # the crossing, including the loss of the vehicles, not production time.
 ROUTES = ("sea", "air", "mixed")
+DECISIONS = ("choice", "limited")
 PATROL = {"fighters", "strike"}
 DEFENSES = {
     "none": ("none", 0),
@@ -37,11 +38,14 @@ COVER = {
     "cruisers": ("s10_cruiser", 2),
     "cruiser": ("s10_cruiser", 1),
     "carrier": ("a_carrierfighter12_f_14", 5),
+    "airport": ("a_fighter12_f_15", 3),
+    "relay": ("a_fighter12_f_15", 4),
 }
 METRICS = ("ms first peak last halfway landed assembled lost home other aboard "
            "ships_lost aircraft_lost deployed escorts_lost carrier_lost").split()
 COLUMNS = ["seed", "version", "n", "route", "defense", "cover", "ships", "aircraft", "result",
            "wait", "cleared", "release", "probe", "scout_lost", "advance", "arrival",
+           "selected", "visible", "covering", "aa", "gun", "recalled", "sweep", "near", "relief",
            "sea", "air", *METRICS]
 
 
@@ -57,17 +61,19 @@ class Wave:
     confirm: bool = False
     spotter: bool = False
     advance: str = "beach"
+    sweep: bool = False
     guard_upgrades = True
     gun_levels = range_trial = False
     epoch = 11
 
     @property
     def seconds(self):
-        return self.wait + 510 + (180 if self.confirm else 0)
+        return self.wait + 510 + (180 if self.confirm else 90 if self.sweep else 0)
 
     @property
     def wait(self):
-        return self.preparation + (170 if self.defense in PATROL or self.cover == "carrier" else 11)
+        planes = self.defense in PATROL or self.cover in ("carrier", "airport", "relay")
+        return self.preparation + (170 if planes else 11)
 
     @property
     def method(self):
@@ -78,14 +84,17 @@ class Wave:
         return f"{self.n}-{self.route}-{self.defense}-{self.cover}"
 
     def settings(self):
-        by_sea = {"air": 0, "sea": self.n, "mixed": 7 if self.n == 14 else 21}[self.route]
+        split = 7 if self.n == 14 else 21
+        by_sea = {"air": 0, "sea": self.n, "mixed": split, "choice": self.n, "limited": split}[self.route]
+        capacity = self.n if self.route == "choice" else self.n - by_sea
         defender, batteries = DEFENSES[self.defense]
         escort, support = COVER[self.cover]
         return dict(version=self.version, n=self.n, by_sea=by_sea, vessels=(by_sea + 6) // 7,
-                    hulls=(self.n - by_sea + 4) // 5, defense=self.defense, defender=defender,
+                    hulls=(capacity + 4) // 5, choose=int(self.route in DECISIONS),
+                    defense=self.defense, defender=defender,
                     batteries=batteries, cover=self.cover, escort=escort, support=support,
                     wait=self.wait * 1000, confirm=int(self.confirm), spotter=int(self.spotter),
-                    patrol=int(self.defense in PATROL), advance=self.advance)
+                    patrol=int(self.defense in PATROL), advance=self.advance, sweep=int(self.sweep))
 
 
 def score(case, trace):
@@ -100,7 +109,8 @@ def score(case, trace):
         return dict(row, result="no_pair")
     if case.defense != "none" and "defense ready" not in logs:
         raise ValueError("defenders missing")
-    if case.defense in PATROL and "patrol ready" not in logs:
+    scramble = case.defense == "fighters" and "scramble ready" in logs
+    if case.defense in PATROL and "patrol ready" not in logs and not scramble:
         raise ValueError("interceptors never left the airfield")
     finish = [msg for msg in logs if msg.startswith("finish ")]
     if len(finish) != 1:
@@ -141,7 +151,53 @@ def score(case, trace):
     arrival = [int(msg.partition("ms=")[2]) for msg in logs if msg.startswith("arrival ")]
     if len(arrival) > 1 or (arrival and (case.advance == "beach" or arrival[0] < 1)):
         raise ValueError("invalid cruiser arrival")
+    selections = [msg for msg in logs if msg.startswith("select ")]
+    recalls = sum(msg.startswith("recall ") for msg in logs)
+    if len(selections) != settings["choose"] or recalls > settings["choose"]:
+        raise ValueError("missing or duplicate route decision")
+    decision = {}
+    if selections:
+        s = dict(token.split("=", 1) for token in selections[0].split()[1:])
+        route, visible, covering = s["route"], int(s["visible"]), int(s["cover"])
+        if visible not in (0, 1) or not 0 <= covering <= 2:
+            raise ValueError("invalid sighting or cover count")
+        flies = route in ("air", "mixed")
+        sails = route in ("sea", "mixed")
+        if route not in (*ROUTES, "hold") or (recalls and not flies):
+            raise ValueError("invalid route decision")
+        if flies and (s["aa"] != "-" or visible != 1 or covering < 2):
+            raise ValueError("flight without cover")
+        if sails and s["gun"] != "-":
+            raise ValueError("unsafe crossing")
+        if (fields["air"] != "none") != flies or (fields["sea"] != "none") != sails:
+            raise ValueError("departure conflicts with decision")
+        if route == "hold" and (data["peak"] or data["landed"] or data["aboard"]):
+            raise ValueError("movement during hold")
+        decision = dict(selected=route, visible=visible, covering=covering, aa=s["aa"], gun=s["gun"],
+                        recalled=recalls)
+    sweeps = [msg for msg in logs if msg.startswith("sweep ")]
+    if len(sweeps) != int(case.sweep):
+        raise ValueError("missing or duplicate sweep")
+    if sweeps:
+        record = dict(token.split("=", 1) for token in sweeps[0].split()[1:])
+        why, near, ms = record["why"], int(record["near"]), int(record["ms"])
+        if not selections or near not in (0, 1) or ms < wait or why not in ("close", "contact", "timeout"):
+            raise ValueError("invalid sweep")
+        if why == "close" and not (near and visible and covering >= 2):
+            raise ValueError("escort has not reached the shore")
+        if why == "contact" and s["aa"] == s["gun"] == "-":
+            raise ValueError("no contact")
+        if why == "timeout" and ms < wait + 90000:
+            raise ValueError("early timeout")
+        decision.update(sweep=why, near=near)
+        wait = ms
+    relief = [int(msg.partition("n=")[2]) for msg in logs if msg.startswith("relief ")]
+    minimum = 2 if case.cover == "relay" else 1
+    if len(relief) > 1 or (relief and (not case.sweep or case.cover not in ("airport", "relay") or
+                                     fields["air"] == "none" or not minimum <= relief[0] <= data["deployed"])):
+        raise ValueError("unexpected relief flight")
     return dict(row, result=fields["result"], sea=fields["sea"], air=fields["air"],
+                relief=sum(relief), **decision,
                 advance=case.advance, arrival=arrival[0] if arrival else 0,
                 probe=probes[0] if probes else 0, scout_lost=int(case.spotter) - sum(scout),
                 wait=wait, cleared=cleared[0] if cleared else 0, release=release, **data)
@@ -150,8 +206,10 @@ def score(case, trace):
 def controller(prior):
     ai = run.duel.pair.AI
     code = {"engagement.lua": (HERE / "waves.lua").read_bytes(),
-            "fleet_current.lua": (ai / "lib" / "navy.lua").read_bytes(),
-            "airlift.lua": (ai / "classic_lua" / "airlift.lua").read_bytes()}
+            "fleet_current.lua": (ai / "lib" / "navy.lua").read_bytes()}
+    for name in ("lift.lua", "airlift.lua"):
+        code[name] = (ai / "classic_lua" / name).read_bytes().replace(
+            b'require("lib.navy")', b'require("fleet_current")')
     if prior:
         code["fleet_prior.lua"] = prior.read_bytes()
     return code
@@ -165,19 +223,21 @@ def main():
     parser.add_argument("--prior-navy", type=Path, help="also run with this earlier lib/navy.lua")
     parser.add_argument("--seeds", type=int, nargs="+", default=[3501, 3506, 3516])
     parser.add_argument("--sizes", type=int, choices=[14, 50], nargs="+", default=[50])
-    parser.add_argument("--routes", choices=ROUTES, nargs="+", default=list(ROUTES))
+    parser.add_argument("--routes", choices=ROUTES + DECISIONS, nargs="+", default=list(ROUTES),
+                        help="choice offers two full fleets, limited needs both for the whole army")
     parser.add_argument("--defenses", choices=DEFENSES, nargs="+", default=["none", "fighters", "subs"])
     parser.add_argument("--cover", choices=COVER, nargs="+", default=["none"])
     parser.add_argument("--preparation", type=int, default=0, help="extra seconds of support before boarding")
     parser.add_argument("--confirm", action="store_true", help="wait until the attacker sees the tower is gone")
     parser.add_argument("--spotter", action="store_true", help="send a scout after the guns stop firing")
+    parser.add_argument("--sweep", action="store_true", help="allow the escort to reach the shore before choosing")
     parser.add_argument("--advance", choices=("beach", "together", "ahead"), default="beach",
                         help="place cruisers off the beach or send them from home at boarding or at startup")
     args = parser.parse_args()
     fields = (args.seeds, args.sizes, args.routes, args.defenses, args.cover)
     if any(len(set(values)) != len(values) for values in fields):
         parser.error("use distinct values per option")
-    if args.prior_navy and "air" in args.routes:
+    if args.prior_navy and set(args.routes) - {"sea", "mixed"}:
         parser.error("choose sea or mixed routes for a navy comparison")
     versions = ["prior", "current"] if args.prior_navy else ["current"]
     if args.preparation < 0:
@@ -188,8 +248,12 @@ def main():
         parser.error("a spotter requires --confirm")
     if args.advance != "beach" and set(args.cover) - {"cruiser", "cruisers"}:
         parser.error("the approach test needs cruiser cover")
+    if args.sweep and (args.confirm or set(args.routes) - set(DECISIONS) or "none" in args.cover):
+        parser.error("sweep needs a decision and escorts, without tower confirmation")
+    if "relay" in args.cover and not args.sweep:
+        parser.error("reserve fighters require a sweep")
     cases = [Wave(*values, preparation=args.preparation, confirm=args.confirm, spotter=args.spotter,
-                  advance=args.advance)
+                  advance=args.advance, sweep=args.sweep)
              for values in product(*fields, versions)]
     out = args.out.resolve()
     files = controller(args.prior_navy)

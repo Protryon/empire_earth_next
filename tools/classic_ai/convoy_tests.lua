@@ -4,6 +4,7 @@ package.path = "data/ai/?.lua;" .. package.path
 local N = require("lib.navy")
 local now, orders, units
 ai = {
+    me=function() return 1 end,
     time=function() return now end,
     unit=function(id) return units[id] end,
     move=function(ids) orders=orders+1 return "ok" end,
@@ -22,11 +23,11 @@ local function convoy(size)
     local plan = {state="sail", state_t=now, ships={}, soldiers={}, water_x=40, water_y=0, board_wx=0, board_wy=0}
     for i=1, size do
         plan.ships[i]=i
-        units[i]={cargo=0,x=34}
+        units[i]={cargo=0,x=34,player=1}
     end
     for i=1, 10 do
         plan.soldiers[i]=i+10
-        units[i+10]={x=0}
+        units[i+10]={x=0,player=1}
     end
     return plan
 end
