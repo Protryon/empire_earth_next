@@ -573,8 +573,18 @@ do
     foe.x, foe.range = 79, 900
     check(0)
     foe.range, foe.x, mine.x, tower.x = 300, 80, 69, 64
+    check(6)
+    -- Let the tower protect a metal crew beyond the core. Quarries
+    -- keep the shorter radius even if we could use more stone.
+    mine.kind, ai.stock, ai.class = "stone", function() return {stone=0} end,
+        function() return {cost={stone=175}} end
     check(0)
-    mine.x, tower.x = 68, 63
+    mine.kind, ai.stock, ai.class = "iron", stock, class_info
+    foe.x, mine.x, tower.x = 102, 90, 85
+    check(6)
+    mine.x, tower.x = 91, 86
+    check(0)
+    mine.x, tower.x, foe.x = 68, 63, 80
     state.cp.era = era.stone
     check(0)
     state.cp.era = v.era
@@ -597,6 +607,12 @@ do
     local second = unit(87, "soldier", 1, 68, 54)
     seen, guards = {83,85}, {86}
     check(6)
+    -- The outpost needs matching troops even without a town alarm.
+    mine.x, tower.x = 69, 64
+    check(0)
+    guards = {86,87}
+    check(6)
+    mine.x, tower.x, guards = 68, 63, {86}
     state.dispatch.alert = 1000
     check(0)
     guards = {86,87}

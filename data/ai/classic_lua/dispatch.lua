@@ -229,21 +229,21 @@ local function covering_tower(memory, site)
 end
 
 -- Enemy influence spans several regions. A distant unit in the
--- same region need not close a mine covered by a home tower.
+-- same region need not close a mine covered by a working tower.
 -- Keep the ordinary route checks for each prospective worker.
 local function protected_mine(memory, site)
     if R.danger_at(memory, site.x, site.y) or R.tower_risk(memory, nil, site, true) then return false end
     local id = covering_tower(memory, site)
     if not id then return false end
-    -- A tower buys time for a response. During an alarm a larger
-    -- group outside weapon range can reach the mine before help.
+    -- At an outpost the town may never sound the alarm. Two riders
+    -- outside weapon range can still reach the mine before help.
     local threats = 0
     for _, foe in ipairs(enemies()) do
         local dist = d2(foe.x, foe.y, site.x, site.y)
         if dist <= math.max(10^2, foe.r2) then return false end
         if foe.land and dist <= CORE^2 then threats = threats + 1 end
     end
-    if threats >= 2 and D.home_under_attack(memory) then
+    if threats >= 2 and (D.home_under_attack(memory) or not home(memory, site.x, site.y, 18)) then
         local defenders = 0
         for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
             if d2(u.x, u.y, site.x, site.y) <= CORE^2 then defenders = defenders + 1 end
@@ -271,8 +271,9 @@ function D.mining_risk(memory, site)
     if not R.enemy_near(site.x, site.y) then return false end
     local era = memory.cp and memory.cp.era
     if site.kind ~= "gold" and site.kind ~= "iron" and site.kind ~= "stone" then return true end
+    local reach = site.kind == "stone" and 18 or D.MINE_RADIUS
     if not memory.dispatch or not memory.spears or not era or era < ERA.copper or era > ERA.industrial
-            or not home(memory, site.x, site.y, 18)
+            or not home(memory, site.x, site.y, reach)
             or not require("classic_lua.units").hire_for_jobs(memory) then return true end
     -- Reopen a protected quarry only while we lack the stone for a
     -- replacement tower. Use the player's current discounted price.
