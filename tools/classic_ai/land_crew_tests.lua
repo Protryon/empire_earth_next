@@ -87,7 +87,7 @@ review()
 assert(#moves == 1 and D.can_recall_cutters(memory) and not state.wood_return)
 accept = true
 review()
-assert(#moves == 2 and moves[2].ids == "1,5,6,7,8,9")
+assert(#moves == 2 and moves[2].ids == "1,5,6,7,8,9,10")
 assert(moves[2].x == 10 and moves[2].y == 20 and not D.can_recall_cutters(memory))
 review()
 assert(#moves == 2)
@@ -113,4 +113,29 @@ review()
 assert(#moves == 3 and moves[3].ids == "1,6,7,8,9,10")
 assert(moves[3].x == 27 and math.abs(moves[3].y - 20) == 1)
 assert(not D.can_recall_cutters(memory))
+
+-- The seventh cutter is one step farther from the archers
+-- than the rest. Threat is checked separately for each extra.
+view.time = view.time + 300000
+state.time, trees, units[5].y, units[10].x = view.time, {}, 20, 27
+review()
+assert(#moves == 4 and moves[4].ids == "1,5,6,7,8,9")
+for id=11,18 do
+    people[id], rm.lists.wood[id] = id, id
+    units[id] = {id=id, x=28, y=20, held="lua", hp=65, action="gather", gathers="wood"}
+end
+-- A different job, a distant worker and the thirteenth
+-- exposed worker all stay at work.
+units[11].gathers, units[12].x = "iron", 33
+units[10].x = 28
+view.time = view.time + 300000
+state.time = view.time
+review()
+assert(#moves == 5 and moves[5].ids == "1,5,6,7,8,9,10,13,14,15,16,17")
+assert(not D.can_recall_cutters(memory))
+view.time = view.time + 300000
+state.time, trees = view.time, {71,72,73}
+state.alert = view.time + 30000
+review()
+assert(#moves == 6 and moves[6].ids == "1,5,6,7,8,9")
 print("land crew tests passed")

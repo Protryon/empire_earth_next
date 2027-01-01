@@ -1402,14 +1402,25 @@ local function shelter_crew(view, memory, front, foes)
         tx, ty = sidestep_cutters(memory, trees, front, foes)
         if not tx then return end
     end
-    local ids = {}
+    -- Keep the short sidestep to one crew. Where a clear path
+    -- home exists, take up to six more from this same stand only
+    -- if an attacker is also within two steps of hitting them.
+    local function exposed(u)
+        for _, id in ipairs(foes) do
+            local v = R.unit(id)
+            if v and R.d2(u.x, u.y, v.x, v.y) * 10000 <= ((v.range or 0) + 200)^2 then return true end
+        end
+        return false
+    end
+    local ids, limit = {}, blocked and 6 or 12
     for _, u in ipairs(crew) do
         local close = blocked and near(u, x, y, 1)
         if (close or (not blocked and R.d2(u.x, u.y, tx, ty) >= 5^2))
+                and (#ids < 6 or exposed(u))
                 and not through_trees(trees, u, tx, ty) and ai.reach(u.x, u.y, tx, ty)
                 and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
             ids[#ids+1] = u.id
-            if #ids == 6 then break end
+            if #ids == limit then break end
         end
     end
     if #ids == 0 then return end
