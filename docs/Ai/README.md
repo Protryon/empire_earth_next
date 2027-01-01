@@ -190,6 +190,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Price a marching force against actual gold and iron income](CLASSIC_GUARD_PRICES.md).
 * [Buy more siege while the escort forms](CLASSIC_ESCORT_PURCHASES.md).
 * [Compare bow upgrades, another four recruits and a full barracks queue](CLASSIC_BOW_LINES.md).
+* [Compare Dark Age armies against mounted and foot archers](CLASSIC_DARK_ARMIES.md).
 * [Protect a working frontier mine before claiming new metal](CLASSIC_FRONTIER_TOWERS.md).
 * [Send an available scout through local fog when a metal crew is short](CLASSIC_SCOUT_METAL.md).
 * [Compare three ways to pay for Pikemen during the Middle Ages](CLASSIC_PIKE_RESERVE.md).

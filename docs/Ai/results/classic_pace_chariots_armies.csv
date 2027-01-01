@@ -1,0 +1,63 @@
+panel,side,name,budget,units
+counter,attack,chariots,1680,arch04_chariot_archer*16
+counter,defense,phalanx,1680,inf04_phalanx*28
+counter,attack,shooters,1680,arch04_chariot_archer*10 arch05_composite_bow*9
+counter,attack,screen,1680,inf04_phalanx*7 arch04_chariot_archer*8 arch05_composite_bow*6
+counter,attack,spears,1680,inf04_phalanx*14 arch05_composite_bow*12
+counter,attack,spear,1680,inf04_phalanx*28
+counter,attack,mixed,1680,inf04_phalanx*14 inf05_pilum*12
+counter,attack,horse,1680,cav05_cataphract*14
+counter,defense,line,1680,inf04_phalanx*14 cav05_cataphract*7
+counter,defense,bows,1680,inf04_phalanx*14 arch05_composite_bow*12
+counter,defense,bow,1680,arch05_composite_bow*24
+counter,defense,riders,1680,cav05_cataphract*14
+counter,defense,mixed,1680,inf04_phalanx*8 cav05_cataphract*3 arch05_composite_bow*12
+counter,defense,heavy,1680,inf04_phalanx*8 cav05_cataphract*10
+counter,defense,archers,1680,cav05_cataphract*7 arch05_composite_bow*12
+refill,attack,simple,1680,arch03_simple_bowman*24
+refill,defense,simple_base,1680,inf04_phalanx*13 cav05_cataphract*4 arch03_simple_bowman*6
+refill,attack,composite,1680,arch05_composite_bow*24
+refill,attack,chariots,1680,arch04_chariot_archer*16
+refill,attack,ranged,1680,arch04_chariot_archer*4 arch05_composite_bow*18
+refill,attack,guard,1680,cav05_cataphract*7 arch05_composite_bow*12
+refill,attack,spears,1680,inf04_phalanx*14 arch05_composite_bow*12
+refill,attack,spear,1680,inf04_phalanx*28
+refill,attack,mixed,1680,inf04_phalanx*14 inf05_pilum*12
+refill,attack,horse,1680,cav05_cataphract*14
+refill,defense,simple_mounted,1680,inf04_phalanx*5 cav05_cataphract*8 arch03_simple_bowman*6
+refill,defense,simple_screen,1680,inf04_phalanx*4 cav05_cataphract*5 arch03_simple_bowman*12
+refill,defense,composite_base,1680,inf04_phalanx*13 cav05_cataphract*4 arch05_composite_bow*6
+refill,defense,composite_mounted,1680,inf04_phalanx*5 cav05_cataphract*8 arch05_composite_bow*6
+refill,defense,composite_screen,1680,inf04_phalanx*4 cav05_cataphract*5 arch05_composite_bow*12
+standing,attack,simple,1680,arch03_simple_bowman*24
+standing,defense,simple_base,1680,inf04_phalanx*13 cav05_cataphract*4 arch03_simple_bowman*6
+standing,attack,composite,1680,arch05_composite_bow*24
+standing,attack,chariots,1680,arch04_chariot_archer*16
+standing,attack,ranged,1680,arch04_chariot_archer*4 arch05_composite_bow*18
+standing,attack,guard,1680,cav05_cataphract*7 arch05_composite_bow*12
+standing,attack,spears,1680,inf04_phalanx*14 arch05_composite_bow*12
+standing,attack,shooters,1680,arch04_chariot_archer*10 arch05_composite_bow*9
+standing,attack,screen,1680,inf04_phalanx*7 arch04_chariot_archer*8 arch05_composite_bow*6
+standing,attack,spear,1680,inf04_phalanx*28
+standing,attack,mixed,1680,inf04_phalanx*14 inf05_pilum*12
+standing,attack,horse,1680,cav05_cataphract*14
+standing,defense,simple_mixed,1680,inf04_phalanx*8 cav05_cataphract*3 arch03_simple_bowman*12
+standing,defense,composite_base,1680,inf04_phalanx*13 cav05_cataphract*4 arch05_composite_bow*6
+standing,defense,composite_mixed,1680,inf04_phalanx*8 cav05_cataphract*3 arch05_composite_bow*12
+field,attack,simple,2720,inf04_phalanx*1 arch03_simple_bowman*38
+field,defense,simple_base,2720,inf04_phalanx*20 cav05_cataphract*8 arch03_simple_bowman*8
+field,attack,composite,2720,inf04_phalanx*1 arch05_composite_bow*38
+field,attack,chariots,2720,inf04_phalanx*1 arch04_chariot_archer*24 arch05_composite_bow*2
+field,attack,ranged,2720,inf04_phalanx*1 arch04_chariot_archer*16 arch05_composite_bow*14
+field,attack,guard,2720,inf04_phalanx*9 cav05_cataphract*10 arch05_composite_bow*14
+field,attack,standard,2720,inf04_phalanx*20 cav05_cataphract*8 arch05_composite_bow*8
+field,attack,spear,2720,inf04_phalanx*36 arch05_composite_bow*8
+field,attack,mixed,2720,inf04_phalanx*22 inf05_pilum*20
+field,attack,horse,2720,inf04_phalanx*5 cav05_cataphract*19 arch05_composite_bow*2
+field,defense,simple_mounted,2720,inf04_phalanx*12 cav05_cataphract*12 arch03_simple_bowman*8
+field,defense,simple_screen,2720,inf04_phalanx*13 cav05_cataphract*8 arch03_simple_bowman*14
+field,defense,simple_mixed,2720,inf04_phalanx*9 cav05_cataphract*10 arch03_simple_bowman*14
+field,defense,composite_base,2720,inf04_phalanx*20 cav05_cataphract*8 arch05_composite_bow*8
+field,defense,composite_mounted,2720,inf04_phalanx*12 cav05_cataphract*12 arch05_composite_bow*8
+field,defense,composite_screen,2720,inf04_phalanx*13 cav05_cataphract*8 arch05_composite_bow*14
+field,defense,composite_mixed,2720,inf04_phalanx*9 cav05_cataphract*10 arch05_composite_bow*14
