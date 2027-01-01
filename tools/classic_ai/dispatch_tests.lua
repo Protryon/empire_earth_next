@@ -489,7 +489,46 @@ do
     end
     check(6)
     mine.kind = "stone"
+    local class_info, stock = ai.class, ai.stock
+    local price, bank = 148, 148
+    ai.class = function(name)
+        if name == "tower" then return {cost={stone=price}} end
+        if class_info then return class_info(name) end
+    end
+    ai.stock = function() return {stone=bank} end
     check(0)
+    -- Only the player's live tower price matters. A safe local
+    -- assignment must still meet the same guard rules as metal.
+    bank = 147
+    check(6)
+    price = 146
+    check(0)
+    price = nil
+    check(0)
+    price = 175
+    tower.built = false
+    check(0)
+    tower.built, foe.x = true, 78
+    check(0)
+    foe.x, tower.range = 79, 499
+    check(0)
+    tower.range, state.cp.era = 500, era.stone
+    check(0)
+    state.cp.era = era.copper
+    check(6)
+    local write, events = print, {}
+    print = function(line) events[#events+1] = line end
+    fail = true
+    assert(not R.send_to_gather(state, miner.id, mine))
+    assert(R.gatherers(mine.id) == 0 and #events == 0)
+    fail = false
+    assert(R.send_to_gather(state, miner.id, mine))
+    print = write
+    assert(events[1] == "classic_lua quarry.resume worker=84 patch=81 kind=stone tower=82")
+    jobs[miner.id] = nil
+    R.remove_gatherer(state.rm, miner.id)
+    state.cp.era = v.era
+    ai.class, ai.stock = class_info, stock
     mine.kind = "gold"
     check(6)
     tower.range = 499

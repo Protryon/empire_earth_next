@@ -253,8 +253,9 @@ local function protected_mine(memory, site)
             local key = "metal_hold_" .. site.id
             if time >= (logs[key] or 0) then
                 logs[key] = time + 30000
-                print(string.format("classic_lua metal.hold patch=%d kind=%s tower=%d own=%d enemy=%d",
-                    site.id, site.kind, id, defenders, threats))
+                local event = site.kind == "stone" and "quarry.hold" or "metal.hold"
+                print(string.format("classic_lua %s patch=%d kind=%s tower=%d own=%d enemy=%d",
+                    event, site.id, site.kind, id, defenders, threats))
             end
             return false
         end
@@ -269,10 +270,18 @@ end
 function D.mining_risk(memory, site)
     if not R.enemy_near(site.x, site.y) then return false end
     local era = memory.cp and memory.cp.era
-    if site.kind ~= "gold" and site.kind ~= "iron" then return true end
+    if site.kind ~= "gold" and site.kind ~= "iron" and site.kind ~= "stone" then return true end
     if not memory.dispatch or not memory.spears or not era or era < ERA.copper or era > ERA.industrial
             or not home(memory, site.x, site.y, 18)
             or not require("classic_lua.units").hire_for_jobs(memory) then return true end
+    -- Reopen a protected quarry only while we lack the stone for a
+    -- replacement tower. Use the player's current discounted price.
+    if site.kind == "stone" and not R.memo("short_tower", function()
+        local class = require("classic_lua.tune").guard(memory.cp)
+        local info = class and ai.class(class)
+        local price = info and info.cost and info.cost.stone
+        return price and ai.stock().stone < price or false
+    end) then return true end
     local checked = mine_towers()
     if checked[site.id] == nil then checked[site.id] = protected_mine(memory, site) end
     return not checked[site.id]
@@ -282,8 +291,9 @@ end
 function D.miner_sent(worker, site)
     local tower = mine_towers()[site.id]
     if tower then
-        print(string.format("classic_lua metal.resume worker=%d patch=%d kind=%s tower=%d",
-            worker, site.id, site.kind, tower))
+        local event = site.kind == "stone" and "quarry.resume" or "metal.resume"
+        print(string.format("classic_lua %s worker=%d patch=%d kind=%s tower=%d",
+            event, worker, site.id, site.kind, tower))
     end
 end
 
