@@ -143,7 +143,9 @@ def metal_counts(lines, seat, end):
                 retreats += 1
             elif action == "metal.order":
                 orders += 1
-            elif action == "metal.hold":
+            # A raid reports the number of soldiers left at the mine.
+            # Dispatch uses the same verb when it withholds workers.
+            elif action == "metal.hold" and "n" in fields:
                 holds += 1
             elif action == "metal.work":
                 crew += 1
