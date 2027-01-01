@@ -488,11 +488,30 @@ end
 
 -- A raid already harassing the same opponent can keep it occupied.
 -- Only use the reserve if a separate, healthy guard remains near home.
+local HOME_GUARD = 12
 local function cover_home(view, ids, n)
-    if #ids - n < 12 then return false end
+    if #ids - n < HOME_GUARD then return false end
     local stay = {}
     for i = n + 1, #ids do stay[#stay+1] = ids[i] end
-    return M.guard_count(view, stay) >= 12
+    return M.guard_count(view, stay) >= HOME_GUARD
+end
+
+-- A quick rebuild can justify attacking towers with less than
+-- double their strength. If the smaller force still qualifies,
+-- keep a healthy home guard. Never take guns out of the column.
+local function guarded_push(view, ids, classes, strength, n, o, resistance)
+    local send = #ids - HOME_GUARD
+    if send < o.min or send >= n then return end
+    local siege = require("lib.tactics").SIEGE
+    for i = 1, n do
+        if siege[classes[i]] then return end
+    end
+    if not cover_home(view, ids, send) then return end
+    local seconds, sites, trainable, slow = P.replacement(view, classes, send)
+    local margin = M.push_margin(seconds, sites, trainable, send)
+    if strength[send] * 100 >= resistance * margin then
+        return send, margin, seconds, sites, trainable, slow
+    end
 end
 
 -- Check the large assault first. An active push or a force being held
@@ -556,6 +575,16 @@ function M.push(view, memory)
     end
     local ahead = own * 100 >= (enemy + towers) * margin
     local raid = G.role(a, "raid")
+    if ahead and not raid and towers > 0 and margin < o.ratio and own * 100 < (enemy + towers) * o.ratio then
+        local send, need, duration, yards, ready, bottleneck =
+            guarded_push(view, ids, classes, strength, n, o, enemy + towers)
+        if send then
+            print(string.format("classic_lua push.protect old=%d send=%d home=%d own=%d army=%d towers=%d margin=%d",
+                n, send, #ids - send, strength[send], enemy, towers, need))
+            n, own, margin = send, strength[send], need
+            seconds, sites, trainable, slow = duration, yards, ready, bottleneck
+        end
+    end
     local reinforce = raid and raid.task == ARMY.RAID.task and raid.target == e.player
         and #raid.units > 0 and margin < o.ratio
         and own >= 2 * (enemy + towers) and cover_home(view, ids, n)
