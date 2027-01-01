@@ -414,10 +414,31 @@ local function counterfire(g, guns, x, y)
     return firing
 end
 
+local function battery_position(recs, guard)
+    local guns, sx, sy, range = nil, 0, 0, 10000
+    for _, u in ipairs(recs) do
+        if weapon[u.type] and not G.committed[u.id] and (not guard or (u.range or 0) >= 300) then
+            guns = guns or {}
+            guns[#guns+1] = u
+            sx, sy = sx+u.x, sy+u.y
+            range = math.min(range, u.range or 0)
+        end
+    end
+    if guns then return guns, sx // #guns, sy // #guns, range end
+end
+
 -- Called before the ordinary raid strength check. Towers the
 -- battery can shell safely need not send the whole force home.
 function M.battery(g, recs, view)
     local now = view.time
+    -- Defenders can shoot from the post. A single remaining gun
+    -- can fire without starting the offensive formation logic.
+    if g.task == "defend" and (g.role == "army" or g.role == "pool")
+            and not g.sea and not g.air and not g.crossing and g.x >= 0 then
+        local guns, x, y = battery_position(recs, true)
+        if guns then counterfire(g, guns, x, y) end
+        return
+    end
     if not offensive(g) then return end
     reuse_gap(g, now)
     check_opening(g, now)
@@ -428,16 +449,8 @@ function M.battery(g, recs, view)
         g.retry_at = now + 10000
     end
     if now < (g.retry_at or 0) then return end
-    local guns, sx, sy, range = {}, 0, 0, 10000
-    for _, u in ipairs(recs) do
-        if weapon[u.type] and not G.committed[u.id] then
-            guns[#guns+1] = u
-            sx, sy = sx+u.x, sy+u.y
-            range = math.min(range, u.range or 0)
-        end
-    end
-    if #guns == 0 or range < 300 then return end
-    sx, sy = sx // #guns, sy // #guns
+    local guns, sx, sy, range = battery_position(recs)
+    if not guns or range < 300 then return end
     -- Keep the escort and any other guns in the ordinary group fight.
     if g.task == "attack" and counterfire(g, guns, sx, sy) then return end
     local escorts = 0

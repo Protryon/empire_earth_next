@@ -125,6 +125,32 @@ for _, task in ipairs({"push", "raid", "defend", "retreat"}) do
     assert(not orders[1] and not G.committed[1])
 end
 
+-- A guard or the reserve can answer an approaching battery with
+-- the guns already in range, even when only one is left.
+for _, role in ipairs({"army", "pool"}) do
+    reset()
+    g.task, g.role, g.x = "defend", role, 10
+    artillery(21, 17, 90)
+    artillery(22, 19, 20)
+    assert(not S.battery(g, {army[1]}, view))
+    assert(orders[1] and orders[1].target == 21 and G.committed[1])
+    next_step(1000)
+    army[1].action, army[1].target = "attack", 21
+    S.battery(g, army, view)
+    assert(not orders[1] and G.committed[1] and not G.committed[2])
+    next_step(1000)
+    actors[21].hp = 0
+    S.battery(g, army, view)
+    assert(not orders[1] and not G.committed[1])
+end
+for _, flag in ipairs({"sea", "air", "crossing"}) do
+    reset()
+    g.task, g.role, g[flag] = "defend", "army", true
+    artillery(21, 17, 90)
+    S.battery(g, army, view)
+    assert(not orders[1] and not G.committed[1])
+end
+
 -- The hit on an escort takes priority over a closer tower. A militia
 -- commitment is untouched. An armed worker does not cancel the volley.
 reset()
