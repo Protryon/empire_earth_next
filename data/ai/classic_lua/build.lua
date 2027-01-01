@@ -624,10 +624,16 @@ local function choke_tower_site(view, memory, class, search)
         local cx, cy = ai.choke_point(d.x, d.y, 1, 0, 1)
         if cx ~= nil and d2(cx, cy, d.x, d.y) < 50 and not M.tower_near(view, cx, cy, 4 * range * range) then
             local x, y = search(class, cx, cy, {min = 0, max = 3})
-            -- Losing a foundation opens the same tile for another
-            -- order. Check for enemies here as we do at a mine.
-            if x ~= nil and not R.enemy_near(x, y) then
-                return x, y
+            -- Losing a foundation opens its tile again. A visible
+            -- attacker can leave sight before the replacement crew
+            -- arrives. Check the actual site, including recent hits.
+            if x ~= nil then
+                if R.danger_at(memory, x, y)
+                        or #ai.memory{enemy=true, armed=true, near={x, y, 10}, limit=1} > 0 then
+                    print(string.format("classic_lua choke.blocked site=%d,%d town=%d,%d", x, y, d.x, d.y))
+                else
+                    return x, y
+                end
             end
         end
     end
