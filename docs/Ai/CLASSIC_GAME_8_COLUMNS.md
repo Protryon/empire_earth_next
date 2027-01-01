@@ -173,3 +173,59 @@ switching the unpaid orders from borrowing an escort. With the final
 rules applied to the same Blue version here, all 9,492 simulator
 checks and 19,430 command and sample records matched Together to
 minute 135.
+
+## If the opponents also get the escort
+
+Repeat with the two policies as released, `0f79ddd6b2` before the
+changes and `281239517c` after. Keep all three starting positions,
+civilizations and prices. In the first four rows Red and Yellow
+have the extra vision and garrison permissions from the playtest.
+In the last two they use ordinary sight and real garrisons like
+Blue. All seats are Classic. These are rematches, including Blue.
+The player conceded in the original game before this checkpoint.
+
+| Who has the new escort | Blue age at 135 | Blue land workers | Blue army | Blue metal | Yellow metal | Blue workers killed | Blue completed buildings destroyed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| None | Dark | 114 | 19 | 17,783 | 48,300 | 44 | 9 |
+| Blue | Middle | 135 | 50 | 21,257 | 47,135 | 19 | 1 |
+| Red and Yellow | Dark | 124 | 52 | 17,848 | 46,663 | 18 | 5 |
+| All | Dark | 66 | 1 | 18,474 | 51,296 | 88 | 53 |
+| Ordinary, none | Middle | 133 | 15 | 24,771 | 32,180 | 142 | 52 |
+| Ordinary, all | Middle | 162 | 50 | 28,335 | 29,283 | 51 | 15 |
+
+Army follows the broad sample count. Metal is cumulative gold plus
+iron delivered. The last two columns cover minutes 70–135, counting
+only losses credited to Red or Yellow. Workers include fishing boats.
+Check [ages](results/classic_pace_escort8_ages.csv),
+[towns](results/classic_pace_escort8_town.csv),
+[payments by interval](results/classic_pace_escort8_amounts.csv),
+[losses from all causes](results/classic_pace_escort8_losses.csv),
+[orders](results/classic_pace_escort8_events.csv) and the
+[replay checks](results/classic_pace_escort8_checks.csv).
+
+The two ordinary games put Blue within 948 metal of Yellow with
+the new policy, compared with 7,409 before. The playtest permissions
+produced a different sequence. In the all-updated rematch Yellow
+reached Industrial while Blue was still in Dark. This one map is
+sensitive to who changes first. Never extrapolate a win rate from it.
+
+### Where the 53 buildings went
+
+* **Red finished 15.** Trebuchets took 11. Two guns on the roster of
+  army 41 at 115:21 finished ten between 117:01 and 128:57. Red
+  destroyed nine towers and two Town Centers in all.
+* **Yellow finished 38.** The last unit on 20 of those buildings was
+  a battleship. Yellow's ships also killed 17 land workers, 11 boats
+  and eight other mobile units. Five buildings have no verified
+  weapon type. Leave them unattributed by weapon.
+
+The [300 distinct victims](results/classic_pace_escort8_blue.csv) in
+the All case comprise 74 citizens, 14 boats, 159 other mobile units
+and 53 completed buildings. The other rows in the file are for the
+other five matches. Attribute kills to the last attacker. For buildings,
+look up its class from ship events, departure rosters, upgrades and
+deaths. A previous roster is evidence of membership at departure,
+not a claim that the original order remained active through the kill.
+
+[Why Blue could barely put a ship in the water](CLASSIC_GAME_8_FLEETS.md)
+follows the unfunded requests through three changes to the iron budget.

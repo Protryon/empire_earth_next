@@ -161,6 +161,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Trace a Game 8 assault from recruiting escorts to using captured metal](CLASSIC_GAME_8_COLUMNS.md).
+* [Check how the age reserve left a Game 8 fishery exposed](CLASSIC_GAME_8_FLEETS.md).
 * [Change the unpaid escort and let a waiting battery borrow local soldiers](CLASSIC_SIEGE_ESCORTS.md).
 * [Recall Stone guards who follow a retreat into enemy tower fire](CLASSIC_STONE_PURSUIT.md).
 * [Choose a safer second dock while keeping a lone producer working](CLASSIC_DOCK_CHOICE.md).
