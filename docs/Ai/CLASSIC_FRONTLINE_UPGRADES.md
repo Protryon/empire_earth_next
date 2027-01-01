@@ -84,3 +84,47 @@ at the replay limit. Three of the four combined replays first changed
 at the pikeman payment. The fourth first changed at the earlier
 phalanx conversion. Only count a 20-minute window when both players
 were observed for that long.
+
+## Sixteen fresh maps
+
+Run 65301–65316 with the [woodcutting setup](CLASSIC_WOODLINE.md#sixteen-fresh-maps).
+Use `cccb322ebd` for the mirror, then `8b98ac7243` for
+one seat at a time against the mirror policy. Count [all 48
+games](results/classic_pace_barracks_check_games.csv) through defeat
+or minute 300. The [paired seats](results/classic_pace_barracks_check_effects.csv)
+first differed on three orders. The other 29 never differed.
+
+| Seat | First change | Exchange after ten minutes | Exchange at last shared sample | Finish, previous → current |
+| --- | --- | ---: | ---: | --- |
+| 65305 P1 | Pay for pikemen | +5,020 | +4,465 | Win at 197 → 186 min |
+| 65312 P1 | Pay for pikemen | +1,235 | +6,810 | Win at 151 → 134 min |
+| 65314 P1 | Move seven recruits | −565 | −18,510 | Win at 291 → open at 300 min |
+
+In 65305 the mirror logged no pikeman payment. In 65312 it was 292
+seconds later, with the first observed group conversion 277 seconds
+later. In 65314 the payment came on the same turn. The active recruit
+stayed in training and all seven others went back into the queue
+behind the upgrade. The new policy logged the replacement of seven
+obsolete orders after 58 seconds. There was no early group swap to
+time in that seat. The previous policy logged its first swap after
+297 seconds.
+
+The last game deserves follow-up. At minute 230 both towns in that
+seat had reached epoch 11. At 290 the old one was at 14 and the new
+one at 12. The latter had 175 military units against the original
+122. At the last paired sample it had only 38% of the original army
+strength. More units did not compensate for falling behind in age.
+The late difference is real, but this run cannot say what caused it
+two hours after the queue changed.
+
+The 32 games against the predecessor went 4–3 with 25 open by
+minute 150, 10–10 with 12 open by 210 and 12–13 with seven open by
+300. Fifteen map margins tied and one fell. The map mean was −0.031
+and the median zero. Worker deaths averaged 0.9 fewer, army size 1.2
+more, spending 103 less and military exchange 226 worse. The median
+change in each was zero. Keep the queue correction for the earlier
+conversions. There is no demonstrated win-rate gain.
+
+[First changes](results/classic_pace_barracks_check_decisions.csv) ·
+[Outcomes by stock](results/classic_pace_barracks_check_outcomes.csv) ·
+[Mean and median changes](results/classic_pace_barracks_check_summary.csv)
