@@ -167,6 +167,7 @@ pub fn installed_language() -> &'static str {
 pub fn language_of(lang_id: u32) -> &'static str {
     let (primary, sub) = (lang_id & 0x3ff, (lang_id >> 10) & 0x3f);
     match primary {
+        0x05 => "cs",
         0x07 => "de",
         0x0a => "es",
         0x0c => "fr",
@@ -209,8 +210,9 @@ const fn cjk(face: LobbyFace, large: i32) -> [LobbyFont; 6] {
 }
 
 /// Six fonts per language, with the English fallback first.
-pub const LOBBY_FONTS: [LobbyFonts; 11] = [
+pub const LOBBY_FONTS: [LobbyFonts; 12] = [
     LobbyFonts { language: "en", fonts: tahoma(11, 16) },
+    LobbyFonts { language: "cs", fonts: tahoma(11, 14) },
     LobbyFonts { language: "de", fonts: tahoma(10, 13) },
     LobbyFonts { language: "es", fonts: tahoma(10, 13) },
     LobbyFonts { language: "fr", fonts: tahoma(9, 14) },

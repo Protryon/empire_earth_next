@@ -1,0 +1,3806 @@
+id,text
+0,FONTS
+1,Arial
+2,Times New Roman
+3,Courier New
+4,Tahoma
+5," "
+6,English
+50,1
+51,1
+52,1
+53,9999999999
+54,1
+55,3229516276
+100,Escape
+101,1
+102,2
+103,3
+104,4
+105,5
+106,6
+107,7
+108,8
+109,9
+110,0
+111,MINUS
+112,ROVNÁ SE
+113,BACKSPACE
+114,TAB
+115,Q
+116,W
+117,E
+118,R
+119,T
+120,Y
+121,U
+122,I
+123,O
+124,P
+125,[
+126,]
+127,ENTER
+128,CONTROL (levý)
+129,A
+130,S
+131,D
+132,F
+133,G
+134,H
+135,J
+136,K
+137,L
+138,STŘEDNÍK
+139,APOSTROF
+140,OBRÁCENÝ APOSTROF
+141,SHIFT (levý)
+142,ZPĚTNÉ LOMÍTKO
+143,Z
+144,X
+145,C
+146,V
+147,B
+148,N
+149,M
+150,ČÁRKA
+151,TEČKA
+152,LOMÍTKO
+153,SHIFT (pravý)
+154,HVĚZDIČKA
+155,ALT (levý)
+156,MEZERNÍK
+157,CAPS LOCK
+158,F1
+159,F2
+160,F3
+161,F4
+162,F5
+163,F6
+164,F7
+165,F8
+166,F9
+167,F10
+168,NUMLOCK
+169,SCROLL LOCK
+170,NUMPAD7
+171,NUMPAD8
+172,NUMPAD9
+173,MINUS (num.)
+174,NUMPAD4
+175,NUMPAD5
+176,NUMPAD6
+177,PLUS (num.)
+178,NUMPAD1
+179,NUMPAD2
+180,NUMPAD3
+181,NUMPAD0
+182,DESETINNÁ ČÁRKA (num.)
+183,F11
+184,F12
+185,F13
+186,F14
+187,F15
+188,KANA
+189,CONVERT
+190,NOCONVERT
+191,YEN
+192,ROVNÁ SE (num.)
+193,STŘÍŠKA
+194,ZAVINÁČ
+195,DVOJTEČKA
+196,PODTRŽÍTKO
+197,KANJI
+198,STOP
+199,AX
+200,NEOZNAČENÁ
+201,ENTER (num.)
+202,CONTROL (pravý)
+203,ČÁRKA (num.)
+204,LOMÍTKO (num.)
+205,PRINT SCREEN
+206,ALT (pravý)
+207,PAUSE
+208,HOME
+209,ŠIPKA NAHORU
+210,PAGE UP
+211,ŠIPKA VLEVO
+212,ŠIPKA VPRAVO
+213,END
+214,ŠIPKA DOLŮ
+215,PAGE DOWN
+216,INSERT
+217,DELETE
+218,WINDOWS (levý)
+219,WINDOWS (pravý)
+220,NABÍDKA
+1000," "
+1001,Dopr. hel. Pegasus
+1002,Transport AirNano
+1003,Bombardér B-17
+1004,Bombardér B-29
+1005,Bombardér B-52
+1006,Bombardér B-2
+1007,Bombardér B-122 Wyvern
+1008,Stíh. Albatros D.V.
+1009,Stíh. bombardér Corsair
+1010,ukládání
+1011,Stíh. bombardér Fokker
+1012,Stíhačka FW190
+1013,Stíh. bombardér ME109
+1014,Bombardér ME110
+1015,Stíh. bombardér ME262
+1016,P-38 Lightning
+1017,P-47 Thunderbolt
+1018,Stíhačka P-51
+1019,Stíhačka Sopwith
+1020,Stíhačka Spitfire
+1021,Protitank. let. Typhoon
+1022,Stíh. bombardér Avenger
+1023,Corsair 2
+1024,Stíh. bombardér Phoenix
+1025,Protitank. helikoptéra
+1026,Protitank. hel. Spectre
+1027,Boj. helikoptéra Reaper
+1028,Raketa1
+1029,Raketa2
+1030,Raketa3
+1031,Raketa4
+1032,57mm protitank. dělo
+1033,120mm protitank. dělo
+1034,Bojová helikoptéra
+1035,Jméno civilizace
+1036,Zeppelin
+1037,Bojovník s pilem
+1038,Kasárna
+1039,Kovárna
+1040,Dům
+1041,Městské centrum
+1042,Přístav
+1043,Vládní centrum
+1044,Chrám
+1045,Lučištnická střelnice
+1046,Pole
+1047,Sýpka
+1048,Tržiště
+1049,Stáje
+1050,Věž - pravěk
+1051,Nemocnice
+1052,Dílna na vál. stroje
+1053,Univerzita
+1054,Letiště
+1055,Ranvej
+1056,Raketová základna
+1057,Loděnice
+1058,Tanková továrna
+1059,Robotická továrna
+1060,Brána
+1061,Věž - doba měděná
+1062,Hradby - doba měděná
+1063,Věž - doba bronzová
+1064,Hradby - doba bronzová
+1065,Věž - středověk
+1066,Hradby - středověk
+1067,Věž - doba imperiální
+1068,Hradby - d. imperiální
+1069,Ostnatý drát
+1070,Věž - betonová
+1071,Věž - primitivní
+1072,Hradby - betonové
+1073,Věž - laserová
+1074,Hradby - laserové
+1075,Archa úmluvy
+1076,Asyrský okřídlený lev
+1077,Ishtařiny brány
+1078,Thorovo protitank. dělo
+1079,Babylónská věž
+1080,Trojský kůň
+1081,Behemoth
+1082,Alexandrijská knihovna
+1083,Faroský maják
+1084,Diův chrám
+1085,Koloseum
+1086,Maják
+1087,Stadion
+1088,Sýpka - vylepšená
+1089,Katedrála sv. Basila
+1090,Stroj času
+1091,Nákladní letadlo C-47
+1092,88mm protilet. dělo
+1093,Protilet. raketa
+1094,Protilet. dělo Skywatcher
+1095,Voják s bazukou
+1096,Protitanková pěchota 11
+1098,Běžný lučištník
+1099,Jízdní lučištník
+1100,Vozatajský lučištník
+1101,Lučištník na slonu
+1102,Střelec s komp. lukem
+1103,Kušník
+1104,Střelec s dl. lukem
+1105,Jezdec
+1106,Bronzová jízda
+1107,Válečný slon
+1108,Katafrakt
+1109,Rytíř
+1110,Kyrysník
+1112,Vrhač kamenů
+1113,Serpentine
+1114,Bronzové dělo
+1115,Balista
+1116,Hákovník
+1117,Mušketýr
+1118,Granátník
+1119,Ženista
+1120,Plamenometčík
+1121,Kulometčík
+1122,Mariňák
+1123,Minometčík
+1124,Císařský kyrysník
+1125,Strážce
+1126,Obránce
+1127,Minotaur
+1128,Mors
+1129,Fúrie
+1130,Apollon
+1131,Zeus
+1132,Pandora
+1133,Kněz
+1134,Beranidlo
+1135,Obléhací věž
+1136,Katapult
+1137,Obléhací prak
+1138,Dělo s dlouhou hlavní
+1139,Dělo Basilisk
+1140,Artilérie
+1141,Artilérie Colossus
+1142,Bojovník s oštěpem
+1143,Falangista
+1144,Kopiník
+1145,Bojovník s kyjem
+1146,Bojovník s palcátem
+1147,Bojovník s kr. mečem
+1148,Bojovník s dl. mečem
+1149,Obyvatel
+1150,Válečný prám
+1151,DeVerran
+1152,Válečná loď - měď.
+1153,Válečná loď - bronz.
+1154,Válečná loď - byzant.
+1155,Katapultní loď - bronz.
+1156,Fregata - doba bronzová
+1157,Fregata - triréma
+1158,Válečná loď - středověk
+1159,Katapultní loď
+1160,Fregata - středověk
+1161,Fregata - renes.
+1162,Válečná loď - renes.
+1163,Marshal Foch
+1164,Válečná loď - imper.
+1165,Válečná loď - Agincourt
+1166,Fregata - imperiální
+1167,Válečná loď - královská
+1168,Fregata - královská
+1169,Válečná loď - Bismarck
+1170,Fregata - Warrington
+1171,Let. loď - Enterprise
+1172,Letadlová loď - Nexus
+1173,Rybářský člun
+1174,Dopravní loď - d. měď.
+1175,Rybářský člun - bronz.
+1176,Dopravní loď
+1177,Dopravní loď - imper.
+1178,Dopravní loď - atom.
+1179,Vznášedlo
+1180,Dopravní loď - Gargantua
+1181,Vznášedlo 2
+1182,Ponorka - U-Boat
+1183,Ponorka - Trident
+1184,Ponorka - Nautilus
+1185,Ponorka - Hammerhead
+1186,Ponorka - Triton
+1187,Flak Halftrack
+1188,AA tank 2
+1189,M1 tank (HE)
+1190,Pancéřový tank (AP)
+1191,MkV tank (HE)
+1192,Tank Gladiator
+1193,Tank Centurion
+1194,Karabiník
+1195,Vylepšená balista
+1196,Slon
+1197,Těžký minometčík
+1198,Těžké beranidlo
+1199,Most
+1200,Plody
+1201,Naleziště zlata
+1202,Kněz 4
+1203,Prorok
+1204,Zástupný objekt
+1205,Železná ruda
+1206,Naleziště kamene
+1207,Válečná loď - Leviathan
+1208,Hroch
+1209,Žirafa
+1210,Tygr
+1211,Žralok
+1212,TBD
+1213,Křižník - dělový
+1214,Těžká obléhací věž
+1215,Základy budovy
+1216,Stíhací bombardér F-14
+1217,A-10 protitanková
+1218,Ares
+1219,Poseidon
+1220,Torpédo
+1221,Bomba
+1222,Vrhač oštěpů
+1223,Hydra
+1224,Achilles
+1225,Energovoják
+1226,Obojživ. kybervoják
+1227,Těžký kybervoják
+1228,Hyperion
+1229,Bombardér B-2
+1230,Dopravní loď - d. bronz.
+1231,Dragoun
+1232,Královský kyrysník
+1233,Guyot2
+1234,Guyot1
+1235,Guyot3
+1236,Ledovec1
+1237,Ledovec2
+1238,Ledovec3
+1239,Ledovec4
+1240,Goliáš
+1241,Protilet. raketová věž
+1242,Mrož
+1247,Sea King
+1248,Ryby
+1249,Pštros
+1250,Koza
+1253,Orobince 1
+1254,Dř. plavidlo Pentakonter
+1255,Koza
+1256,Orel
+1257,Protitankový zátaras
+1261,Hradby - kamenné
+1262,Tempest
+1263,Zkušební šermíř pro epochu 5
+1264,Křižák
+1265,Jaderná střela
+1266,Pěšák s raketometem
+1267,Stíhací bombardér F-117
+1268,Stíhačka Nebula
+1269,Mariňák 12
+1270,Přepravní helikoptéra
+1271,Halapartník
+1272,Osada
+1273,Palác
+1274,Voják se stingerem
+1275,Vrhač kamene
+1276,Práče
+1277,Bombardér Gotha
+1278,Bombardér Heinkel
+1279,Ruční dělostřelec
+1280,Tank Sherman (HE)
+1281,Nášlapná mina
+1282,Námořní mina
+1283,Tank A7V (AP)
+1284,Bombarda
+1285,Tank Leopard (AP)
+1286,Obrovská bombarda
+1287,Fúrie II
+1288,Zkušební zdravotník
+1289,Stíhačka Jackal
+1290,Bombardér Titan
+1291,Elitní strážce
+1292,Důlní šachta
+1293,Brána - d. měď.
+1294,Brána - d. bronz.
+1295,Brána - střed.
+1296,Brána - renes.
+1297,Brána - imper.
+1298,Brána - beton.
+1299,Brána - laser.
+1300,Hradby - renesance
+1301,Věž - renesance
+1302,Protitank. dělo Hercules
+1303,Horkovzdušný balón
+1304,B1b
+1305,Pytel s pískem
+1306,Sea King II
+1307,Zeus II
+1308,Minotaur II
+1309,Pandora II
+1310,Hyperion II
+1311,Ares II
+1312,Houfnice
+1313,Dělo Paladin
+1314,Špionážní centrála
+1315,Trojplošník Sopwith
+1316,Delfín
+1317,Střelec
+1318,Odstřelovač
+1319,Bubeník
+1320,Pevnost
+1321,Křižník - Dardo
+1322,Korál 2
+1323,Hádes
+1324,Zdravotník - imper.
+1325,Zdravotník - atom.
+1326,Zdravotník - digit.
+1327,Pevnost - doba měděná
+1328,Pevnost - d. bronzová
+1329,Pevnost - středověk
+1330,Pevnost - imperiální
+1331,Pevnost - atomový věk
+1332,Pevnost - nanotech.
+1333,Kybernetická laboratoř
+1334,Stíhačka F-15
+1335,Granátometčík
+1336,Obyvatel - muž
+1337,Vznášedlový tank
+1338,Osada hry pro jednoho hráče
+1339,Vesmírný dok
+2000,Nesmrtelný Peršan
+2001,Radarové centrum
+2002,Mauři
+2003,Artefakt
+2004,Španělská pěchota
+2005,Britská pěchota
+2006,Německá pěchota
+2007,Německý kulometčík
+2008,Váleč. loď - Dreadnought
+2009,Fregata - Good Hope
+2010,Vůz zaměstnance
+2011,Mauři
+2012,Rudý baron
+2013,Homér
+2014,Stan
+2015,Manfred von Richthofen
+2016,Dvorní šašek
+2017,Stíhací bombardér Talon
+2018,Diplomat
+2019,Perská jízda
+2020,Papež
+2021,Průzkumná vzducholoď
+2022,Dítě
+2023,Dívka
+2024,Nákladní auto
+2025,Tvrz
+2026,Hradní věž
+2027,Vnitřní hradby - levé
+2028,Vnitřní hradby - pravé
+2029,Požární loď
+2030,Královská stráž
+2031,Mešita
+2032,Pěšák
+2033,Huskarl
+2034,Gregor Stojanovič
+2035,Dům - pravěk
+2036,Dům - doba kamenná
+2037,Dům - doba měděná
+2038,Dům - doba bronzová
+2039,Dům - doba temna
+2040,Dům - středověk
+2041,Dům - renesance
+2042,Dům - věk impérií
+2043,Dům - prům. revoluce
+2044,Dům - atomový věk
+2045,Dům - digitální věk
+2046,Dům - nanotech.
+2047,Černopláštník
+2048,Hauptmann Durer
+2049,Prorok Durer
+2050,Achiles
+2051,Perikles
+2052,Buckinghamský palác
+2053,Černý princ
+2054,Obyvatelka
+2055,Hérakles
+2056,Španělská jízda
+2057,Kryt
+2058,Minaret
+2059,Vlk
+2060,Vévoda z Wellingtonu
+2061,Kuře
+2062,Kůň
+2063,Jelen
+2064,"Bucking. palác, lev."
+2065,"Bucking. palác, prav."
+2066,Samuraj
+2067,Plynové osvětlení
+2068,Pouliční lampa
+2069,Zlatá laň
+2070,Kráter
+2071,El Cid
+2072,Tariq
+2073,Incký válečník
+2074,Pagoda
+2075,Dům - asijský
+2076,Ashikagský hákovník
+2077,Pověřená jednotka
+2078,Londýnský Tower
+2079,Eiffelova věž
+2080,UFO
+2081,Pravoslavný kostel
+2082,Strategický bombardér
+2083,Oblouková lampa
+2084,Čínská pěchota
+2085,Psí zvěd
+2086,Stíhačka F-86
+2087,Stíhačka MiG-15
+2088,Stíhací bombardér F-80
+2089,Rybářský člun - imper.
+2090,Rybářský člun - digit.
+2091,Wyverna
+2092,Drak
+2093,Skřet
+2094,Zlobr
+2095,Trpasličí válečník
+2096,Elfí lučištník
+2097,Elfí šlechtic
+2098,Elfí beranidlo
+2099,Skřetí katapult
+2100,Skřetí pevnost
+2101,Fext
+2102,Viking
+2103,Barbar
+2104,Partyzán
+2105,Značka kamery
+2106,F-66
+2107,Špion
+2108,Jízdní druzi
+2109,Důst. Černopláštníků
+2110,Zkušební jednotka
+2111,Samson
+2112,Německý důstojník
+2113,Opěšalý Vilém
+2114,Hradní hradby - spojka
+2115,Počítačový panel
+2116,Přenosný počítač
+2117,Dům - vesmír.
+3000,Křižník - Dardo
+3001,Námořní zástupný objekt
+3002,Rybář. člun - Trawler
+3003,Křižník - Sagittarian
+3025,Fregata - Juggernaut
+3026,Triréma - fregata
+3027,Galéra
+3028,Pentakonter
+3029,Fregata - měď.
+3030,Galéra - bronz.
+3031,Fregata - byzan.
+3032,Galéra - středověk
+3033,Deciréma
+3034,Galeona - věk impérií
+3035,Galéra - doba měděná
+3036,Galéra - doba byzantská
+3037,Galeona - renesance
+3038,Galeona - královská
+3500,Egyptský vál. vůz
+3501,Japonská pěchota
+3502,Typ 89 (HE)
+3503,Vál. loď - Yamato
+3504,Let. loď - Akagi
+3505,Stíh. bombardér A6M
+3506,Obelisk
+3507,Válečník Jaguár
+3508,Pyramida - egyptská
+3509,Pyramida - aztécká
+3510,Protiraket. baterie
+3511,Raketová základna
+3512,Výsadkové letadlo
+3513,Výsadkář
+3514,Připravená střelnice
+3515,Sbalená střelnice
+3516,Připravené stáje
+3517,Sbalené stáje
+3518,Vyslanec
+3519,Nášlapná mina
+4000,Dobyvatel 1
+4001,Dobyvatel 1b
+4002,Diplomat 1
+4003,Císař 1
+4006,Mořská tráva 3
+4007,Orobince 2
+4012,Sargon akkadský
+4013,Gilgameš
+4015,Cheops
+4018,Hannibal
+4019,Alexander Veliký
+4021,Chammurapi
+4024,Julius Caesar
+4025,Karel Veliký
+4027,Augustus Caesar
+4030,Vilém dobyvatel
+4031,Richard Lví srdce
+4033,Král Artuš
+4036,Jindřich V
+4037,Dobyvatel 7b
+4039,Isabela Kastilská
+4042,Gustavus Adolphus
+4043,Oliver Cromwell
+4045,Alžběta I.
+4048,Napoleon
+4050,Otto von Bismarck
+4054,Travis Shackelford
+4055,Erwin Rommel
+4056,Dennis St. Albans
+4059,Herec
+4060,Molly Ryanová
+4061,Sergej Molotov
+4063,Císař 11
+4066,Alexej Septimus
+4067,Kyborg Molotov
+4069,Dennis St. Albans
+4070,RW Bresden
+4071,Chammurapi
+4072,Ikaros
+4073,Justinian
+4074,George Washington
+4075,Diplomat 6
+4076,Machiavelli
+4077,Nebuchadrezzar
+4078,Shakespeare
+4079,Diplomat 11
+4080,Diplomat 12
+4081,Lincoln
+4082,Vynálezce 6
+4083,Archimedes
+4084,Einstein
+4085,Isaac Newton
+4086,Leonardo da Vinci
+4087,Lucy
+4088,Ptolemaios
+4089,Vynálezce 11
+4090,Prorok 2
+4091,Gándhí
+4092,Johanka z Arku
+4093,Martin Luther
+4094,Apoštol svatý Pavel
+4095,Prorok 11
+4096,Otto von Metternich
+4097,Císař 2
+4100,Palisády
+4101,Scorpion
+4102,Vesmírná let. loď
+4103,LST
+4104,Keltský válečník
+4105,Egyptský válečník
+4106,Kybernindža
+4107,Skladiště uhlíku 1
+4108,Galský válečník
+4109,Skladiště uhlíku 2
+4110,Skladiště uhlíku 3
+4111,Sherman - plamenomet
+4112,Zero
+4113,Dauntless
+4114,Zero (z let. lodě)
+4115,Nosič standarty
+4116,Centurion
+4117,Posel
+4118,Pouštní hlídka
+4119,Vál. loď Yamato
+4120,Orbit. vesmírná stanice
+4121,Nano obyvatel
+4122,Robotická farma
+4123,Hlídač
+4124,Kontrola poškození: Vesmírné jednotky se samy uzdravují
+4125,Transportéry
+4126,Léčba vírou: Zvyšuje počet zásahových bodů u kněžích
+4127,Kvantová teologie: Zvyšuje rychlost doplňování energie u proroků
+4128,Bouře meteorů
+4129,Komando SAS
+4130,Sulla
+4131,Titus Labienus
+4132,Genpor. Krueger
+4133,Hu Kwan Do
+4134,Khan Sun Do
+4135,Yamato
+4136,Strom - banyán
+4137,Strom - mangle
+4138,Strom - bambus
+4139,Japonská let. loď
+4140,Dělo D.B.D.
+4141,Velké planety
+4142,Malé planety
+4143,Vylepšit na hlídače
+4144,Skladiště uhlíku
+4145,Věž - bambus.
+4146,Zeď - bambus.
+4147,Brána - bambus.
+4148,Brána - palisády
+4149,Bedna
+4150,Obelisk
+4151,Pyramida
+4152,Pytle s pískem
+4153,Ruiny chrámu
+4154,Ruiny továrny na mechy
+4155,Ruiny továrny na tanky
+4156,Dům - ruiny
+4157,Planetární stíhačka
+4158,Vylepšit na planetární stíhačku
+4159,Vylepšit na Hu Kwan Do
+4160,Vylepšit na Khan Sun Do
+4161,Věž - palisády
+4162,Kopec Iwo Jima
+4163,Zvýšit počet zásahových bodů u kněze
+4164,Zvýšit rychlost dobíjení energie u proroka
+4165,Zrychlit tempo oprav u vesmírného doku
+4166,Automatické léčení vesmírných jednotek
+4167,Farmy nevyžadují žádné obyvatele
+4168,Bundeswehr
+4169,Maskovat oblast
+4170,Římský senátor
+4171,Zdravotník - 2. sv.v.
+4172,Vyl. těžební jed.
+4173,Vědecká univerzita
+4174,Velká bedna
+4175,Hradba z pytlů s pískem
+4176,Trosky letadla 1
+4177,Trosky robota 1
+4178,Trosky letadla 2
+4179,Trosky robota 2
+4180,'Bulldog' Ramsey
+4181,Socha - Iwo Jima
+4182,Výzk. středisko FTL
+4183,Koloniální loď
+4184,Vylepšit na kyber obyvatele
+4185,Válečný pokřik - Titus
+4186,Válečný pokřik - Centurion
+4187,Válečný pokřik - Gaius Marius
+4188,Válečný pokřik - Quintus
+4189,Ropný barel 1
+4190,Ropný barel 2
+4191,Trosky letadla 3
+4192,Generál Bhuta Kwai
+4193,Hydropon. laboratoř
+4500,Vrak lodě 1
+4501,Vrak lodě 2
+4502,Vrak lodě 3
+4503,Vrak lodě 4
+4504,Dekorace - zástupný objekt
+4505,Kosti
+4506,Řecké trosky
+4507,Lešení
+4508,Havěť
+4509,Mouchy
+4510,Horké prameny
+4511,Socha - Niké
+4512,Socha - jezdecká
+4513,Socha - Olmec
+4514,Socha - Moai
+4515,Vlajka 1
+4516,Vlajka 2
+4517,Prostředí
+4518,Řasy
+4519,Řasy 2
+4520,Chaluhy 1
+4521,Chaluhy 2
+4522,Chaluhy 3
+4523,Mořská tráva 1
+4524,Mořská tráva 2
+4525,Mořské lodyhy 1
+4526,Mořské lodyhy 2
+4527,Mořské lodyhy 3
+4528,Lekníny 1
+4529,Lekníny 2
+4530,Lekníny 3
+4531,Lekníny 4
+4532,Aloe
+4533,Kaktus 1
+4534,Kaktus 2
+4535,Kaktus 3
+4536,Kaktus 4
+4537,Kaktus 5
+4538,Pouštní keřík
+4539,Pouštní keřík 2
+4540,Kostra
+4541,Lastura 1
+4542,Škeble 1
+4543,Škeble 2
+4544,Mořská hvězdice 1
+4545,Mořská hvězdice 2
+4546,Mořská hvězdice 3
+4547,Pochodeň 1
+4548,Pochodeň 2
+4549,Květiny - fialky
+4550,Květiny - fialky 2
+4551,Trs kapradí 2
+4552,Trs kapradí 3
+4553,Vysoká tráva
+4554,Bambus
+4555,Kláda
+4556,Keř
+4557,Kámen 1
+4558,Kámen 2
+4559,Kámen 3
+4560,Pařez stromu 1
+4561,Pařez stromu 2
+4562,Pařez stromu 3
+4563,Pařez stromu 4
+4564,Kapradiny
+4565,Socha - Budha
+4566,Cesta - moderní
+4567,Kámen 4
+4568,Kámen 5
+4569,Kámen 6
+4570,Kámen 7
+4571,Kámen 8
+4572,Kámen 9
+4573,Kámen 10
+4574,Korál 1
+4575,Lekníny 5
+4576,Korály
+4577,Chaluhy 4
+4578,Chaluhy 5
+4579,Laskavec
+4580,Kravská lebka
+4581,Ledová kra 1
+4582,Ledová kra 2
+4583,Ledová kra 3
+4584,Ledová kra 4
+4585,Kámen 11
+4586,Kámen 12
+4587,Kámen 13
+4588,Terén ponořený pod vodou
+4589,Tráva - rosička
+5000,Strom
+5001,Strážní bod
+5002,Kontrolní bod
+5003,Palma
+5004,Strom
+5005,Kaktus
+5006,Strom
+5007,Strom
+5009,Kostel
+5010,Strom - javor cukrový
+5011,Strom - jasan pensylv.
+5012,Strom - javor červený
+5013,Strom - javor babyka
+5014,Strom - jasan čtverhranný
+5015,Strom - dub
+5016,Strom - jedle
+5017,Strom - cypřiš
+5018,Strom - cedr
+5019,Strom - borovice
+5020,Strom - jehličnan
+5021,Strom - uschlý smrk
+5022,Strom - uschlá jedle
+5023,Strom - uschlá borovice
+5024,Strom - kaktus
+5025,Strom - kaktus 2
+5026,Strom - planá jabloň
+5027,Strom - jabloň
+5028,Strom - akácie
+5029,Strom - velká akácie
+5030,Strom - kokosová palma
+5031,Strom - palma větrná
+5032,Strom - palma bismarcká
+5033,Strom - topol
+5034,Strom - topol
+5035,Strom - palmy
+5036,Strom - smrk
+5037,Strom - palma fénická
+5038,Strom - javor papírokorý
+5039,Strom - královská palma
+5040,Strom - jalovec virginský
+5041,Strom - jedle (zima)
+5042,Strom - cypřiš (zima)
+5043,Strom - cedr (zima)
+5044,Strom - borovice (zima)
+5045,Strom - jehličnan (zima)
+5046,Strom - smrk (zima)
+5047,Les - zimní
+5100,Květiny - růže
+5101,Květiny - kopretiny
+5102,Květiny - narcisy
+5103,Květiny - bodláky
+5104,Strom - velká palma
+5105,Strom - javor
+5106,Asfaltová jáma
+5107,Nepřekročitelný dílek
+5108,Zabraňovač postavení paláce (neviditelný)
+5200,Radista
+5201,Zadat místo výsadku
+5202,Vesmírná let. loď
+5203,Vesmírná korveta
+5204,Vesmírný transportér
+5205,Vesmírná věž
+5206,Vesmírná stíhačka
+5207,Technik pro nulovou gravitaci: Zvýšit rychlost opravování vesmírného doku
+5208,Nastražit výbušniny
+5209,[Morálka vesmírné lodě]
+5500,Vesmírná bojová loď
+5501,Těžební jednotka
+5502,Špionážní satelit
+5503,Catalina
+5504,Římský legionář
+5505,Útok pilem
+5506,Výsadkářské letadlo
+5507,Ovládání mysli
+5508,Přepadový oddíl
+5509,ESS technologie ovládání mysli
+5510,Branná povinnost
+5511,Senátor
+5512,Gaius Marius
+5513,Věž - vesmír.
+5514,Vylepšit na hradby a věž - vesmír.
+5515,Hradby - vesmír.
+5516,Brána - vesmír.
+5517,Logická bomba
+5518,Ničivý paprsek smrti
+5519,Bojovník s kr. mečem (Křižák)
+5520,Bojovník s dl. mečem (Křižák)
+5521,Bronzová jízda (Křižák)
+5522,Rytíř (Křižák)
+5523,Běžný lučištník (oheň)
+5524,Střelec s komp. lukem (oheň)
+5525,Střelec s dl. lukem (oheň)
+5526,Vylepšit na běžného lučištníka (oheň)
+5527,Vylepšit na střelce s kompozitním lukem (oheň)
+5528,Vylepšit na střelce s dlouhým lukem (oheň)
+5529,Vylepšit na bojovníka s krátkým mečem (Křižák)
+5530,Vylepšit na bojovníka s dlouhým mečem (Křižák)
+5531,Vylepšit na rytíře (Křižák)
+5532,Teleport
+5533,Bažinný keř
+5534,Vysoká tráva 2
+5535,Bažinné svinstvo
+5536,Nadpor. Stock
+5537,Řecký kapitán
+5538,Koupit
+5539,Prodat
+5540,za
+5541,Karabiník (Conquistador)
+5542,Král. kyrysník (Conquistador)
+5543,Císařský kyrysník (Conquistador)
+5544,Dragoun (Conquistador)
+5545,Odhalit
+5800,Kněžská věž
+5801,Mars - ledový útes
+5802,Mars - polární čepička
+5803,Mars - rudé krátery
+5804,Mars - písečné duny
+5805,Mars - hnědé krátery
+5806,Mars - ledovec
+5807,Mars - lávová řeka
+5808,Mars - oranžová skála
+5809,Mars - rudá skála
+5810,Mars - rudá struska
+5811,Mars - sněhový ledovec
+5812,Mars - rýhy
+5813,Mars - voda
+5850,Vesmírné lodě
+5851,Vesmírné stíhačky
+5852,Stopy na bojišti
+5853,Zobrazit díry po kulkách a stopy krve. Vypnutím této možnosti zlepšíš výkon hry.
+5860,"Obdržel jsi "
+5861," jako pojistné"
+5862,Posouvání obrazu se postupně zvyšuje na nejvyšší rychlost.
+5863,"Empire Earth: Art of Conquest vyžaduje ke svému chodu plnou verzi hry Empire Earth.
+Hru Empire Earth nelze nalézt. Nainstaluj nebo přeinstaluj Empire Earth."
+5864,CHYBA - NELZE SPUSTIT!
+5865,Empire Earth: Art of Conquest vyžaduje ke svému chodu zvukovou kartu a příslušné ovladače. Zvuková karta nebyla nalezena.
+5866,CHYBA - NELZE SPUSTIT!
+6000,Akční tlačítko - řetězce nápovědy
+6001,Jít na druhou stránku
+6002,Jít na první stránku
+6003,Vyložit
+6004,Zastavit
+6005,Opravit
+6006,Časované shromaždiště atomových bombardérů
+6007,Zaútočit na oblast
+6008,Umístit shromaždiště
+6009,Vztyčit div
+6010,Umístit shromaždiště stíhaček
+6011,Umístit shromaždiště bombardérů/helikoptér
+6012,Jejky!
+6013,Umístit shromaždiště atomových bombardérů
+6014,Časované globální shromaždiště
+6015,Časované shromaždiště stíhaček
+6016,Časované shromaždiště bombardérů
+6017,Strážit
+6018,Postavit
+6019,Hlídkovat
+6020,Obnovit pole
+6021,Konvertovat
+6022,Shromaždiště dopravních lodí
+6023,Zrušit
+6024,Průzkum
+6025,Osídlit
+6026,Zamknout
+6027,Odemknout
+6028,Opravit
+6029,Samozničení
+6030,Nastavit chování jednotky
+6031,Nastavit formaci
+6032,Rozpustit
+6033,Osídlit
+6035,Vyléčit
+6036,Asimilovat
+6037,Sbalit
+6038,Rozbalit
+6039,Umístit shromažďovací bod výsadkářů
+6040,Umístit výsadkovou zónu výsadkářů
+6041,Fanatismus
+6042,Vypnout synchronizaci
+6043,Zapnout synchronizaci
+7000,Načíst
+7001,Uložit
+7002,Uložit jako
+7003,Smazat
+7004,Zrušit
+7005,Uložené hry
+7006,Grafika
+7007,Zvuk
+7008,Rozhraní
+7009,Hráči
+7010,Nastavení grafiky
+7011,Grafická karta
+7012,Rozlišení obrazovky
+7013,3D akcelerace
+7014,Nastavení grafiky
+7015,Kvalita grafiky
+7016,Nejlepší
+7017,Výkon
+7018,Grafika
+7019,Umožnit přibližování
+7020,Zobrazovat krev
+7021,OK
+7022,Nastavení hudby
+7023,Kvalita hudby
+7024,Vyšší
+7025,Nižší
+7026,Vypnuto
+7027,Hlasitost hudby
+7028,Minimální
+7029,Maximální
+7030,Nastavení zvukových efektů
+7031,Hlasitost zvuku
+7032,Maximální počet zvuků
+7033,Nový
+7034,Cena
+7035,Přidat
+7036,Odebrat
+7037,Zvukové efekty
+7038,Bonusy civilizace
+7039,Dostupné bonusy
+7040,Celkem utracených bodů
+7041,Zbývá bodů
+7042,Kampaně
+7043,Volba kampaně
+7044,Zahájit kampaň
+7045,Tvorba kampaní
+7046,Editor kampaní
+7047,Nastavení rozhraní
+7048,Orientace myši
+7049,Myš pro praváka
+7050,Myš pro leváka
+7051,Rychl. posunu do strany
+7052,Nižší
+7053,Vyšší
+7054,Citlivost myši
+7055,Nastavení - jeden hráč
+7056,Hrát kampaň
+7057,Nezařazená
+7058,Hrát náhodnou mapu
+7059,Hrát uloženou hru
+7060,Nastavení hry
+7061,Hlavní menu
+7062,Výukové scénáře
+7063,Zpět
+7064,Jméno civilizace
+7065,Jméno
+7066,Chat
+7067,Spojenci
+7068,Všichni
+7069,Nepřátelé
+7070,Vlastní
+7071,Vlastní kampaň
+7072,Změnit rychl. posunu
+7073,Test hlasitosti
+7074,Mapa
+7075,Briefing
+7076,Historie
+7077,Rady
+7078,Média
+7079,Začít
+7080,Načíst scénář
+7081,Uložené scénáře
+7082,Zahrát si scénář
+7083,Zvuky okolního prostředí
+7084,Jméno kampaně
+7085,Neznámé
+7086,Jméno autora
+7087,E-mail autora
+7088,Popis kampaně
+7089,Dostupné scénáře
+7090,Scénáře v kampani
+7091,Nahoru
+7092,Dolů
+7093,Nastavení hry pro jednoho hráče
+7094,Připraven
+7095,Bonus
+7096,PING
+7097,Typ hry
+7098,Informace o kampani
+7099,Varianta hry
+7100,Rychlost hry
+7101,Záznam hry
+7102,Týmové ostrovy
+7103,Uzamknout rychlost
+7104,Bonus obyvatel
+7105,Vztahy
+7106,Spojenec
+7107,Smazat dary
+7108,Herní nástroje
+7109,Heslo
+7110,"Kampaň s takovýmto jménem již existuje, nejprve ji musíš smazat."
+7111,Jméno kampaně obsahuje neplatné znaky; zkus použít jiné jméno.
+7112,"Aby byla e-mailová adresa platná, musí obsahovat znak '@'."
+7113,"Informace o autorovi jsou neúplné, opravdu chceš pokračovat bez udání svého jména a kontaktních údajů?"
+7114,Kampaň musí obsahovat alespoň jeden scénář; přidej jej prosím s pomocí tlačítka Přidat.
+7115,"Při zapisování kampaně na disk se vyskytla chyba. Ujisti se, že máš na disku dostatek volného místa."
+7116,"Při načítání kampaně se vyskytla chyba. Ověř, zda se jedná o platnou kampaň, a zkus to znova."
+7117,"Tuto kampaň její autor uzamknul. Než si ji budeš moci prohlédnout nebo upravit, musíš zadat heslo."
+7118,"Heslo, které jsi zadal, je neplatné, zkus nějaké jiné."
+7119,@
+7120,Musíš zadat jméno své kampaně.
+7121,EECampaign
+7122,Neposkytnuto
+7123,Neposkytnuto
+7124,Neposkytnut žádný popis.
+7125,Nelze otevřít kampaň pro zápis.
+7126,"Níže uvedené soubory jsou použity ve scénáři %s, ale neexistují. Naprav prosím tuto chybu v editoru scénářů a zkus to znova."
+7127,Kampaň nebylo možno vymazat. Není otevřená v jiném programu?
+7128,Vlastní prostředky
+7129,Vrátit se do hry
+7130,Vzdát se
+7131,Pozastavit hru
+7132,Restartovat hru
+7133,Předchozí zprávy
+7134,Ukončit tuto hru
+7135,Uložit (dočasně)
+7136,Detaily modelů
+7137,Detaily efektů
+7138,Střední
+7139,Vysoké rozlišení filtrování
+7140,Vysoké rozlišení osvětlení
+7141,Vysoké rozlišení textur
+7142,Hladší animace
+7143,Stíny
+7144,Mraky
+7145,Efekty počasí
+7146,Briefing hry
+7147,Zápas - málo
+7148,Standardní - hodně
+7149,Standardní - málo
+7150,Deathmatch
+7151,Zápas - obranný
+7152,Tento soubor nelze otevřít.
+7153,Tato uložená hra není platná.
+7154,Uložená pozice není kompatibilní s touto verzí Empire Earth: Art of Conquest. Aktualizuj hru a zkus to znovu.
+7155,Uložit aktuální kampaň před vytvořením nové kampaně?
+7156,"Uložená hra obsahuje neplatná data, a proto ji nelze načíst."
+7157,"V uložené hře chybí nějaká data, a proto ji nelze načíst."
+7158,Možnosti ukládání
+7159,Četnost autom. ukládání
+7160,Počet autom. uložených her
+7161,Uložit aktuální kampaň před načtením nové kampaně
+7162,Uložit aktuální kampaň před ukončením?
+7163,"Scénář %s na disku neexistuje. K tomu, abys mohl upravit soubor kampaně, musíš mít k dispozici všechny scénáře."
+7164,Při načítání informací o souboru kampaně se vyskytla chyba.
+7165,Hra
+7166,Jméno místnosti
+7167,Hrát přes internet
+7168,Uživatelské jméno na serveru Sierra.com
+7169,Obrázek na pozadí
+7170,Vlastní civilizace
+7171,(Spojenci)
+7172,(Nepřátelé)
+7173,(Vlastní)
+7174,(Všichni)
+7175,"Nepodařilo se najít žádné vlastní kampaně. K vytvoření vlastní kampaně použij editor kampaní. Spustíš jej tak, že v hlavním menu klikneš na položku Herní nástroje."
+7176,Zápas
+7177,Římská kampaň
+7178,Tichomořská kampaň
+7179,Asijská kampaň
+7180,Hergot kampaň
+7181,Zadej své uživatelské jméno
+7182,Zadej heslo
+7183,Potvrzení hesla
+7184,Zadej datum svého narození (mm/dd/rrrr)
+7185,Zadej svou e-mailovou adresu
+7186,Vytvořit účet
+7187,Aktualizovat stávající účet
+7188,Pošli mi mé heslo e-mailem
+7189,Nové heslo
+7190,Posílat e-maily o výrobcích spol. Sierra
+7191,"Ano, je mi alespoň 13 let."
+7192,Střídání dne a noci
+7193,Aktualizovat účet
+7194,Neaktualizovat
+7195,Vertikální synchronizace
+7196,Civilizační bonusy
+7197,Vybrat server Sierra.com
+7198,Antialiasing plné obrazovky
+7199,Vytvořit seznam dostupných her
+7200,Hostovat novou hru
+7201,Před spuštěním hry více hráčů Empire Earth: Art of Conquest je doporučeno vypnout všechny ostatní aplikace.
+7202,(Pozorovatelé)
+7203,Otevřené hry
+7204,Dostupní hráči
+7205,Probíhající hry:
+7206,hráčů
+7207,Server:
+7208,Nejdříve si musíš zvolit kampaň.
+7209,"© 2002-2005 Sierra Entertainment, Inc.  Všechna práva vyhrazena. Sierra, Empire Earth a Empire Earth: The Art of Conquest jsou obchodní známky Sierra Entertainment, Inc.  Mad Doc (tm) je obchodní známka Mad Doc Software, LLC."
+8000,Vylepšit na granátníka
+8001,Vylepšit na mušketýra
+8002,Vylepšit na střelce s dlouhým lukem
+8003,Vylepšit na kopiníka
+8004,Vylepšit na bojovníka s dlouhým mečem
+8005,Vylepšit na válečnou loď - Leviathan
+8006,Vylepšit na bojovníka s krátkým mečem
+8007,Vylepšit na fregatu - renesance
+8008,Vylepšit na tank - Panzer
+8009,Vylepšit na tank - Leopard
+8010,Vylepšit na halapartníka
+8011,Vylepšit na válečnou loď - středověk
+8012,Vylepšit na bojovníka s palcátem
+8013,Vylepšit na válečnou loď - královská
+8014,Vylepšit na válečnou loď - věk impérií
+8015,Vylepšit na válečnou loď - Bismarck
+8016,Vylepšit na válečnou loď - renesance
+8017,Vylepšit na válečnou loď - byzant.
+8018,Vylepšit na válečnou loď - doba bronzová
+8019,Vylepšit na bombardér - Wyvern
+8020,Vylepšit na dopravní loď - Gargantua
+8021,Vylepšit na dopravní loď - doba měděná
+8022,Vylepšit na dopravní loď - atomový věk
+8023,Vylepšit na jízdního lučištníka
+8024,Vylepšit na rybářský člun - doba bronzová
+8025,Vylepšit na rybářský člun - Trawler
+8026,Vylepšit na bojovníka s pilem
+8027,Vylepšit na dopravní loď - doba bronzová
+8028,Vylepšit na dopravní loď - věk impérií
+8029,Vylepšit na stíhačku - Talon
+8030,Vylepšit na dopravní helikoptéru - Pegasus
+8031,Vylepšit na helikoptéru - Reaper
+8032,Vylepšit na helikoptéru - Spectre
+8033,Vylepšit na jaderný bombardér - B-52
+8034,Vylepšit na bombardér - B-2
+8035,Vylepšit na bombardér - Heinkel
+8036,Vylepšit na stíhačku - ME109
+8037,Vylepšit na stíhačku - Phoenix
+8038,Vylepšit na stíhačku - F-15
+8039,Vylepšit na obléhací dělo - Serpentine
+8040,Vylepšit na stíhačku - Spitfire
+8041,Vylepšit na jaderný bombardér - Titan
+8042,Vylepšit na tank - Centurion
+8043,Vylepšit na tank - Gladiator
+8044,Vylepšit na fregatu - doba bronzová
+8045,Vylepšit na tank - Sherman
+8046,Vylepšit na stíhačku - Nebula
+8047,"Vylepšit na artilérii - Colossus "
+8048,Vylepšit na artilérii
+8049,Vylepšit na minometčíka
+8050,Vylepšit na bronzové dělo
+8051,Vylepšit na stíhačku - F-117
+8052,Vylepšit na falangistu
+8053,Vylepšit na střelce s kompozitním lukem
+8054,Vylepšit na těžkého minometčíka
+8055,Vylepšit na obránce
+8056,Vylepšit na strážce
+8057,Vylepšit na mariňáka
+8058,Vylepšit na protiletadlový tank - Skywatcher
+8059,Vylepšit na těžké beranidlo
+8060,Vylepšit na obléhací prak
+8061,Vylepšit na královského kyrysníka
+8062,Vylepšit na protitankové dělo - Thor
+8063,Vylepšit na fregatu - Warrington
+8064,Vylepšit na balistu
+8065,Vylepšit na císařského kyrysníka
+8066,Vylepšit na rytíře
+8067,Vylepšit na dragouna
+8068,Vylepšit na katafrakta
+8069,Vylepšit na jadernou ponorku - Triton
+8070,Vylepšit na letadlovou loď - Nexus
+8071,Vylepšit na ponorku - Hammerhead
+8072,Vylepšit na ponorku - Nautilus
+8073,Vylepšit na křižník - Dardo
+8074,Vylepšit na katapultní loď - Decereme
+8075,Vylepšit na fregatu - středověk
+8076,Vylepšit na těžkou obléhací věž
+8077,Vylepšit na fregatu - Juggernaut
+8078,Vylepšit na tank - M1
+8079,Vylepšit na fregatu - královskou
+8080,Vylepšit na fregatu - věk impérií
+8081,Vylepšit na fregatu - byzant.
+8082,Vylepšit na vojáka s bazukou
+8083,Vylepšit na stíhačku - P-51
+8084,Vylepšit na stíhačku - F-14
+8085,Vylepšit na rybářský člun - digitální věk
+8086,Vylepšit na stíhačku - P-38
+8087,Vylepšit na věž - doba měděná
+8088,Vylepšit na hradby a věž - doba bronzová
+8089,Vylepšit na hradby a věž - středověk
+8090,Vylepšit na hradby a věž - věk impérií
+8091,Vylepšit na hradby a věž - betonové
+8092,Vylepšit na hradby a věž - laserové
+8093,Vylepšit na fregatu - doba měděná
+8094,Vylepšit na fregatu - Good Hope
+8095,Vylepšit na rybářský člun - věk impérií
+8096,Vylepšit na galéru - doba bronzová
+8097,Vylepšit na galéru - byzant.
+8098,Vylepšit na galéru - středověk
+8099,Vylepšit na galeonu - renesance
+8100,Vylepšit na galeonu - věk impérií
+8101,Vylepšit na galeonu - královskou
+8102,Vylepšit na válečnou loď - Dreadnought
+8103,Vylepšit na stíhačku - Jackal
+8104,Vylepšit na kulometčíka
+8105,Vylepšit na hradby a věž - renesance
+8106,Vylepšit na obléhací dělo - houfnice
+8107,Vylepšit na obléhací dělo - Paladin
+8108,Vylepšit na Hyperion II
+8109,Vylepšit na Ares II
+8110,Vylepšit na Pandora II
+8111,Vylepšit na Minotaur II
+8112,Vylepšit na Zeus II
+8113,Vylepšit na protitankové dělo - 57mm
+8114,Vylepšit na protitankové dělo - Hercules
+8115,Vylepšit na jaderný bombardér - B-52
+8116,Vylepšit na bombardér - informace
+8117,Vylepšit na pevnost - doba bronzová
+8118,Vylepšit na pevnost - středověk
+8119,Vylepšit na pevnost - věk impérií
+8120,Vylepšit na pevnost - atomový věk
+8121,Vylepšit na pevnost - věk nanotechnologií
+8122,Vylepšit na vrhače oštěpů
+8123,Vylepšit na protitankové dělo - 120mm
+8124,Vylepšit na pěšáka
+8125,Vylepšit na stíhačku - Nebula
+8126,Vylepšit na běžného lučištníka
+8127,Vylepšit na odstřelovače
+8128,Vylepšit na Sea King II
+8129,Vylepšit na stíhačku - Avenger
+8130,Vylepšit na hrdinu - Hannibal
+8131,Vylepšit na hrdinu - Alžběta I.
+8132,Vylepšit na hrdinu - Cromwell
+8133,Vylepšit na hrdinu - Molly Ryanová
+8134,Vylepšit na hrdinu - Bismarck
+8135,Vylepšit na hrdinu - Napoleon
+8136,Vylepšit na hrdinu - Septimus
+8137,Vylepšit na hrdinu - Kyborg Molotov
+8138,Vylepšit na hrdinu - Shackelford
+8139,Vylepšit na hrdinu - Molotov
+8140,Vylepšit na hrdinu - Alexander Veliký
+8141,Vylepšit na hrdinu - Karel Veliký
+8142,Vylepšit na hrdinu - Caesar
+8143,Vylepšit na hrdinu - Vilém dobyvatel
+8144,Vylepšit na hrdinu - Richard Lví srdce
+8145,Vylepšit na hrdinu - Isabela
+8146,Vylepšit na hrdinu - Jindřich V.
+8147,Vylepšit na hrdinu - Rommel
+8148,Vylepšit na vzducholoď - průzkumnou
+8149,Vylepšit na křižník - Sagittarian
+8150,Vylepšit na hrdinu - DeVerran
+8151,Vylepšit na hrdinu - Richthofen
+8152,Vylepšit na hrdinu - RW Bresden
+8153,Vylepšit na hrdinu - St. Albans
+8154,Vylepšit na A-10
+8155,Vylepšit na stíhačku - ME262
+8156,Vylepšit na bombardér - B-17
+8157,Vylepšit na zdravotníka - atomový věk
+8158,Vylepšit na zdravotníka - digitální věk
+8500,Suroviny
+8501,Pozemní jednotky
+8502,Námořní jednotky
+8503,Hrdinové
+8504,Budovy
+8505,Vzdušné jednotky
+8506,Mapa
+8507,Vyvýšení
+8508,Terén
+8509,Jednotky
+8510,Spouštěče
+8511,Opustit
+8512,Rychlé načtení
+8513,Rychlé uložení
+8514,Vyzkoušet
+8515,Příběh/pokyny
+8516,Otočit
+8517,Přejít na obrazovku nastavení grafiky.
+8518,Přejít na obrazovku nastavení zvuku.
+8519,Přejít na obrazovku nastavení rozhraní.
+8520,"Tuto grafickou kartu sis zvolil jako výchozí. Ujisti se, že jsi pro ni nainstaloval aktuální ovladače."
+8521,"Vyber renderovací systém, který chceš používat. V seznamu jsou pouze systémy podporované tvou grafickou kartou."
+8522,"Nastav rovnováhu mezi výkonem a kvalitou grafiky. Pomalejší počítače by měly být nastaveny na nejlepší výkon, což vypne některé grafické efekty a umožní, aby hra běžela plynuleji."
+8523,"Vyber rozlišení obrazovky. Majitelé pomalejších počítačů by měli zvolit nižší rozlišení, aby vylepšili výkon svého PC. V seznamu jsou zobrazena pouze ta rozlišení, která jsou podporovaná vybranou grafickou kartou a renderovacím systémem."
+8524,Vypni nebo zapni funkci přibližování/oddalování náhledu. Vypnutí této funkce bude mít za následek zlepšení výkonu.
+8525,Vypni nebo zapni krvavé efekty ve hře.
+8526,Nastav hlasitost hudby ve hře.
+8527,Nastav hlasitost zvukových efektů ve hře.
+8528,"Nastav kvalitu hudby ve hře (nebo ji vypni). Majitelé pomalejších počítačů by měli kvalitu hudby buď snížit, nebo ji úplně vypnout. Vypnutím hudby ušetříš 5 MB operační paměti."
+8529,"Nastav maximální počet zvukových efektů, které se mohou přehrávat naráz. Majitelé pomalejších počítačů by měli zvolit možnost nejlepší výkon."
+8530,"Nastav, jak rychle se má obrazovka posouvat, když přesuneš kurzor myši na okraj monitoru."
+8531,"Nastav, jak citlivou myš chceš mít. Tím v zásadě určíš, jak rychle se má kurzor pohybovat po obrazovce."
+8532,"Nastav, jestli chceš mít myš pro praváka nebo pro leváka. Můžeš tak přehodit levé a pravé tlačítko myši."
+8533,"Nastav, jak rychle se má herní obrazovka posouvat při držení prostředního tlačítka myši."
+8534,Určitě chceš vrátit všechna herní nastavení na výchozí hodnoty?
+8535,Po kliknutí na toto tlačítko uslyšíš ukázku zvuku.
+8536,Efekty počasí zapnuty
+8537,Nástroj pro tvorbu civilizací
+8538,Skrýt UI
+8539,Pokračovat v hraní současné hry
+8540,Vzdát probíhající hru a stát se pozorovatelem
+8541,Pozastavit/opětovně spustit hru
+8542,Restartovat probíhající hru
+8543,Zobrazit dříve poslané vzkazy
+8544,Načíst dříve uloženou hru
+8545,Načíst scénář
+8546,Uložit současnou hru (a pokračovat v hraní)
+8547,Zobrazit cíle současné hry
+8548,Změnit nastavení hry
+8549,Ukončit současnou hru a prohlédnout si obrazovku statistik
+8550,Přejít do menu hry pro jednoho hráče
+8551,Přejít do menu hry pro více hráčů
+8552,Změnit herní nastavení Empire Earth: Art of Conquest
+8553,"Přejít do nástroje na tvorbu civilizací, editoru kampaní nebo editoru scénářů"
+8554,"Nastav, jak často (v herních minutách) se má hra automaticky ukládat. Automatické ukládání můžeš také vypnout."
+8555,"Nastav maximální počet automaticky uložených her, které se budou uchovávat na pevném disku tvého počítače. Jako první se začnou mazat nejstarší soubory."
+8556,Aktuální stav hráče
+8557,Nastav pro tohoto hráče vlastní možnosti chatu
+8558,Jméno hráče
+8559,"Civilizace, kterou si hráč zvolil"
+8560,Postoj této civilizace vůči té tvé
+8561,Tvůj postoj vůči této civilizaci
+8562,Nastav hodnotu daru
+8563,Potvrdit změny a poslat dar
+8564,Zrušit změny a zavřít obrazovku spojenectví
+8565,Vynulovat všechny dary
+8566,Vytvořit novou kampaň
+8567,Uložit tuto kampaň
+8568,Smazat označenou kampaň
+8569,Přidat označený scénář k této kampani
+8570,Odstranit označený scénář z této kampaně
+8571,Posunout označený scénář v této kampani nahoru
+8572,Posunout označený scénář v této kampani dolů
+8573,Spustit editor scénářů
+8574,Přejít do editoru kampaní
+8575,Vytvořit si svou vlastní civilizaci
+8576,Návrat do hlavního menu
+8577,Vyber si obrázek na pozadí kampaně (nepovinné)
+8578,"Pokud zadáš heslo a potvrdíš jej kliknutím na OK, můžeš svou kampaň ochránit před nepovolanýma očima (nepovinné) nebo zvolenou kampaň odemkneš"
+8579,Připojit se ke hře přes místní síť
+8580,Hrát se zadáním IP adresy hostitele
+8581,Hostovat hru přes LAN nebo poskytnutím vlastní IP adresy
+8582,Hrát přes vyhledávací službu společnosti Sierra
+8583,Hrát proti počítači
+8584,Hrát kampaň
+8585,Hrát dříve uloženou hru nebo scénář
+8586,Hrát samostatný scénář
+8587,Hrát výukové scénáře
+8588,Hrát vlastní kampaň
+8589,"Nastav úroveň detailů 3D modelů. Nejlepšího výkonu počítače dosáhneš při nastavení ""Nižší""."
+8590,"Nastav úroveň detailnosti grafických efektů. Nejlepšího výkonu dosáhneš při nastavení ""Nižší""."
+8591,"Filtrování textur je činí ""hladšími"". Chceš-li dosáhnout lepšího výkonu počítače, tuto možnost vypni."
+8592,"Použít textury ve vysokém rozlišení. Vypnutím této možnosti docílíš lepšího výkonu. (Poznámka: změna se projeví až poté, co vypneš a znovu spustíš hru Empire Earth: Art of Conquest.)"
+8593,"Používat 3D světelné efekty. Pokud chceš lepší výkon počítače, vypni tuto možnost."
+8594,"Určuje, jak se překresluje obrazovka. Pokud chceš lepší výkon počítače, vypni tuto možnost (je možné, že se objeví menší chyby ve zobrazení)."
+8595,"Zobrazovat stíny. Pokud chceš lepší výkon počítače, vypni tuto možnost."
+8596,"Zobrazovat mraky. Pokud chceš lepší výkon počítače, vypni tuto možnost."
+8597,"Zobrazovat efekty počasí. Pokud chceš lepší výkon počítače, vypni tuto možnost."
+8598,Zapnout nebo vypnout zvuky okolního prostředí.
+8599,Ukončit hru Empire Earth: Art of Conquest
+8600,Hráči jsou spojenci. Kliknutím z nich uděláš nepřátele.
+8601,Hráči jsou nepřátelé. Kliknutím z nich uděláš spojence.
+8602,"U karet, které tuto funkci podporují, povolí antialiasing v módu celé obrazovky. Výsledkem je lepší grafika."
+8603,[Odhalit moře]
+8604,[Vícenásobné konverze]
+8605,[Silnější hradby]
+8606,[Samovolné léčení]
+8607,[Odhalit budovy]
+8608,[Reorganizace obyvatel]
+8609,"Kampaň I: Starověký Řím
+"
+8610,"Kampaň II: 2.sv.v, Tichomoří
+"
+8611,"Kampaň III: Asie budoucnosti
+"
+8612,"Kampaň IV: Rusko
+Po rozpadu Sovětského svazu počátkem 90. let 20. století se pyšný ruský národ snaží najít své místo v řádu nového světa. Ale ani po 25 letech se téměř nic nezměnilo. Teď se ovšem na scéně objevuje znalý muž jménem Gregor Stojanovič, jenž chce Rusku navrátit jeho právoplatnou pozici mocného a všemi respektovaného národa. V jeho srdci hoří touha vybudovat největší říši, kterou kdy svět spatřil."
+8613,"- Válečník "
+8614,"- Stratég "
+8615,Mód normálního přiblížení
+8616,Mód velkého přiblížení
+8617,"Mód ""izometrického"" přiblížení"
+8618,Mód skrytí běžných jednotek
+8619,Budovy jsou vždy průhledné
+8620,Budovy jsou vždy neprůhledné
+8621,Předchozí zprávy (PageUp)
+8622,Sbalit
+8623,Rozbalit
+8700,Střelba #1 (jednotka)
+8701,Šplouchání vody
+8702,"Čeření vody, námořnictvo"
+8703,Výstřel z děla (jednotka)
+8704,Střelba #2 (jednotka)
+8705,Střelba #3 (jednotka)
+8706,Výbuch #1 (jednotka)
+8707,Výbuch #2 (jednotka)
+8708,Výbuch #3 (jednotka)
+8709,"Čeření vody, země"
+8710,Jiskry po dopadu (jednotka)
+8711,Krev po dopadu (jednotka)
+8712,Svítící střely (jednotky)
+8713,Výstřel z plazmové zbraně (jednotka)
+8714,Blesk (jednotka)
+8715,Kouř z hlavně (jednotka)
+8716,"Tlaková vlna, velká (jednotka)"
+8717,"Výstřel z děla, futuristický (jednotka)"
+8718,"Laser - modrý, malý (jednotka)"
+8719,Zemětřesení
+8720,"Laser - červený, velký (jednotky)"
+8721,"Laser - zelený, malý (jednotky)"
+8722,Pulzující koule (jednotka)
+8723,"Laser - modrý, velký (jednotky)"
+8724,"Laser - zelený, velký (jednotky)"
+8725,"Laser - červený, malý (jednotky)"
+8726,Sloup kouře
+8727,Mor - malý (jednotka)
+8728,Malárie - malá (jednotka)
+8729,Hurikán
+8730,Útočící mouchy
+8731,Mor - střední (jednotka)
+8732,Mor - velký (jednotka)
+8733,Malárie - střední (jednotka)
+8734,Malárie - velká (jednotka)
+8735,"Blesk, hurikán (jednotka)"
+8736,Tankové náboje (jednotky)
+8737,Ohnivá stopa (jednotka)
+8738,Ohnivá koule (jednotka)
+8739,Kouř - poškozené vozidlo
+8740,Kouř - vulkán
+8741,"Kouř - zničení, malé"
+8742,"Kouř - zničení, částice"
+8743,Kouř - zničení
+8744,Kouř - poškozené letadlo
+8745,Kouř - černý
+8746,Jaderná exploze (jednotka)
+8747,Tlaková vlna (jednotka)
+8748,Záře z konverze
+8749,Déšť
+8750,Dešťové kapky
+8751,Sníh
+8752,Zakřivení času (ven)
+8753,Zakřivení času (dovnitř)
+8754,Léčivý paprsek
+8755,Antihmotová bouře (jednotka)
+8756,Nanovirus (útočný efekt)
+8757,Kybernetická exploze Furies
+8758,Vyzařovač - oheň (projektily sopky)
+8759,Vyzařovač - tlaková vlna
+8760,Vyzařovač morálky
+8761,Imunita chrámu
+8762,Efekt léčby zdravotníka
+8763,Bonus k ekonomice
+8764,Efekty léčby nemocnice
+8765,Efekt 3D výbuchu
+8766,Trosky
+8767,Ohnivá stopa (hořící trosky)
+8768,Vyzařovač kouře (hořící trosky)
+8769,Vyzařovač kouře (horké prameny)
+8770,Vyzařovač kouře (projektily sopky)
+8771,Světelná záře 0.2
+8773,Rychlý kouř
+8774,Ukazatel kontrolního bodu
+8775,Vlajka shromaždiště - jaderný bombardér
+8776,Generátor kouře (jednotky)
+8777,Koňský dech (jednotky)
+8778,Kouř od hlavně (malý) (jednotky)
+8779,Kouř od hlavně na moři (jednotky)
+8780,Kouř od hlavně (jednotky)
+8781,Pulz plazmové zbraně - rychlý
+8782,Ohnivá stopa (projektily sopky)
+8783,Kouzlo válečný pokřik (jednotka)
+8784,Ohybný štít (střela)
+8785,Záře světla 0.05
+8786,Nanovirus (jednotka)
+8787,Rezonátor (paprsek)
+8788,Propustit jednotku
+8789,Teleportace (ven)
+8790,Vyzařovač kouře (kouř po poškození)
+8791,Antihmotová bouře (útok)
+8792,Poškození ohněm
+8793,Vykopávání prachu
+8794,Suť a kouř budovy 4m
+8795,Suť a kouř budovy 2m
+8796,Suť a kouř budovy 1m
+8797,Suť a kouř budovy 3m
+8798,Pulzní dělo (jednotka)
+8799,Pulzní dělo (střela)
+8800,Ohybný štít (jednotka)
+8801,Výbuch letadla
+8802,Teleportace (dovnitř)
+8803,Shromažďovací vlajka - bombardér
+8804,Shromažďovací vlajka - budova
+8805,Shromažďovací vlajka - stíhačka
+8806,Grafický vyzařovač válečného křiku
+8807,Vyzařovač léčebného efektu
+8808,Výbuch (malý - střední)
+8809,Výbuch (malý)
+8810,Výbuch (efekt na celou oblast)
+8811,Výbuch (efekt na celou oblast - střední)
+8812,Rozpad (efekt na celou oblast - střední)
+8813,Rozpad (efekt na celou oblast)
+8814,Trosky (několikanásobné)
+8815,Rozpad
+8816,Ohnivá stopa trosek (hořící trosky)
+8817,Shrom. vlajka - výsadkáři
+9000,Hrubě štípané nástroje: +15 % k rychlosti lovu a sběru potravy
+9001,Nástroje s násadou: +15 % k rychlosti získávání kamene
+9002,Ostré nástroje: +15 % k rychlosti lovu a sběru potravy
+9003,Slévání kovů: +15 % k rychlosti získávání zlata
+9004,Domestikace psů: +1 k dosahu obyvatel - lovců
+9005,Kladka: Zvyšuje u budov počet zásahových bodů
+9006,Lesnictví: +15 % k rychlosti získávání dřeva
+9007,Rumpál: +15 % k rychlosti získávání kamene
+9008,Těžební šachty: +15 % k rychlosti získávání železa
+9009,Mechanizovaná těžba dřeva: +15 % k rychlosti získávání dřeva
+9010,Ochranná hráz: +100 % k rychlosti oprav lodí v přístavech
+9011,Hydraulická těžba: +15 % k rychlosti získávání zlata
+9012,Suchý dok: +150 % k rychlosti oprav lodí v přístavech
+9013,Trigonometrie: Dělová balistika
+9014,Pneumatické kladivo: +15 % k rychlosti získávání kamene
+9015,"Oprava potápěči: +80 % k rychlosti oprav lodí v přístavech/loděnicích "
+9016,Stavební předpisy: Zvyšuje u budov počet zásahových bodů
+9017,Manipulace s atomy: +15 % k rychlosti získávání zlata
+9018,Šamanismus: +1 k dosahu proroka
+9019,Sandály: +1 k rychlosti proroka
+9020,Vyztužený beton: Zvyšuje u budov počet zásahových bodů
+9021,Obřad pohřbívání: Zvyšuje u kněze počet zásahových bodů
+9022,Mytologie: +1 k rychlosti kněze
+9023,Olejová lampa: +1 k LOS budov
+9024,Svatost: +1 k dosahu proroka
+9025,Proroctví: Zvyšuje u proroka počet zásahových bodů
+9026,Astrologie: +1 k dosahu proroka
+9027,Plynové lampy: +1 k LOS budov
+9028,Reformace: +1 k dosahu kněze
+9029,Právnické školy: +1 k dosahu univerzit
+9030,Okultismus: Zvyšuje u proroka počet zásahových bodů
+9031,Mysticismus: Zvyšuje u proroka počet zásahových bodů
+9032,Náboženské vysílání: +1 k rychlosti kněze
+9033,Obětování zvířat: +25 % ke knězově rychlosti léčení
+9034,Telenábožeství: +1 k dosahu kněze
+9035,Náboženská obroda: Zvyšuje u kněze počet zásahových bodů
+9036,Polyteismus: +1 k dosahu kněze
+9037,Monoteismus: +1 k dosahu chrámů
+9038,Vyobcování: +1 k dosahu kněze
+9039,Odpustky: +1 k rychlosti kněze
+9040,"Knihtisk: Kněží mohou konvertovat nepřátelské kněze "
+9041,Misionáři: Kněží mohou konvertovat nepřátelské budovy
+9042,Virtuální vysílání: +1 k rychlosti kněze
+9043,Ovládání mysli: +20 % k rychlosti připravení kněze
+9044,Filozofie: +1 k dosahu univerzit
+9045,Občanské svobody: +1 k dosahu univerzit
+9046,Digitální knihovna: +1 k dosahu univerzit
+9047,Hygiena: +5 k populačnímu limitu
+9048,Lékárenství: +1 k rychlosti obyvatel
+9049,Vědecké metody: +1 k dosahu univerzit
+9050,Anatomie člověka: +2 k útoku obyvatel a zvýšení počtu zásahových bodů u obyvatel a psů
+9051,Karanténa: zvyšuje dosah nemocnic a rychlost léčení
+9052,Ortopedie: +1 k rychlosti obyvatel
+9053,"Vitamíny: +1 k rychlosti obyvatel "
+9054,Taroky: +1 k rychlosti proroka
+9055,Výzkum DNA: +3 k útoku obyvatel a zvýšení počtu zásahových bodů u obyvatel a psů
+9056,Zobrazování magnetickou rezonancí: bonus k dosahu a rychlosti léčení nemocnic
+9057,Genetické inženýrství: +2 k dosahu nemocnic
+9058,Kybernetika: +1 k rychlosti obyvatel
+9059,Léky proti stárnutí: +5 k populačnímu limitu
+9060,Obchodní právo: -50 % od ceny daru
+9061,Srovnávací anatomie: +2 k útoku obyvatel a zvýšení počtu zásahových bodů u obyvatel a psů
+9062,Měděné oplášťování
+9063,Genetické inženýrství: +3 k útoku obyvatel a zvýšení počtu zásahových bodů u obyvatel a psů
+9065,Pravěká epocha
+9066,Násilné verbování (+ posádka)
+9067,Kůže
+9068,Emancipace: Imunita vůči otroctví
+9069,Kameníci 03 (+1 kamene)
+9070,Zpracování dřeva (+1 dřeva)
+9071,Bylinkářství: +3 k útoku obyvatel a zvýšení počtu zásahových bodů u obyvatel a psů
+9072,Soudnictví
+9074,Morálka11
+9075,První skeletová konstrukce trupu lodi
+9076,Malování okrem
+9077,Uctívání předků: +1 k dosahu chrámu
+9078,Věštírna: +1 k rychlosti proroka
+9079,Dosah chrámu5
+9080,Inkvizice: Zvyšuje u kněze počet zásahových bodů
+9081,Studna
+9082,Socha
+9083,Tržiště
+9084,Kovářská výheň
+9085,Nedělní škola: +1 k dosahu chrámu
+9086,Dosah chrámu11
+9087,Atomová teorie
+9088,Prestiž univerzity12
+9089,Hnutí sufražetek
+9090,Chov dobytka
+9091,Raketový pohon
+9092,"Robota: +15 % k rychlosti získávání kamene "
+9093,Řemeslníci04 (+1 kamene)
+9094,Lámání kamene
+9095,Pletení košíků
+9096,Dřevo02
+9097,Klín
+9098,Železná pila: +15 % k rychlosti získávání dřeva
+9099,Ozdoby (+1 zlata)
+9100,Bronz (+1 rudy)
+9101,Teslice (+1 dřeva)
+9102,Zavlažování
+9103,Listiny opravňující k zajímání lodí (+posádka)
+9104,Dobytkem tažený pluh
+9105,"Klínové písmo: "
+9106,Oplocení: +15 % k rychlosti produkce polí
+9107,Čistička bavlny
+9108,Pesticidy: +15 % k rychlosti produkce polí
+9109,Plavání a potápění
+9110,Pádla (+ rybaření)
+9111,Vesla (+ rychlost)
+9112,Rybářský háček
+9113,Beranidlo (+ trup)
+9114,Vlnolamy (+ dosah)
+9115,Trojúhelníková plachta
+9116,Pirátství (+ posádka)
+9117,Rybářská síť
+9118,Kompas
+9119,Střídání plodin
+9120,Urbanizace (+ dosah)
+9121,Domobrana
+9122,Dlážděné ulice
+9123,Dešťová kanalizace
+9124,Policejní sbory
+9125,Kouřové signály (+LOS věží)
+9126,Desátky (+1 zlata)
+9127,Dalekohled (+LOS věží)
+9128,Dýmka míru
+9129,Zadní nabíjení (+LOS věží)
+9130,Civilní infrastruktura (+ morálka)
+9131,Průměrná délka života12
+9132,Hradby s minomety2 & věž2
+9133,Poštovní služby
+9134,Svažující se hradby4 & věž4
+9135,Hlídky (+LOS věží)
+9136,Důlní trhaviny: +15 % k získávání železa
+9137,Signální svítilna: +1 k LOS budov
+9138,Finance (+1 zlata)
+9139,Zápalky
+9140,Koks: +15 % k rychlosti získávání železa
+9141,Elektřina
+9142,Parní stroj: +15 % k rychlosti získávání zlata
+9143,Pohraniční stráže
+9144,Vnitřní spalování - vylepšené
+9145,Dorozumívání s pomocí bubnů
+9146,Ražba mincí (+1 zlata)
+9147,Dosah zbraní 06 (nav)
+9148,Semafory (+ LOS)
+9149,Ohněm vytvrzený oštěp: +1 k dosahu lovců - obyvatel
+9150,Noční hlídky
+9151,Systém silnic
+9152,Automobily
+9153,Věk impérií
+9154,Zesílená betonová zeď5 & věž5
+9155,Otrávené obilí
+9156,Jaderné tavení
+9157,Bouře požárů
+9158,Malárie
+9159,Doba ledová
+9160,Křížové výpravy: +1 k dosahu chrámu
+9161,Průmyslová revoluce
+9162,Záplava
+9163,Renesance
+9164,Středověk
+9165,Doba temna
+9166,Doba bronzová
+9167,Doba měděná
+9168,Doba kamenná
+9169,Globální oteplování
+9170,Nanotechnologie TC Y
+9171,Demokracie (+ dosah)
+9172,Digitální věk
+9173,Ruční sekera: +15 % k rychlosti získávání dřeva
+9174,Atomový věk - moderní
+9175,Informace o technologii TC X
+9176,Informace o technologii TC Y
+9177,Vzpoura otroků
+9178,Nanotechnologie TC X
+9179,Kinematografie (+ morálka)
+9180,Nanotechnologie TC Z
+9181,Mor
+9182,Asteroid
+9183,Vulkán
+9184,Hurikán
+9185,Zemětřesení
+9186,Informace o technologii TC Z
+9187,Chirurgie
+9188,Monarchie
+9189,Podvojné účetnictví
+9190,Strojírenství - pokročilé
+9191,Volné podnikání
+9192,Ukřižování
+9193,Strojírenství
+9194,Bankovnictví
+9195,Obchod
+9196,Hydroponie: +15 % k rychlosti výroby jídla na polích
+9197,Obyvatel (vysoké detaily)
+9198,Věk nanotechnologií
+9199,Budova paláce
+9200,Papírové peníze: -50 % z ceny darů
+9201,Chemické léky: +5 k populačnímu limitu
+9202,Mikrobiologie
+9203,Pitva lidského těla
+9204,Očkování: +5 k populačnímu limitu
+9205,Antibiotika: +2 k dosahu nemocnic
+9206,Chinin
+9207,Mikroskop
+9208,Injekční stříkačka
+9209,Hlubinná těžba: +15 % k rychlosti získávání železa
+9210,Tělesná výchova
+9211,Narkóza: bonus k dosahu nemocnic a rychlosti uzdravování
+9212,Pasterizace: +3 k útoku obyvatel a zvýšení počtu zásahových bodů u obyvatel a psů
+9213,Penicilin
+9214,Inzulín
+9215,Zákon na ochranu přírody: +15 % k rychlosti lovu a sběru potravy
+9216,Hippokratova přísaha: bonus k dosahu nemocnic a rychlosti uzdravování
+9217,Péče o krajinu: +15 % k rychlosti lovu a sběru potravy
+9218,Náboženská tolerance: zvyšuje u kněze počet zásahových bodů
+9219,Vysoká kyslíková pec: +15 % k rychlosti získávání železa
+9220,Soběstačnost: +15 % k rychlosti lovu a sběru potravy
+9221,Tvrzené dláto: +15 % k rychlosti získávání železa
+9222,Pluh s opěrným kolem: +15 % k rychlosti produkce polí
+9223,Pes
+9224,Sokolnictví: +15 % k rychlosti lovu a sběru potravy
+9225,Internet
+9226,Volný obchod
+9227,Amalgamace: +15 % k rychlosti získávání zlata
+9228,Zavlažování: +15 % k rychlosti produkce polí
+9229,Těžba mědi
+9230,Zvýšená paluba
+9231,Atomový věk - 1. světová válka
+9232,Atomový věk - 2. světová válka
+9233,Kasárna hry pro jednoho hráče
+9234,Povolit kasárna hry pro jednoho hráče
+9235,Nahradit falangu perskou pěchotou
+9236,Nahradit granátníka britskou pěchotou
+9237,Povolit vylepšení osady
+9238,Povolit vylepšení městského centra
+9300,Epocha - vesmír
+9500,Zemětřesení předpovězené prorokem Durerem
+9501,Výbuch sopky předpovězený prorokem Durerem
+9502,Mor předpovězený prorokem Durerem
+9503,Malárie předpovězená prorokem Durerem
+9504,Bouře požárů předpovězená prorokem Durerem
+9505,Hurikán předpovězený prorokem Durerem
+9506,Vzpoura předpovězená prorokem Durerem
+9507,Papežovo zemětřesení
+9508,Papežův výbuch sopky
+9509,Papežův mor
+9510,Papežova malárie
+9511,Papežova bouře požárů
+9512,Papežův hurikán
+9513,Papežovo povstání
+9514,Homérovo zemětřesení
+9515,Homérův výbuch sopky
+9516,Homérův mor
+9517,Homérova malárie
+9518,Homérova bouře požárů
+9519,Homérův hurikán
+9520,Homérovo povstání
+9521,Zemětřesení sochy
+9522,Bouře požárů sochy
+9523,Výbuch sopky sochy
+9524,Malárie sochy
+9525,Mor sochy
+9526,Hurikán sochy
+9527,Povstání sochy
+9528,Ohybný štít
+9529,Iontový pulz
+9530,Pokřivení času
+9531,Teleport
+9532,Rezonátor
+9533,Antihmotová bouře
+9534,Nanovirus
+9535,Oprava
+9536,Schopnost vylepšení městského centra
+9537,Schopnost vylepšení paláce
+9538,Válečný pokřik - DeVerran
+9539,Válečný pokřik - Rommel
+9540,Válečný pokřik - Bresden
+9541,Válečný pokřik - Molly Ryanová
+9542,Válečný pokřik - Septimus
+9543,Válečný pokřik - Sargon
+9544,Válečný pokřik - Alexandr
+9545,Válečný pokřik - Karel Veliký
+9546,Válečný pokřik - Vilém
+9547,Válečný pokřik - Isabela
+9548,Válečný pokřik - Alžběta
+9549,Válečný pokřik - Bismarck
+9550,Válečný pokřik - Důstojník
+9551,Válečný pokřik - Hérakles
+9552,Válečný pokřik - Černý princ
+9553,Válečný pokřik - Perikles
+9554,Válečný pokřik - rozsah 7 polí
+9555,Válečný pokřik - rozsah 8 polí
+9556,Válečný pokřik - rozsah 9 polí
+9900,Projektil
+10000," "
+10001,"Toto jméno hráče už ve hře existuje. 
+Zvol si jiné jméno."
+10002,"Ve hře už nejsou žádné volné pozice! 
+Vyber si jinou hru."
+10003,"Tuto barvu už si nějaký hráč vybral. 
+Vyber si jinou barvu."
+10004,Jméno hráče není platné
+10005,Jméno hry není platné
+10006,Vyhodit tohoto hráče
+10007,Server tě odstranil ze hry.
+10008,"Aby ses mohl připojit k této hře, potřebuješ verzi %s.
+Ty máš ovšem verzi %s.
+
+Empire Earth: Art of Conquest upgraduješ na nejnovější verzi tak, že v úvodním menu vybereš položku ""Updatovat Empire Earth: Art of Conquest""."
+10009,"Nemůžeš hrát hru jen s jedním hráčem. Přidej dalšího hráče, nebo alespoň zařaď jednoho hráče do jiného módu, než je pozorovatel."
+10010,"Jméno hry na této podsíti již existuje. 
+Vyber prosím jiné jméno."
+10011,Hostitel této hry odešel pryč!
+10012,"Ke zvolené hře se nelze připojit. Zkontroluj nastavení sítě a zkus to znovu. Pokud používáš modem, ujisti se, že je připojen a že správně funguje. Pokud jsi za firewallem, bude možná potřeba jej nastavit tak, aby hru po síti povolil. S další pomocí se obrať na svého správce sítě."
+10013,Smazat označený soubor?
+10014,Uložit scénář před ukončením?
+10015,Před uložením musíš zadat jméno souboru.
+10016,Jeden nebo více hráčů má stejnou barvu!
+10017,Nebylo udáno jméno souboru
+10018,Nahradit soubor na disku
+10019,Jméno souboru nenalezeno
+10020,Nezdařilo se ověření textového souboru - pokračovat i tak?
+10021,Nahradit veškerý text scénáře
+10022,(%s) ve scénáři a textovém souboru neexistuje.
+10023,(%s) není v textovém souboru.
+10024,Chyba souboru
+10025,Soubor byl úspěšně vyexportován
+10026,"Jméno exportovaného souboru se změnilo
+Scénář bude nutné znova uložit."
+10027,{%s} není platný znak
+10028,(%d) není platné ID efektu pro token {%s}
+10029,{%s} není platný typ efektu pro token.
+10030,Jméno efektu (%s) v textovém souboru se neshoduje se jménem efektu (%s) ve scénáři.
+10031,Soubor se podařilo úspěšně naimportovat
+10032,Importované soubory nahradí všechen text ve scénáři. Pokračovat?
+10033,"V průběhu importování souboru se vyskytly následující chyby.
+ Pokračovat nahrazením textu?"
+10034,"V předsálí hry je příliš mnoho hráčů, než aby si mohli zahrát tuto uloženou hru."
+10035,"Uloženou hru verze (hlavní: %d, vedlejší: %d) nelze načíst jako uloženou hru ve hře pro více hráčů."
+10036,Při čtení souboru se vyskytla chyba.
+10037,Hráč (%s) v této uložené hře neexistuje.
+10038,"Tato uložená hra vyžaduje %d hráčů, v předsálí je jich však jen %d"
+10039,"Ke hraní tohoto scénáře hry pro více hráčů je zde příliš mnoho lidí, smí hrát pouze %d lidských hráčů."
+10040,Tohle nebyl platný soubor scénáře hry pro více hráčů.
+10041,"Dokud nejsou všichni hráči připraveni, hru nelze zahájit."
+10042,Z důvodu nedostatku surovin nelze přípravu zahájit
+10043,Chceš ukončit hru a prohlédnout si její statistiky?
+10044,Chceš vzdát tuto hru a stát se pozorovatelem?
+10045,Chceš restartovat tuto hru?
+10046,Ukončit zkušební mód a vrátit se do editoru?
+10047,Při pokusu o načtení starého souboru scénáře se vyskytla chyba.
+10048,Chyba při mazání souboru
+10049,Chyba při vytváření souboru
+10050,Chyba při ukládání souboru
+10051,Soubor už existuje. Chceš jej přepsat?
+10052,"Nemůžeš začít hru, dokud nejsou přeneseny všechny soubory uložených her."
+10053,{%s} není platný typ podmínky pro token.
+10054,(%d) není platné ID podmínky pro token {%s}
+10055,Jméno efektu (%s) v textovém souboru se neshoduje se jménem podmínky (%s) ve scénáři.
+10056,Neplatný počet hráčů (%d) pro tento scénář.
+10057,Soubor .lcl má přiřazeno neplatné číslo verze nebo číslo verze není na prvním řádku textového souboru.
+10058,"Aby sis mohl zahrát, potřebuješ alespoň jednoho lidského hráče."
+10059,"Jednotka překračuje populační limit. "
+10060,Bylo dosaženo maximálního počtu vylepšení.
+10061,"Nemáš dostatek surovin na to, abys mohl vynalézt tuto technologii."
+10062,Nedostatek energie
+10063,Nemůžeš hrát pouze s jedním hráčem. Přidej počítačového protivníka.
+10064,Přenos souboru selhal. Restartuj hru a zkus to znova.
+10065,Hra právě probíhá.
+10066,Nepodařilo se najít požadovanou hru.
+10067,Momentálně nelze rozbalit všechny jednotky
+10068,Neplatné jméno souboru
+11000," "
+11001,Importovat lokalizovaný textový soubor do scénáře.
+11002,"Exportovat scénář do textového souboru, který bude lokalizován."
+11003,Spojenectví a dary
+11004,Kliknutím levým/pravým tlačítkem myši zrušíš přípravu položky %s
+11005,Kliknutím levým/pravým tlačítkem myši zrušíš přípravu položky %s
+11006,"Soubor vyvýšení, který se má použít na prázdnou mapu"
+11007,"Toto je hloubka v metrech, která byla nastavena jako hodnota hloubky vody. Jakákoliv hloubka větší než tato bude snížena na tuto maximální zadanou hodnotu."
+11008,"Toto je maximální výška, které může vyvýšená země dosáhnout."
+11009,"Toto je výška v metrech, která byla nastavena jako hodnota výšky země. Jakákoliv výška větší než tato bude snížena na tuto maximální zadanou hodnotu."
+11010,"Toto je maximální hloubka, které může dosáhnout voda."
+12000,Toto je tvůj poslední akt vzdoru! Tvůj div se zřítí!
+12001,TOMUHLE ty říkáš div? HA!
+12002,Tenhle tvůj 'úžasný' div bych poslal k zemi cvrknutím palce.
+12003,"Tak to by stačilo, jsi mrtvý!"
+12004,Co jde nahoru... PŮJDE TAKY DOLŮ!
+12005,Jůůů... Jsem skutečně ohromený...
+12006,Pokoušel jsem se být rozumný. Ale ty jsi mě prostě neposlouchal... že? ŽE?!?
+12007,"Teď tě musím zničit. Pamatuj, měl jsi na výběr."
+12008,Rozluč se se svým divem.
+12009,"Tak div, jo? Tyhle divy krásně hoří..."
+12100,Pomůžeme ti ochraňovat tento úžasný výtvor.
+12101,Takovýto div určitě přiláká pozornost. Pomoc je už na cestě.
+12102,Tento div znamená počátek nové éry. Budeme jej bránit do posledního dechu.
+12103,"Přijdeme do tvého města, abychom viděli ten zázrak na vlastní oči!"
+12104,Takovýto monument potřebuje ochranu. Naše jednotky jsou už na cestě.
+12105,Na obranu takovéto úžasné stavby budeš potřebovat pomocnou ruku.
+12106,"Tohle je skutečně div světa. "
+12107,"Zajímalo by mě, jak dlouho vydrží? Možná budeš potřebovat mou pomoc."
+12108,Moc pěkné... hned jsme u tebe.
+12109,Velmi působivé. Ale na obranu budeš potřebovat víc vojáků. Už jsem na cestě.
+12200,"Nemohu ti nabídnout žádné jednotky na podporu tvé obrany, ale jsme stále přáteli, že?"
+12201,"Došly nám rezervy. Nemáme nic, co bychom ti mohli dát."
+12202,"Rád bych ti pomohl, ale můj národ byl nedávno zdecimován. "
+12203,"Nemůžeme ti nabídnout víc, než už jsme ti dali."
+12204,"Chceš, abych ti poslal pár mrtvých vojáků? Těch mám spousty."
+12205,Nemáme dostatek vojáků. Tvůj div to bude muset vydržet bez naší pomoci.
+12206,"Ach můj bože... to je skutečný zázrak. My ale nemáme dostatek vojáků na to, abychom ti mohli pomoci."
+12207,"Doufám, že máš dostatek vojáků na obranu svého divu, protože nám se jich nedostává."
+12208,"Úžasné! Skvělé! Ale obávám se, že jsi na obranu tohoto divu sám."
+12209,Pfff... To muselo stát hromadu peněz. My teď ale nemáme ani peníze ani vojáky.
+12300,"Možná bych pár vojáků mohl poslat... "
+12301,Dobře. Pošlu ti na pomoc své jednotky.
+12302,"Výborně! Teď můžu předvést, jak bojuje OPRAVDOVÝ generál."
+12303,BUM! Armáda je na cestě!
+12304,Chápu. Jsem už na cestě.
+12305,"S kým si myslí, že si zahrávají? Až se tam dostanu, tvůj nepřítel nebude mít sebemenší šanci!"
+12306,"Sám to nezvládneš? Neboj, už jsem na cestě a jdu ti pomoci!"
+12307,"Aaaach, tohle bude zábava! "
+12308,Moje armáda je brzy obklíčí.
+12309,Moje jednotky jsou už připravené - budeme se snažit.
+12330,Z oblohy se snese ohnivý déšť na hlavy našich nepřátel!
+12331,Naše letadla se blíží! Nasaďte si helmy!
+12332,Vzdušné jednotky jsou už na cestě. Za chvíli bude pršet olovo!
+12333,Už letí! Mé letouny jsou v akci!
+12334,Naše letadla právě přilétají.
+12335,Přijímám. Letka je na cestě.
+12336,Trochu se proletíme!
+12337,10-4! Jsme na cestě!
+12338,Pošlu své vzdušné jednotky. Piloti jsou už připravení.
+12339,Chápu... teď už je to na mně. Díky.
+12360,Mé válečné lodě jsou už na cestě.
+12361,"Mám flotilu, na které je napsané tvoje jméno!"
+12362,Vyplouváme!
+12363,"Ahoj, suchozemské krysy! Pomoc přichází!"
+12364,"Jo, kapitáne! Lodě připlouvají!"
+12365,Už jen sebereme posledních pár námořníků ze souše a zvedáme kotvy.
+12366,Vypořádáme se s těmi mořskými krysami!
+12367,Všechny naše lodě už jsou na cestě.
+12368,"To zní dobře, rád potápím cizí lodě."
+12369,Jejich lodě se už brzy změní na vraky na mořském dně!
+12390,"Vzhůru, vzhůru a pryč!"
+12391,Už brzy okusí sílu našich laserů!
+12392,Zapněte zaměřovací lasery . . . pokračujte a přivolejte sběrný tým!
+12393,Vypusťte stíhače! Zničte nepřítele!
+12394,Rozumím. Jednotka Delta je na cestě.
+12395,"Výborně! Nemůžu se dočkat, až nepřátele změním na subatomární částice!"
+12396,Dnes je možná dobrý den pro smrt.
+12397,Nemají žádnou šanci.
+12398,"Výborně! Nemůžu se dočkat, až nepřátele změním na subatomární částice!"
+12399,Rozumím. Jednotka Delta je na cestě.
+12400,Další jednotky už poslat nemůžu.
+12401,"Doufám, že nemluvíš se mnou - už nemám nic, co bych ti mohl poslat."
+12402,"Chceš, abych na ně zaútočil? S čím?!"
+12403,Už nemám žádné jednotky!
+12404,"Je mi líto, všechny linky jsou momentálně obsazené, ale pokud bys rád zanechal vzkaz..."
+12405,"Nemůžu ti poslat žádné své vojáky, ale držím ti palce."
+12406,"Díky, že se držíš, tvůj příklad je pro nás důležitý!"
+12407,"Promiň, ale nikoho tam u tebe nemám. Nemůžeš to nějak vyřešit sám?"
+12408,Nemůžu ti pomoct a zrovna mi došly výmluvy.
+12409,"Obávám se, že jsi na to zůstal sám.  "
+12430,"To bez vesmírného doku nejde, pane!"
+12431,Děláš si srandu? Vždyť ještě nemáme ani vesmírný dok.
+12432,"Houstone, máme problém. Bez vesmírného transportéru se tam nedostaneme!"
+12433,Děláš si srandu? Vždyť ještě nemáme ani vesmírný dok.
+12434,Prosím... dejte mi pár minut... Jsem jenom člověk!
+12435,"Ve vesmíru nikdo neuslyší, jak křičíš 'NEMŮŽU TI POMOCT'"
+12436,"To bez vesmírného doku nejde, pane!"
+12437,Děláš si srandu? Vždyť ještě nemáme ani vesmírný dok.
+12438,"Je mi líto, ale asi jste si mě spletl s někým, kdo má VESMÍRNOU FLOTILU!"
+12439,Moje ubohá rasa ještě nedokáže cestovat vesmírem.
+12500,"Postav se mi čelem, zbabělče! Jsi muž, nebo zbabělá myš? Zapišti!!!"
+12501,Dobře. Je to tvůj pohřeb.
+12502,"Za chvíli si budeš přát, aby tohle všechno byl jen hodně špatný sen."
+12503,Tohle se mi bude určitě líbit!
+12504,"Tak ty chceš hrát tvrdě, jo?"
+12505,"Jestli to chceš skončit, já proti tomu nic nemám."
+12506,Máš to mít. Stejně jsem se pořád držel na uzdě.
+12507,Chceš problém? Máš ho mít!
+12508,Nakopnu tě až do příštího týdne!
+12509,Kdy už se konečně poučíš? Mě prostě nemůžeš porazit!
+13000,Jakákoliv třída
+13001,<ŽÁDNÁ>
+13002,Kopie
+13003,Existuje
+13004,Vždy pravda
+13005,Nedělej nic
+13006,Mimo mapu
+13007,Předchozí lokace
+13008,Stupně
+16959,*Chybějící jméno*
+19000,Chování jednotek
+19001,Přiřadit označeným jednotkám chování zvěda
+19002,Přiřadit označeným jednotkám chování hlídky
+19003,Přiřadit označeným jednotkám chování stráží
+19004,Přiřadit označeným jednotkám pronásledovací chování
+19005,Přiřadit označeným jednotkám opatrné chování
+19006,Přiřadit označeným jednotkám agresivní chování
+19500,Formace
+19501,Přiřadit označeným jednotkám formaci krátké linie
+19502,Přiřadit označeným jednotkám formaci dlouhé linie
+19503,Přiřadit označeným jednotkám formaci volné linie
+19504,Přiřadit označeným jednotkám formaci stupňovité linie
+19505,Přiřadit označeným jednotkám formaci hluboký klín
+19506,Přiřadit označeným jednotkám formaci mělký klín
+19507,Přiřadit označeným jednotkám formaci vnitřní kruh
+19508,Přiřadit označeným jednotkám formaci vnější kruh
+19509,Zrušit akci
+20000," "
+20001,Výška mapy
+20002,Typ mapy
+20003,Vnitrozemí
+20004,Pobřeží
+20005,Prázdná
+20006,Náhodná
+20007,Semínko
+20008,Výchozí terén
+20009,<NIC>
+20012,Vytvořit mapu
+20013,Šířka mapy
+20016,Nakreslit útes
+20017,Zvýšit/snížit
+20018,Terén
+20019,Vyvýšení
+20020,Moře
+20021,Úroveň
+20500,Velikost štětce
+20501,Nejmenší
+20502,Malý
+20503,Střední
+20504,Velký
+20505,Obrovský
+20508,Terén
+20509,Barvy
+20510,Buldozer
+20511,Typ terénu
+20512,Max. hráčů
+20513,Barva
+20514,Tým
+20515,Počáteční epocha
+20516,Seznam staveb
+20517,Všichni hráči
+20518,Hráči
+20519,Stránka hráče 1
+20520,Stránka hráče 2
+20521,Strom technologií
+20522,Všem hráčům
+20523,Hráč
+20524,Civilizace
+20525,Prestiž
+20526,Průměrná délka života
+20527,Otroci
+20528,Povolit technologie
+20529,Zakázat technologie
+20530,Typy jednotek
+20531,Jednotky
+20532,Budovy
+20533,Hrdinové
+20534,Technologie
+20535,Svět
+20536,ABC
+20537,Epoch.
+20538,Rodin.
+20539,Odstranit
+20540,Náklad
+20541,Třídit
+20542,Barva terénu
+20543,Scénář
+20544,Video
+20545,Dabing
+20546,Možnosti
+20547,Zobrazit epochy
+20548,Konečná epocha
+20549,Pokyny ke scénáři
+20550,Výsledky
+20551,Rady
+20552,Člověk
+20553,Neutrální hráč
+20554,Zajatých jednotek
+20555,Historie
+20556,Aktivní
+20557,Podvádět
+20558,Útok
+20559,Obrana
+20560,Postavit/opravit
+20561,Průzkum
+20562,Ignorovat
+20563,Získávat
+20564,Procento obyvatel
+20565,Nastavení UI
+20566,Oblíbené
+20567,"Objekty, které lze přidat"
+20568,Přidané objekty
+20569,Nastavit celé číslo 1
+20570,Nastavit celé číslo 2
+20571,Nastavit proměnlivou hodnotu
+20572,Rychlost posouvání kamery
+20573,Okamžitě
+20999," "
+21000,Okolí - močál
+21001,Sníh - ostrůvky
+21002,Tráva - chomáče
+21003,Skála
+21004,Poušť
+21005,Led
+21006,Tráva - přerostlá
+21007,Popraskaná země - tmavá
+21008,Mokřiny
+21009,Temnota
+21010,Suché listí
+21011,Tráva - trsy
+21012,Tráva
+21013,Les - smrkový
+21014,Pěchota
+21015,Hladký kámen
+21016,Pláž
+21017,Dlažba - cihlová
+21018,Chodník
+21019,Asfalt
+21020,Plevel
+21021,Bílý
+21022,Květiny
+21023,Dlažba - mramor. dlaždice 2
+21024,Písek - střední
+21025,Les - palmový
+21026,26
+21027,27
+21028,Les - javorový
+21029,Les - mrtvý
+21030,30
+21031,Okolí - vodní
+21032,Okolí - plážové
+21033,Okolí - pouštní
+21034,Okolí - lesní
+21035,Textura útesu 1
+21036,Textura útesu 2
+21037,Písek - popraskaný
+21038,Dlažba - dlaždice
+21039,Dlažba - hladké kameny
+21040,Tráva - řídká
+21041,Jemný písek
+21042,Oblázky
+21043,Vesmír
+21044,44
+21045,45
+21046,46
+21047,Tráva - vysoká
+21048,Písek - hrubý
+21049,Sníh - s trsy trávy
+21050," "
+21051,Barva - tráva - kusy hlíny
+21052,Barva - písek - střední
+21053,Barva - tráva - přerostlá
+21054,Barva - olivová
+21055,Barva - stálezelená
+21056,Barva - bledě modrá
+21057,Barva - oranžová/žlutá
+21058,Barva - břidlicová modř
+21059,Barva - bledě modrá - břidlicová modř
+21060,Barva - světle hnědá - tmavě hnědá
+21061,Barva - bílá - oranžová/žlutá
+21062,Barva - světle hnědá
+21063,Barva - tmavě hnědá
+21064,Barva - světle kaštanová
+21065,Barva - růžová
+21066,Barva - červená
+21067,Barva - modrá
+21068,Barva - světle kaštanová - tmavě kaštanová
+21069,Barva - fialová - purpurová
+21070,Barva - růžová - červená/oranžová
+21071,Barva - modrozelená
+21072,Barva - zelená
+21073,Barva - žlutá
+21074,Barva - olivová - stálezelená
+21075,Barva - fialová
+21076,Barva - oranžová
+21077,Barva - močál
+21078,Barva - světle zelená - mentolová
+21079,Barva - purpurová
+21080,Barva - bílá - černá
+21081,Barva - tráva - řídká
+21082,Barva - tráva - vysoká
+21083,Barva - bílá
+21084,Barva - voda
+21085,Barva - sníh
+21086,Barva - černá
+22000,Tráva
+22001,Poušť
+22002,Skála
+22003,Barva - písek - hrubý
+22004,Led
+22005,Barva - trsy trávy
+22006,Tráva 3
+22007,Popraskané bláto
+22008,Barva - šedá
+22009,Podzimní listí
+22010,Barva - písek - popraskaný
+22011,Barva - písek - jemný
+22012,Hladký kámen
+22013,Pláž
+22014,Cihla
+22015,Chodník
+22016,16
+22017,Barva - sníh - chomáče
+22018,Textura zimního útesu 1
+22019,Textura zimního útesu 2
+22020,Sníh - kousky hlíny
+22021,Dlažba - mramor. dlaždice 1
+22022,Dlažba - kameny s mechem
+22023,Dlažba - kočičí hlavy
+22024,Dlažba - technické plátování
+23000,Dosáhl jsi svého populačního limitu pro hrdiny.
+23001,Už jsi postavil maximální počet teleportů.
+26000,"Abys mohl spustit Empire Earth: Art of Conquest, musíš mít nastavené Windows v 16bitovém nebo vyšším módu barev. Změň nastavení barev a zkus hru spustit znova."
+27000,Pevnina
+27001,Pláně
+27002,Vysočina
+27003,Velké ostrovy
+27004,Malé ostrůvky
+27005,Ostrovy pro zápas
+27006,Středomoří
+27007,Malé planety
+27008,Velké planety
+27009,Planety Země
+27010,Planety Marsu
+27011,Satelitní planety
+28000,Žádný
+28001,Počáteční odklad útočení
+28002,Modifikátor odkladu útočení
+28003,Procento obyvatel
+28004,"Vojáci, kteří mají pomáhat spojencům"
+28005,"Lodě, které se musí udržovat"
+28006,Četnost útoků
+28007,Modifikátor četnosti útoků
+28008,Počet pozemních průzkumníků
+28009,Počet námořních průzkumníků
+28010,Počet vzdušných průzkumníků
+28011,Modifikátor útočné skupiny
+28014,Vzdálenost shazování surovin
+28015,Četnost výzkumu
+28019,Hranice četnosti útoku
+28020,Limit obranných jednotek
+28021,Hranice četnosti útoku
+28024,Zaútočit na div
+28025,Zaútočit na nepřítele
+28026,Zaútočit za účelem zisku surovin
+28027,Zaútočit kvůli pomstě
+28028,Četnost epochy
+28029,Modifikátor četnosti epochy
+28030,Požadovaný počet kasáren
+28031,Požadovaný počet střelnic
+28032,Požadovaný počet stájí
+28033,Požadovaný počet přístavů
+28034,Požadovaný počet továren na obléhací stroje
+28035,Požadovaný počet loděnic
+28036,Požadovaný počet letišť
+28037,Požadovaný počet kybernetických továren
+28038,Požadovaný počet univerzit
+28039,Požadovaný počet chrámů
+28040,Požadovaný počet nemocnic
+28041,Požadovaný počet sýpek
+28042,Požadovaný počet kybernetických laboratoří
+28043,"Počet vojenských jednotek, které se mají vytrénovat"
+28044,"Lodě, které se musí udržovat (Deathmatch)"
+28045,Procento specializovaných jednotek
+28046,Jednotka označená pro vylepšení
+28047,Vlastnosti jednotky označené pro vylepšení
+28048,Maximální dosah reakce na útok
+28049,Použití kněze
+28050,Použití proroka
+28051,Použití hrdiny
+28052,Použití letadlové lodě
+28053,Výběr ne-ostrovů
+28054,Šance na vybrání specializované jednotky
+28067,Snížení ceny jednotky - střední
+28070,Procento střežení úzkých míst
+28071,Procento střežené pevniny
+28072,Procento střežené vysočiny
+28077,Procento střežení úzkých míst - vzduch
+28078,Procento střežených měst
+28082,Procento střežených vodních cest
+28087,Modifikátor procenta velikosti obranné skupiny
+28088,Aktualizace obranné jednotky
+28089,Počáteční prodleva při doplnění (obranné jednotky)
+28090,Procento střežených měst
+28091,Agresivita počítač versus počítač
+28095,Požadovaný počet věží
+28096,Snížení ceny jednotky - lehká a těžká
+28097,Časomíra expanze
+28098,Upravení populačního limitu
+28099,Časomíra vylepšení městského centra
+28100,Časomíra vylepšení paláce
+28101,Suroviny navíc pro hráče ovládaného počítačem
+28103,(Lehká) minimální počet vojenských budov
+28104,(Těžká) minimální počet vojenských budov
+28106,(Střední) minimální počet vojenských budov
+28108,Požadovaný počet továren na tanky
+28109,Požadovaný počet protiletadlových budov
+28110,Výběr ostrovů
+28111,Hmotnost námořní jednotky
+28112,Hmotnost letecké jednotky
+28113,Požadovaný počet plamenometů
+28114,Vylepšení městských stráží
+28115,Vylepšení městských stráží - deathmatch
+28116,Vylepšení obranné jednotky - deathmatch
+28118,Časomíra minimální údržby lodě
+28119,Procento obléhacích zbraní
+28120,Úroveň útoku banzai
+28121,Časomíra expanze ostrova
+28122,Modifikátor četnosti útoku v deathmatchi
+28123,Modifikátor počátečního útoku v deathmatchi
+28500,Žádná pomoc
+28501,"Minimální a maximální počet herních minut, které bude počítačový hráč čekat před zahájením prvního útoku."
+28502,"Modifikátory v procentech, které se mají použít u počáteční prodlevy útoku počítače v závislosti na úrovni obtížnosti. První hodnota je modifikátor v procentech u lehké obtížnosti, druhá u těžké obtížnosti."
+28503,"Procento celkové populace počítačového hráče, které budou tvořit obyvatelé."
+28504,"Počet jednotek, které se mají posílat na pomoc spojencům. Hodnoty jsou nastaveny podle lehké, střední a těžké obtížnosti."
+28505,"Minimální počet lodí, které je potřeba udržovat. Hodnoty jsou nastaveny podle lehké, střední a těžké obtížnosti."
+28506,"Minimální a maximální počet herních minut začínajících od aktivace spouštěče, které bude počítačový protivník čekat mezi jednotlivými útoky."
+28507,"Modifikátory v procentech, které se mají použít u četnosti útoků počítače v závislosti na úrovni obtížnosti. První hodnota je modifikátor v procentech u lehké obtížnosti, druhá u těžké obtížnosti."
+28508,"Počet pozemních jednotek, které by měly být přiřazeny k průzkumníkům při provádění průzkumu země."
+28509,"Počet námořních jednotek, které by měly být přiřazeny k průzkumníkům při provádění průzkumu vodstev."
+28510,"Počet leteckých jednotek, které by měly být přiřazeny k průzkumníkům při provádění průzkumu území."
+28511,"Modifikátory v procentech, které se mají použít u velikosti útočné skupiny počítače v závislosti na úrovni obtížnosti. První hodnota je modifikátor v procentech u lehké obtížnosti, druhá u těžké obtížnosti."
+28514,"Počet políček (čtverečků), který jsou obyvatelé počítačového hráče ochotni ujít při cestách mezi surovinami a skladišti před tím, než se rozhodnou vybudovat si další odkladiště."
+28515,Jak často v herních vteřinách by měl počítač začít vynalézat novou technologii.
+28519,"Délka prodlevy útoku počítačového hráče bude omezena těmito hodnotami. První je minimální povolená hodnota, druhá maximální povolená hodnota."
+28520,"Maximální procento populace počítačového hráče, která bude věnována obranným vojenským jednotkám."
+28521,Jak často v herních minutách má počítačový hráč vysílat své jednotky do útoku. Nastavuje se v minimální a maximální hodnotě a skutečná četnost se vybírá z pole mezi těmito dvěma hodnotami.
+28523,"Množství herního času (ve vteřinách), po který bude počítačový hráč čekat před tím, než začne s vynalézáním další technologie."
+28524,"Procentuální šance na to, že počítačový hráč okamžitě vyšle útočné jednotky v případě, že jiný hráč postaví div, místo toho, aby čekal na uplynutí běžného intervalu útočení."
+28525,"Procentuální šance na to, že počítačový hráč okamžitě zaútočí v případě, že potká nepřátelského hráče, místo toho, aby čekal na uplynutí běžného intervalu útočení."
+28526,"Procentuální šance na to, že počítačový hráč okamžitě vyšle útočné jednotky v případě, že jiný hráč potřeboval suroviny, místo toho, aby čekal na uplynutí běžného intervalu útočení."
+28527,"Procentuální šance na to, že počítačový hráč okamžitě zaútočí v případě, že na něj zaútočí jiný hráč, místo toho, aby čekal na uplynutí běžného intervalu útočení."
+28528,"Minimální a maximální množství herního času (v minutách), které bude počítačový hráč čekat před postupem do další epochy."
+28529,"Modifikátory v procentech, které se mají použít na četnost epoch v závislosti na úrovni obtížnosti. První hodnota je modifikátor v procentech u lehké obtížnosti, druhá u těžké obtížnosti."
+28530,"Pokyny k výrobě jednotek v kasárnách. První hodnota značí, kolik jednotek vyrobených v kasárnách může počítač mít na jedna kasárna před tím, než se rozhodne si postavit další. Druhá označuje maximální počet kasáren, která počítač může postavit."
+28531,"Pokyny k výrobě jednotek v střelnicích. První hodnota značí, kolik jednotek vyrobených v střelnicích může počítač mít na jednu střelnici před tím, než se rozhodne si postavit další. Druhá označuje maximální počet střelnic, které počítač může postavit."
+28532,"Pokyny k výrobě jednotek ve stájích. První hodnota značí, kolik jednotek vyrobených ve stájích může počítač mít na jedny stáje před tím, než se rozhodne si postavit další. Druhá označuje maximální počet stájí, které počítač může postavit."
+28533,"Pokyny k výrobě jednotek v přístavech. První hodnota značí, kolik jednotek vyrobených v přístavech může počítač mít na jeden přístav před tím, než se rozhodne si postavit další. Druhá označuje maximální počet přístavů, které počítač může postavit."
+28534,"Pokyny k výrobě jednotek v dílnách na válečné stroje. První hodnota značí, kolik jednotek vyrobených v dílnách na válečné stroje může počítač mít na jednu takovou továrnu před tím, než se rozhodne si postavit další. Druhá označuje maximální počet dílen na válečné stroje, které počítač může postavit."
+28535,"Pokyny k výrobě jednotek v loděnicích. První hodnota značí, kolik jednotek vyrobených v loděnicích může počítač mít na jednu loděnici před tím, než se rozhodne si postavit další. Druhá označuje maximální počet loděnic, které počítač může postavit."
+28536,"Pokyny k výrobě jednotek na letištích. První hodnota značí, kolik jednotek vyrobených na letištích může počítač mít na jedno letiště před tím, než se rozhodne si postavit další. Druhá označuje maximální počet letišť, která počítač může postavit."
+28537,"Pokyny k výrobě jednotek v kybernetických továrnách. První hodnota značí, kolik jednotek vyrobených v kybernetických továrnách může počítač mít na jednu takovou továrnu před tím, než se rozhodne si postavit další. Druhá označuje maximální počet kybernetických továren, které počítač může postavit."
+28538,"Pokyny k výrobě jednotek na univerzitách. První hodnota značí, kolik jednotek vyrobených na univerzitách může počítač mít na jednu univerzitu před tím, než se rozhodne si postavit další. Druhá označuje maximální počet univerzit, které počítač může postavit."
+28539,"Pokyny k výrobě jednotek v chrámech. První hodnota značí, kolik jednotek vyrobených v chrámech může počítač mít na jeden chrám před tím, než se rozhodne si postavit další. Druhá označuje maximální počet chrámů, které počítač může postavit."
+28540,"Pokyny k výrobě jednotek v nemocnicích. První hodnota značí, kolik jednotek vyrobených v nemocnicích může počítač mít na jednu nemocnici před tím, než se rozhodne si postavit další. Druhá označuje maximální počet nemocnic, které počítač může postavit."
+28541,"Pokyny k výrobě jednotek v sýpkách. První hodnota značí, kolik jednotek vyrobených v sýpkách může počítač mít na jednu sýpku před tím, než se rozhodne si postavit další. Druhá označuje maximální počet sýpek, které počítač může postavit."
+28542,"Pokyny k výrobě jednotek v kybernetických laboratořích. První hodnota značí, kolik jednotek vyrobených v kybernetických laboratořích může počítač mít na jednu takovou laboratoř před tím, než se rozhodne si postavit další. Druhá označuje maximální počet laboratoří, které počítač může postavit."
+28543,"Procento populačního limitu počítače, které má být vyhrazeno vojenským jednotkám."
+28544,"Počet herních minut, které bude počítač čekat mezi vydáváním příkazů vojenským jednotkám."
+28545,"Procento populačního limitu počítače, které má být vyhrazeno specializovaným jednotkám, jako jsou například zdravotníci nebo proroci."
+28546,"Počet různých typů jednotek, kterým se mají vylepšit vlastnosti před jejich vysláním do útoku."
+28547,"Počet vlastností, které se mají každému typu jednotky vybranému pro vylepšení před vysláním jednotek do útoku vylepšit."
+28548,"Maximální počet políček, která může být útočník vzdálen od oběti, aby jeho přítomnost vyvolala reakci oběti."
+28549,"Pokyny k použití kněží. První hodnota je maximální množství kněží, které může být součástí každé vojenské útočné nebo obranné skupiny. Druhá hodnota představuje procentuální šanci, že bude kněz vybrán a umístěn do takovéto skupiny. Poslední hodnota značí maximální množství populačního limitu počítačového hráče, které má být vyhrazeno výrobě kněžích."
+28550,"Pokyny k použití proroků. První hodnota je maximální množství proroků, které může být součástí každé vojenské útočné nebo obranné skupiny. Druhá hodnota představuje procentuální šanci, že bude prorok vybrán a umístěn do takovéto skupiny. Poslední hodnota značí maximální množství populačního limitu počítačového hráče, které má být vyhrazeno výrobě proroků."
+28551,"Pokyny k použití hrdinů. První hodnota je maximální množství hrdinů, které může být součástí každé vojenské útočné nebo obranné skupiny. Druhá hodnota představuje procentuální šanci, že bude hrdina vybrán a umístěn do takovéto skupiny. Poslední hodnota značí maximální množství populačního limitu počítačového hráče, které má být vyhrazeno výrobě hrdinů."
+28552,"Pokyny k použití letadlových lodí. První hodnota je maximální množství letadlových lodí, které může být součástí každé vojenské útočné nebo obranné skupiny. Druhá hodnota představuje procentuální šanci, že bude letadlová loď vybrána a umístěna do takovéto skupiny. Poslední hodnota značí maximální množství populačního limitu počítačového hráče, které má být vyhrazeno výrobě letadlových lodí."
+28553,"Procento útočné skupiny počítačového hráče, které bude dokonalým protivníkem proti jednotkám vyprodukovaným nepřítelem na mapách, jež nejsou Ostrovy na náhodné mapě."
+28554,"Procentuální šance na to, že specializovaná jednotka, jako je například kněz nebo prorok, bude vybrána na zaplnění místa RPS jednotky v útočné nebo obranné skupině."
+28567,"Procento z ceny jednotky, které počítačový hráč platí za nákup svých vlastních jednotek. Vztahuje se pouze na střední obtížnost."
+28570,"Procentuální šance, že bude při vybírání různých oblastí ke střežení vybráno úzké místo."
+28571,"Procentuální šance, že bude při vybírání různých oblastí ke střežení nejprve vybrán jiný kontinent."
+28572,"Procentuální šance, že bude při vybírání různých oblastí ke střežení vybrán kopec nebo vrcholek útesu."
+28577,"Procentuální šance, že bude čerstvě vyrobená letecká jednotka přiřazena ke strážení úzkého místa nad zemí."
+28578,"Procentuální šance, že bude při vybírání mezi různými oblastmi, které se mají střežit, zvoleno některé z měst počítačem ovládaného hráče."
+28582,"Procentuální šance, že bude při vybírání mezi různými oblastmi, které se mají střežit, zvoleno úzké místo na vodní cestě."
+28587,"Modifikátor v procentech, který ovlivňuje velikost obranné vojenské skupiny počítače, od dolního limitu po ten horní."
+28588,"Čas v minutách, který by měl počítačem ovládaný hráč čekat mezi nahrazováním ztracených obranných jednotek. Tři hodnoty představují lehkou, střední a těžkou úroveň obtížnosti."
+28589,"Prodleva v herních minutách, než je doplněna obranná skupina. Čísla platí pro lehkou, střední a těžkou úroveň obtížnosti."
+28590,"Procentuální šance, že bude čerstvě vyrobená vojenská jednotka přiřazena ke střežení města počítačem ovládaného hráče."
+28591,"Procentuální šance, že se počítačem ovládaný hráč rozhodne zaútočit na jiného počítačového hráče místo na některého z lidských protivníků."
+28595,"Pokyny k výrobě jednotek ve věžích. První hodnota značí, kolik jednotek vyrobených v jiných budovách, než jsou hradby a věže, může počítač na každou postavenou věž mít. Druhá určuje, jak daleko od sebe by měly být věže rozmístěny. Druhá hodnota je procento dosahu věže a měla by být používána jako minimální rozestup mezi věžemi."
+28596,"Procento z ceny jednotky, které počítačový hráč zaplatí při nákupu svých vlastních jednotek. První hodnota se vztahuje k lehké obtížnosti, druhá k těžké."
+28597,"Čas ve vteřinách, které bude počítačem ovládaný hráč čekat před vysláním obyvatel, aby postavili skladiště a získávali suroviny z nevyužívaného naleziště."
+28598,"Procentuální hodnoty, podle kterých by měl počítačem ovládaný hráč upravit svůj populační limit v závislosti na úrovni obtížnosti. První hodnota je modifikátor v procentech pro lehkou obtížnost, ta druhá zase pro těžkou obtížnost."
+28599,"Čas v minutách, který bude počítačový hráč čekat před vylepšením osady na městské centrum."
+28600,"Čas v minutách, který bude počítačový hráč čekat před vylepšením městského centra na palác."
+28601,Přidat toto množství k úvodním zásobám zlata a železa počítačem ovládaného hráče.
+28603,"Toto je minimální počet vojenských budov každého typu, které by měl počítač postavit při lehké obtížnosti. Druhá hodnota se vztahuje k deathmatchovým hrám na lehké obtížnosti."
+28604,"Toto je minimální počet vojenských budov každého typu, které by měl počítač postavit při těžké obtížnosti. Druhá hodnota se vztahuje k deathmatchovým hrám na těžké obtížnosti."
+28606,"Toto je minimální počet vojenských budov každého typu, které by měl počítač postavit při střední obtížnosti. Druhá hodnota se vztahuje k deathmatchovým hrám na střední obtížnosti."
+28608,"Pokyny k výrobě jednotek v továrnách na tanky. První hodnota značí, kolik jednotek vyrobených v továrně na tanky může počítač mít na jednu takovou továrnu před tím, než se rozhodne si postavit další. Druhá označuje maximální počet továren na tanky, které počítač může postavit."
+28609,"Pokyny k výrobě jednotek v protileteckých budovách. První hodnota značí, kolik jednotek vyrobených v protiletecké budově může počítač mít na jednu protileteckou budovu před tím, než se rozhodne si postavit další. Druhá označuje maximální počet protileteckých budov, které počítač může postavit."
+28610,"Procento útočné skupiny počítačového hráče, které budou tvořit dokonalé jednotky k boji proti těm, které vytvořil nepřítel na mapách, jež jsou Náhodné mapy - ostrovy."
+28611,"Pokud se počítačový hráč rozhodne vyrábět méně lodí než lidští hráči, toto procento se bude vztahovat na rozdíl mezi počtem lodí lidského a počítačového protivníka, a přičte se počet lodí, které se počítačem ovládaný hráč rozhodne vyrobit."
+28612,"Pokud se počítačový hráč rozhodne vyrábět méně leteckých jednotek než lidští hráči, toto procento se bude vztahovat na rozdíl mezi počtem leteckých jednotek lidského a počítačového protivníka, a přičte se počet leteckých jednotek, které se počítačem ovládaný hráč rozhodne vyrobit."
+28613,"Maximální počet plamenometčíků, které může mít počítačem ovládaný hráč."
+28614,"Čas v minutách, který by měl počítačem ovládaný hráč čekat mezi nahrazením ztracených strážců věží. Tři hodnoty představují lehkou, střední a těžkou obtížnost."
+28615,"Čas v minutách, který by měl počítačem ovládaný hráč čekat mezi nahrazením ztracených strážců věží v deathmatchové hře. Tři hodnoty představují lehkou, střední a těžkou obtížnost."
+28616,"Čas v minutách, který by měl počítačem ovládaný hráč čekat mezi nahrazením ztracených obranných jednotek v deathmatchové hře. Tři hodnoty představují lehkou, střední a těžkou obtížnost."
+28618,"Minimální doba v minutách, kterou počítačem ovládaný hráč čeká před doplněním svého námořnictva."
+28619,"Maximální procento útočné síly počítačového hráče, které by mělo být tvořeno obléhacími zbraněmi."
+28620,"Počet budov, které musí počítačovému hráči zbývat před zahájením posledního a totálního útoku s nasazením úplně všech jednotek."
+28621,"Čas ve vteřinách, který bude počítačový hráč čekat před vysláním obyvatel, aby postavili skladiště a těžili na nevyužitém ostrově."
+28622,"Modifikátory v procentech, které se vztahují k četnosti útoku v závislosti na úrovni obtížnosti pro deathmatch. Hodnota je modifikátor v procentech pro aktuálně vybranou úroveň obtížnosti."
+28623,"Modifikátory v procentech, které se vztahují k počátečnímu odložení útoku v závislosti na úrovni obtížnosti pro deathmatch. Hodnota je modifikátor v procentech pro aktuálně vybranou úroveň obtížnosti."
+29000,SEZNAM SPOUŠTĚČŮ
+29001,LOS
+29002,Dosah
+29003,Blízký
+29050,Svět
+29051,Jakýkoliv člověk
+29052,Jakýkoliv počítač
+29053,Všichni lidé
+29054,Všechny počítače
+29055,Jakýkoliv hráč
+29056,Jakýkoliv vyjma svět
+29057,Hráč %d
+29100,Zásahové body
+29101,Jakákoliv surovina
+29102,Kámen
+29103,Zlato
+29104,Dřevo
+29105,Jídlo
+29106,Železo
+29107,Doba letu
+29108,Počet nákladů
+29109,Úroveň posádky
+29110,Munice
+29111,Animace je pozastavena
+29112,Čas dobití
+29113,Grafická stupnice
+29114,Síla
+29115,Čas rozkladu
+29116,Výstavba dokončena
+29117,Proměnná jednotky1
+29118,Proměnná jednotky2
+29119,Proměnná jednotky3
+29120,ZbrojProtiSečnýmZbraním+
+29121,ZbrojProtiŠípům+
+29122,ZbrojProtiBodnýmRanám+
+29123,ZbrojProtiPistolím+
+29124,ProtilaserováZbroj+
+29125,ProtiraketováZbroj+
+29126,ČasDobití+
+29127,Útok+
+29128,RychlostPráce+
+29129,ČasLetu+
+29130,Vůdcovství+
+29131,MaximálníPočetNesenýchPředmětů+
+29132,Oprava+
+29133,ZásahovéBody+
+29134,NesenéMnožství+
+29135,LéčenýchZásBodů/Vteřinu+
+29136,Dosah+
+29137,LinieDohledu+
+29138,MaximálníRychlost+
+29139,Energie+
+29140,Aktivní UI zvířat+
+29141,ZaostřeníKamery+
+29142,Zbroj proti sečným zbraním celkem
+29143,ZbrojProtiŠípům celkem
+29144,ZbrojProtiBodnýmRanám celkem
+29145,ZbrojProtiPistolím celkem
+29146,ProtilaserováZbroj celkem
+29147,ProtiraketováZbroj celkem
+29148,Celkový ČasDobití
+29149,Celkový útok
+29150,Celková RychlostPráce
+29151,Celkový ČasLetu
+29152,Celkové Vůdcovství
+29153,Celkový MaximálníPočetNesenýchPředmětů
+29154,Celková Oprava
+29155,Zásahové body celkem
+29156,NesenéMnožství celkem
+29157,Celkem LéčenýchZásBodů/Vteřinu
+29158,Celkový Dosah
+29159,Celková LinieDohledu
+29160,Celková MaximálníRychlost
+29161,Celková Energie
+29162,Celkový Placeholder2
+29163,Celkový Placeholder3
+29164,Celková PřepravníHmotnost
+29165,Celková hmotnost
+29166,Celková velikost políček
+29167,Celková nadmořská výška letu
+29168,Celkový minimální dosah
+29169,"Celkový počet leteckých transportérů, které lze vložit"
+29170,"Celkový počet pozemních transportérů, které lze vložit"
+29171,"Celkový počet námořních transportérů, které lze vložit"
+29172,Celkové Placeholder1
+29173,Celkové Placeholder2
+29174,Celkové Placeholder3
+29296,RPS PlaceHolder6
+29297,RPS PlaceHolder7
+29300,Vlastnost hráče
+29301,Technologie hráče
+29302,Vlastnost spouštěče
+29303,Diplomacie hráče
+29304,Vlastnost hry
+29305,Chatová zpráva obsahuje
+29310,<
+29311,<=
+29312,=
+29313,>=
+29314,>
+29321,Objekt
+29322,Hráč
+29323,Spouštěč
+29324,Médium
+29325,Hra
+29326,UI
+29350,Vytvořit
+29351,Zmrazit
+29352,Rozmrazit
+29353,Zabít
+29354,Odstranit
+29355,Úkolový objekt
+29356,Oblast úkolu
+29357,Postoj
+29358,Vlastnost jednotky
+29359,Majitel
+29360,Jméno třídy
+29361,Natočení objektu
+29362,Vlastnost třídy
+29375,Běžná
+29376,Hlídkovat
+29377,Zaútočit při zpozorování pohybu
+29378,Naložit
+29379,Vyložit
+29380,Posádka
+29452,Vítězství
+29453,Naskriptovaná kamera
+29454,Porážka
+29455,Diplomacie
+29456,Nastavit-Úroveň-Vlastnosti
+29457,Upravit-Strom-Technologií
+29458,Body-Udělené-Civilizaci
+29459,Roztmívání
+29460,Zatmívání
+29461,Viditelnost-Zapnutá
+29462,Viditelnost-Vypnutá
+29463,Světlice-Na-Miniaturní-Mapě
+29475,Prozkoumat
+29476,Nečinná
+29477,Zamčená
+29478,Odemčená
+29479,Městská hlídka
+29480,Zvěd
+29481,Stát na místě
+29482,Střežit
+29483,Pronásledovat
+29484,Být opatrný
+29485,Být agresivní
+29500,Přesně na
+29501,Zvýšit o
+29502,Snížit o
+29510,Spojenec
+29511,Nepřítel
+29513,Přítel
+29514,Protivník
+29525,Přehrát zvuk
+29526,Změnit text
+29527,Poslat rozhovor
+29528,Poslat chatovou zprávu
+29550,Rady
+29551,Pokyny
+29552,Historie
+29575,Denní světlo
+29576,Časový cyklus dne a noci
+29577,Katastrofa
+29578,Grafický efekt
+29579,Spustit filmový mód
+29580,Ukončit filmový mód
+29581,Okolní počasí
+29590,Zvýšit
+29591,Snížit
+29592,Přesně
+29600,Jakákoliv katastrofa
+29601,Globální oteplování
+29602,Doba ledová
+29603,Zemětřesení
+29604,Hurikán
+29605,Vzpoura otroků
+29606,Povstání
+29607,Mor
+29608,Malárie
+29609,Výbuch sopky
+29610,Požár
+29611,Asteroid
+29612,Záplavy
+29625,Aktivní
+29626,Podvádějící
+29627,Útočit
+29628,Bránit se
+29629,Stavět/opravovat
+29630,Prozkoumávat
+29631,Ignorovat
+29632,Získávat
+29650,Zapnuto
+29651,Vypnuto
+29652,Spuštěn
+29653,Nespuštěn
+29665,Lehká
+29666,Střední
+29667,Těžká
+29670,Jakékoliv suroviny
+29671,Všechny suroviny
+29672,Kámen
+29673,Zlato
+29674,Dřevo
+29675,Jídlo
+29676,Železo
+29677,Aktuální populace
+29678,Populační limit
+29679,Počet jednotek
+29680,Úroveň obtížnosti
+29681,Limit těžby
+29682,Placeholder1
+29683,Placeholder2
+29684,Placeholder3
+29685,Placholder4
+29686,Placeholder5
+29690,Změnit UI vojenského cíle
+29691,Vytvořit UI vojenské skupiny
+29692,Postavit objekt
+29693,Udržovat objekt
+29694,Nastavit přepínání UI
+29695,Nastavit proměnnou UI
+29696,Nastavit oblíbené jednotky
+29700,Nejmenší
+29701,Malá
+29702,Střední
+29703,Velká
+29704,Obrovská
+29705,Enormní
+29717,Útok
+29718,Zásahové body
+29719,Rychlost palby
+29720,Zbroj
+29721,Dosah
+29722,Rychlost
+29723,Doba letu
+29724,Poškození oblasti
+29725,Lov a sběr potravy
+29726,Kácení stromů
+29727,Těžba zlata
+29728,Zemědělství
+29729,Těžba kamene
+29730,Těžba železa
+29731,Zkrácení času přípravy
+29732,Odolnost proti konverzi
+29733,Rybolov
+29734,Oprava
+29735,Dosah efektu oblasti
+29736,Bonus k boji v horách
+29737,Populační limit
+29738,Konverze efektu oblasti
+29739,Snížení ceny
+29740,Noční LOS
+29741,Otroctví
+29742,Vylepšení paláce
+29743,Hrdinové
+29744,Placeholder1
+29745,Placeholder2
+29746,Placeholder3
+29747,Placeholder4
+29748,Placeholder5
+29749,Placeholder6
+29750,Placeholder7
+29751,Placeholder8
+29752,Placeholder9
+29753,Placeholder10
+29761,Lučištníci
+29762,Letadla - stíhačky a stíhací bombardéry
+29763,"Budovy, hradby a věže"
+29764,Obyvatelé
+29765,Jízda
+29766,Hrdinové
+29767,Letadla - bombardéry
+29768,Helikoptéry
+29769,Pěchota - po vynálezu střelného prachu
+29770,Pěchota - před vynálezem střelného prachu
+29771,Roboti - běžní
+29772,Rakety
+29773,Kněží
+29774,Proroci
+29775,Lodě
+29776,Obléhací zbraně
+29777,Ponorky a letadlové lodě
+29778,Tanky
+29780,Výchozí civilizace
+29781,"Civilizace tohoto jména již existuje, přepsat?"
+29782,Určitě chceš vymazat tuto civilizaci?
+29783,Civilizace
+29784,Nemůžeš načíst civilizaci po zakoupení bonusů.
+29785,Přejmenovat
+29786,"Bonusy, které sis koupil pro svou civilizaci"
+29787,"Bonusy, které si můžeš koupit pro svou civilizaci"
+29788,Uložit civilizaci pro použití ve hře
+29789,Načíst uloženou civilizaci
+29790,Potvrdit nákupy a odejít
+29791,Ukončit nástroj na tvorbu civilizací
+29792,Jméno tvé mocné civilizace
+29793,"Celkový počet bodů, které jsi za svou civilizaci utratil"
+29794,"Počet zbývajících bodů, které máš k dispozici"
+29795,"Ještě jsi neutratil všechny civilizační body, určitě chceš civilizaci uložit a ukončit program?"
+29800,Příkaz 1
+29801,Příkaz 2
+29802,Vytvořen
+29803,Umírající
+29804,Označený 1
+29805,Označený 2
+29806,Útok 1
+29807,Útok 2
+29808,Chůze 1
+29809,Chůze 2
+29999," "
+30000,Útok
+30001,Dosah
+30002,Zásahové body
+30003,Transport
+30005,Rychlost
+30006,Doba letu
+30007,Plošný efekt
+30008,"Ochrana proti sečným zbraním "
+30009,"Ochrana proti bodným zbraním "
+30010,Ochrana proti šípům
+30011,"Ochrana proti kulkám "
+30012,"Ochrana proti raketám "
+30013,"Ochrana proti laseru "
+30014,Opravit
+30015,Vůdcovství
+30016,Charisma
+30017,Víra
+30018,Intelekt
+30019,Diplomacie
+30020,Na maximu
+30021,Doba letu
+30022,Vylepšení jednotky nepovoleno
+30023,Posádka
+30024,Energie
+30115," "
+30116,Jídlo
+30117,Dřevo
+30118,Kámen
+30119,Zlato
+30120,Železo
+30121,Uhlík
+30144,EPOCHY
+30145,Pravěk
+30146,Doba kamenná
+30147,Doba měděná
+30148,Doba bronzová
+30149,Doba temna
+30150,Středověk
+30151,Renesance
+30152,Věk impérií
+30153,Průmyslová revoluce
+30154,Atomový věk - 1. sv. v.
+30155,Atomový věk - 2. sv. v.
+30156,Atomový věk - moderní
+30157,Digitální věk
+30158,Věk nanotechnologií
+30159,Vesmírný věk
+30160,Náhodná epocha
+30198,Editor EE
+30200,Hra pro jednoho hráče
+30201,Hra pro více hráčů
+30202,Editor scénářů
+30203,Ukončit hru
+30204,Uživatelské jméno na serveru Sierra.com:
+30205,Heslo:
+30206,Heslo znovu:
+30207,Přihlásit
+30208,Vytvořit nový účet
+30209,"Tvá verze hry Empire Earth: Art of Conquest už není aktuální. Vřele doporučujeme, aby sis Empire Earth před hraním přes server Sierra.com aktualizoval. V případě, že tak neučiníš, se nebudeš moci připojit k žádným hrám na serveru Sierra.com. Chceš spustit aktualizační program?"
+30210,Je k dispozici nepovinná aktualizace pro hru Empire Earth: Art of Conquest. Chceš spustit aktualizační program?
+30211,Tvá verze hry Empire Earth: Art of Conquest je aktuální.
+30212,"Nepodařilo se zjistit tvou verzi hry Empire Earth: Art of Conquest. Doporučujeme, aby sis Empire Earth přeinstaloval z CD."
+30213,"Probíhá kontrola verze hry Empire Earth: Art of Conquest, vyčkej prosím..."
+30216,Jméno hráče
+30217,Jméno hostitele hry
+30218,Připojit se k síťové hře
+30219,Hostovat síťovou hru
+30220,Připojit se podle IP adresy
+30221,Hrát na serveru Sierra.com
+30222,Zadat IP adresu
+30223,Dostupné hry
+30224,Začít
+30225,Zrušit
+30226,Hostovat
+30227,Přidat se
+30228,OK
+30229,HRÁČ
+30230,CIVILIZACE
+30231,CIVILIZACE
+30232,BODŮ
+30233,BARVA
+30234,TÝM
+30235,SPOJENÍ
+30236,VERZE
+30237,Možnosti hry
+30238,Začít hrát
+30239,Nastavení hry
+30240,Otevřený
+30241,Počítač
+30242,Zavřený
+30243,Nastavení hry
+30244,Scénář
+30245,Náhodná mapa
+30246,Velikost mapy
+30247,RYCHLOST
+30248,Střední
+30249,Výška mapy
+30250,POZOROVAT
+30251,Typ mapy
+30252,Suroviny
+30253,Hodně
+30254,Málo
+30255,Počáteční epocha
+30256,Konečná epocha
+30257,Možnosti hry (F10)
+30258,Pokročilé možnosti hry
+30259,Střídání dne a noci
+30260,Úprava obranné morálky
+30261,Diplomacie
+30262,Období
+30263,Pohromy
+30264,Schvalující hodnocení
+30265,Upravitelné civilizace
+30266,Tajné civilizace
+30267,Hrdinové
+30268,Obnovit výchozí
+30269,Lehká
+30270,Těžká
+30271,Zeus
+30272,Den
+30273,Noc
+30274,Rychlé střídání
+30275,Středně rychlé střídání
+30276,Pomalé střídání
+30277,Limit jednotek
+30278,# divů k vítězství
+30279,Úroveň obtížnosti
+30280,Vypnuto
+30281,Vítězství povoleno
+30282,Zamknout týmy
+30283,Odkrýt mapu
+30284,Cheaty
+30285,Pevné pozice
+30286,Death Match
+30287,Osa a spojenci
+30288,Ano
+30289,Ne
+30290,Neomezené suroviny
+30291,Načítají se komplexní média...
+30292,Načítá se hra...
+30293,Vytváří se svět...
+30294,Zabydlování světa...
+30295,Načítá se svět...
+30296,Načítání dokončeno.
+30297,Načítá se epocha %s pro hráče (%d)
+30298,Načítá se (%s) pro hráče (%d)
+30299,Spouštěč
+30300,Podmínka
+30301,Efekt
+30302,Objekt
+30303,Oblast
+30304,Nový
+30305,Udělat kopii
+30306,Smazat
+30307,Jméno
+30308,Vybrat na mapě
+30309,Specifikace objektu
+30310,Majitel
+30311,Třída
+30312,Počet jednotek
+30313,Minimální
+30314,Maximální
+30315,Dynamické
+30316,V oblasti
+30317,Vidí hráč
+30318,Má stav
+30319,Vybral hráč
+30320,Má vlastnost
+30321,Detaily objektu
+30322,Seznam vybraných jednotek
+30323,Typ vybrané oblasti
+30324,Framů za vteřinu
+30325,Vycentrovat kameru na oblast
+30326,Nebyla vybrána žádná oblast
+30327,Vlastnosti podmínky spouštěče
+30328,Spouštěč
+30329,Je aktivní
+30330,Už se spustil
+30331,Detaily vlastností podmínky hráče
+30332,Vlastnost
+30333,Srovnat
+30334," "
+30335,Množství
+30336,Použít vlastnost hráče
+30337,Použít množství
+30338,Typ podmínky
+30339,Podrobnosti podmínky hráče
+30340,Vynalezl
+30341,Technologie
+30342,Podrobnosti podmínky diplomacie
+30343,Diplomacie vůči
+30344,je
+30345,Detaily podmínky hry
+30346,Úroveň obtížnosti na
+30347,Uplynulo času
+30348,Minimálně jednotek
+30349,Maximálně jednotek
+30350,Detaily podmínky objektu
+30351,Vyber objekt
+30352,Typ efektu
+30353,Efekt objektu
+30354,Akce
+30355,Vůči
+30356,Postoj
+30357,Vlastnost
+30358,Hodnota
+30359,%
+30360,Použít hodnotu
+30361,Použít procenta
+30362,Efekt hráče
+30363,kolem
+30364,na
+30365,Diplomacie
+30366,Přidat
+30367,Efekt média
+30368,Vzkaz
+30369,Trvání ve vteřinách
+30370,Text objektu
+30371,Prázdný
+30372,Přidat řádek
+30373,Jméno souboru
+30374,"(včetně přípony "".mp3"" nebo "".wav"")"
+30375,Použít objekt
+30376,Popis
+30377,24hodinový čas
+30378,Střídání dne a noci
+30379,vteřin
+30380,Herní efekt
+30381,Pohroma
+30382,Použít oblast
+30383,Použít objekt
+30384,Stav
+30385,Efekt spouštěče
+30386,Pokud
+30387,Tak
+30388,ne
+30389,Odklad
+30390,A
+30391,Nebo
+30392,Zpráva spouštěče
+30393,Spouštěč je aktivní
+30394,Podmínky jsou platné pro
+30395,Smyčka
+30396,Podmínka
+30397,Stop
+30398,Smazat
+30399,Minimálně hodina
+30400,Den/noc
+30401,Zvítězil jsi!
+30402,Byl jsi poražen!
+30403,Uživatelské jméno na serveru Sierra.com:
+30404,Dostupné hry
+30405,Jméno hostované hry
+30406,Chat
+30407,Hráči v místnosti
+30408,Divy dostupné v
+30409,Počet divů potřebných k vítězství
+30410,Konverze
+30411,Všichni hráči nemohou patřit do stejného týmu!
+30412,Toto uživatelské jméno se na serveru Sierra.com nepodařilo nalézt.
+30413,Toto heslo není správné.
+30414,Kopie tvého CD hry Empire Earth: Art of Conquest už se na serveru Sierra.com používá.
+30415,Máš spuštěnou neplatnou verzi hry Empire Earth: Art of Conquest. Upgraduj si Empire Earth: Art of Conquest na poslední dostupnou verzi.
+30416,Přihlašování k serveru Sierra.com se nezdařilo! Zkus to znova.
+30417,Dostupné místnosti
+30418,SaveGame.001
+30419,LoadGame.001
+30420,Tato dvě hesla se neshodují
+30421,Vytvoření účtu se nezdařilo! Zkus to znova.
+30422,Uživatel už existuje! Vyber si jiné uživatelské jméno.
+30423,Zbroj
+30424,Neexistují žádné místnosti!
+30425,V tuto dobu se nepodařilo připojit se k serveru.
+30426,Požadavek na seznam místností selhal!
+30427,Tato chatovací místnost je plná. Zkus nějakou jinou.
+30428,Nepodařilo se připojit k chatovací místnosti
+30429,Nepodařilo se získat seznam klientů
+30430,Hra s tímto jménem již existuje!
+30431,Příliš mnoho herních dat!
+30432,Nepodařilo se vytvořit hru.
+30433,Nejsi v místnosti!
+30434,Už v jedné hře jsi!
+30435,Nejsi přihlášený/á!
+30436,Nejsou k dispozici žádné originální servery!
+30437,Přihlašovací parametry nejsou platné.
+30438,Nepodařilo se vytvořit místnost!
+30439,Nový účet byl úspěšně vytvořen!
+30440,Zadaná hra nebyla nalezena!
+30441,Na serveru Sierra.com je již uživatel s tímto uživatelským jménem přihlášen.
+30442,Zadaná místnost nebyla nalezena!
+30443,Nepodařilo se získat seznam her.
+30444,Chránit tuto hru heslem.
+30445,Jeden či více souborů nemají správnou verzi nebo jsou poškozené.
+30446,Tato hra již probíhá.
+30447,Počet startovních pozic
+30448,Limit jednotek ve hře
+30449,Na hráče
+30450,Divů k vítězství
+30451,Vítězství povoleno
+30452,Týmy uzamčeny
+30453,Cheaty
+30454,Vylepšení jednotky
+30455,Počítač
+30456,Pouze
+30457,Sdíleno
+30458,LOS
+30459,Efekt UI
+30460,Přepínání UI
+30461,Zapnuta
+30462,Vypnuta
+30463,Žádná civilizace
+30464,Neznámá civilizace
+30465,Vykreslit kopce
+30466,Vykreslit útesy
+30467,Vyk. cesty na útesech
+30468,Jméno hráče
+30469,Cena populace
+30470,Grafický efekt
+30471,Importovat
+30472,Exportovat
+30473,Jméno souboru s textem lokalizace
+30474,"Serveru Sierra.com se nepodařilo ověřit tvou schopnost hostovat hru. Je možné, že jsi za firewallem, nebo máš neveřejnou internetovou (IP) adresu. Pravděpodobně budeš muset nakonfigurovat svůj firewall (nebo dokonce celý počítač), abys to napravil. Více informací najdeš v souboru readme (ve složce, ve které je hra Empire Earth: Art of Conquest nainstalována)."
+30475," (zašeptal): "
+30476," teď ignoruje: "
+30477," už neignoruje: "
+30478,%s začal s výstavbou divu %s.
+30479,%s dokončil výstavbu divu %s.
+30480,Vzájemné nastavení diplomacie
+30481,Nastavit: %s
+30482,Soubor s vyvýšením
+30483,Přerušení vody
+30484,Hloubka vody
+30485,Výška země
+30486,Přerušení země
+30487,Tvé sériové číslo pro hru Empire Earth: Art of Conquest není platné.
+30488,Server Sierra.com tvé sériové číslo pro hru Empire Earth: Art of Conquest zakázal.
+30489,"Zadej své sériové číslo, které najdeš vytištěné na obalu CD s hrou Empire Earth: Art of Conquest."
+30490,Výchozí
+30491,Nezadáno
+30492,Vlastní civilizace
+30493,Použít zdroj uhlíku
+30600,Posouvat
+30601,Nejsnazší
+30602,Nejtěžší
+30603,Pouze počítač
+30604,Možnosti
+30605,Zobrazovat mou IP adresu...
+30606,Čeká se na hráče...
+30607,Počet hráčů
+30608,Hostitel '%s' odešel!
+30609,Ukončuji - vyčkej prosím...
+30610,Byl jsi povýšen na hostitele. Čekej na spojení...
+30611,Pokouším se spojit s novým hostitelem '%s'...
+30612,Hráč '%s' vypadl ze hry!
+30613,Velikost mapy
+30614,HRA POZASTAVENA
+30615,Briefing
+30616,Chat (klávesa Enter)
+30617,Nástroj na tvorbu civilizací
+30618,Uložit hru
+30619,Načíst hru
+30620,Statistiky
+30621,Hostitel neodpovídá - vyčkej prosím...
+30622,headshot
+30623,somebody set up us the bomb
+30624,columbus
+30625,asus drivers
+30626,atm
+30627,you said wood
+30628,rock&roll
+30629,creatine
+30630,Načítají se počáteční média
+30631,all your base are belong to us
+30632,bam
+30633,Brainstorm
+30634,Byl zprovozněn nový hostitel. Pokračovat v rozehrané hře...
+30635,boston food sucks
+30636,boston rent
+30637,"uh, smoke?"
+30638,slimfast
+30639,mine your own business
+30640,girlyman
+30642,the big dig
+30643,my name is methos
+30644,the quotable patella
+30645,display cheats
+30646,Přesunout kameru
+30647,Nečinný obyvatel (Tab)
+30648,Nečinná vojenská jednotka
+30649,Prodloužit čas shromažďování stíhaček
+30650,Prodloužit čas shromažďování bombardérů
+30651,Prodloužit čas shromažďování atomových bombardérů
+30652,Natočit kameru proti sobě
+30653,Následovat
+30654,Stopovat
+30655,Rychlost posouvání
+30656,Nižší
+30657,Vyšší
+30658,Velmi
+30659,Úroveň přiblížení
+30660,Světlice (Alt+F)
+30661,Ukládání hry jako '%s' ...
+30662,Hráč(i) si místně uložili hru jako '%s' ...
+30663,Načítá se '%s' ...
+30664,Rychlé načtení funguje pouze ve hrách pro jednoho hráče.
+30665,Rychlé uložení a načtení je dostupné pouze pro hostitele.
+30666,Pokračovat ve hře
+30667,i have the power
+30668,coffee train
+30669,ahhhcool
+30670,friendly skies
+30671,"Cheat: "
+30700,Vybrat obdélníkovou oblast
+30701,Vybrat políčko na kontinentu
+30702,Vybrat políčko města
+31000,Formace
+31001,Rychlá
+31002,Chytrá
+31005,Krátká linie
+31006,Dlouhá linie
+31007,Volná linie
+31008,Stupňovitá linie
+31009,Hluboký klín
+31010,Mělký klín
+31011,Kruhová formace - směrem dovnitř
+31012,Kruhová formace - směrem ven
+31100,Tudy letadla neproletí.
+31200,Proměnná
+31201,Ztráty budov
+31202,Zbořeno budov
+31203,Zabito jedn.
+31204,Ztráty jedn.
+31205,Konverzí
+31206,Pohrom
+31207,Jídla
+31208,Dřeva
+31209,Zlata
+31210,Kamene
+31211,Železa
+31212,Dosažená epocha
+31213,Velikost armády
+31214,Počet obyvatel
+31215,Počet hrdinů
+31216,Počet divů
+31217,Poslané dary
+31218,Obdržené dary
+31219,Počet výzkumů
+31220,Klávesových zkratek
+31221,Kliknutí myší
+31222,Dostupný výzkum
+31223,Celková populace
+31224,Prozkoumaných dílků
+31225,Statistika - pro použití v budoucnu1
+31226,Statistika - pro použití v budoucnu2
+31227,Statistika - pro použití v budoucnu3
+31228,Statistika - pro použití v budoucnu4
+31229,Statistika - pro použití v budoucnu5
+31230,Statistika - pro použití v budoucnu6
+31231,Aktivní okolní počasí
+31232,Statistiky po dohrání hry
+31233,v průběhu času
+31234,Herní doba (minuty:vteřiny)
+31235,Populace
+31236,Opustit souhrn hry
+31237,Souhrn
+31238,Časová osa
+31239,Vojsko
+31240,Ekonomika
+31241,Epocha
+31242,Civilizace
+31243,Různé
+31244,Různé
+31245,Statistiky
+31246,"Když zatrhneš toto políčko, zobrazíš statistiky hráče. Pokud jeho zatržení zrušíš, statistiky hráče se skryjí."
+31247,Přejít na stránku souhrnných statistik.
+31248,Přejít na stránku časové osy.
+31249,Přejít na stránku vojenských statistik.
+31250,Přejít na stránku statistik ekonomiky.
+31251,Přejít na stránku doby jednotlivých epoch.
+31252,Přejít na stránku statistik civilizace.
+31253,Přejít na stránku různých statistik.
+31254,Standardní
+31255,Zápas
+31256,Epický
+31257,Návrat do editoru
+31258,Náhodná mapa
+31259,Scénář
+31260,Uložená hra
+31261,I
+31262,II
+31263,III
+31264,IV
+31265,V
+31266,VI
+31267,VII
+31268,VIII
+31269,IX
+31270,X
+31271,XI
+31272,XII
+31273,XIII
+31274,XIV
+31275,XV
+31276,Další graf
+31277,Získáno
+31278,Utraceno
+31279,Prozkoumáno mapy
+31280,Rychlost hráče
+31281,N/A
+31282," - "
+31283,"Čas zbývající do chvíle, než %s vyhraje díky postavenému divu: %d "
+31284,Hyperbojování
+31500,Civilizace - obecné
+31501,Lučištníci - pěší
+31502,Letadla - stíhačky
+31503,"Civilizace - budovy, hradby a věže"
+31504,Obyvatelé a rybářské čluny
+31505,Jízda - s mečem
+31506,Hrdinové
+31507,Letadla - bombardéry
+31508,Letadla - helikoptéry
+31509,Pěchota - střelci
+31510,Pěchota - s mečem
+31511,Roboti - bojoví
+31512,Jízda - střelci
+31513,Náboženství - kněží
+31514,Náboženství - proroci
+31515,Lodě - bitevní lodě a letadlové lodě
+31516,Obléhací a mobilní protiletadlové jednotky
+31517,Lodě - fregaty a křižníky
+31518,Tanky
+31519,Roboti - ultra
+31520,"Lodě - galéry, dopravní lodě a ponorky"
+31521,Pěchota - s kopím (kontaktní)
+31522,Jízda - s kopím (kontaktní)
+31523,Polní dělo a protitanková děla
+31524,Civilizace - ekonomika
+31525,Nepřítel
+31526,Spojenec
+31527,Načítá se terén %s
+31550,Konec
+31552,Zapne nebo vypne zobrazování skrytých jednotek (F5)
+31600,ti dává dar
+31601,mění diplomatický vztah na
+31602,"Tvůj dar "
+31700,Rychlost hry
+31701,Zahrnout do videí
+31702,Posláno
+31703,Na toto vylepšení nemáš dostatek surovin.
+31704,Obdrženo
+31705,Záznam chatu
+31706,Zavřít
+31707,[Žádné chatové vzkazy]
+31708,"Hráč '%s' není synchronizován, a byl proto odstraněn ze hry. Hra bude normálně pokračovat."
+31709,"Hostitel '%s' není synchronizován, a byl proto odstraněn ze hry. Hra bude pokračovat po nahrazení hostitele."
+31710,"Nejsi synchronizován se hrou, a byl jsi proto odpojen. Když klikneš na OK, hra se ukončí."
+31711,"Byl jsi vyhozen kvůli velkému lagu internetu. Poté, co klikneš na OK, se hra ukončí."
+31712,Hra není synchronizována. Záznam byl zapsán do souboru. Tvůj kontrolní součet je %u.
+31713,Velmi rychlá
+31750,Japonsko
+31751,Korea
+31800,Tento transport zde nelze úplně vyložit.
+31801,"Vyložení nelze provést. Buď jsi dosáhl populačního limitu, nebo jednotky nemohou vystoupit."
+31802,V tuto chvíli nemůžeš této budově přiřadit posádku/osídlit ji.
+31803,Tento transport zde nelze vyložit.
+31804,%6.2g%%
+31805,(Probíhající kampaň; dokončeno %d z %d.)
+31806,(Kampaň dokončena.)
+31807,(Scénář dokončen)
+31808,Hráč %s rezignoval a odešel ze hry
+31809,Sem nemůžeš přiřadit posádku/osídlit toto místo.
+31810,Na opravu nemáš dostatek surovin.
+31811,"Upozornění: Dochází ti čas, ve kterém si máš vybrat civilizaci."
+31812,Čas pro výběr civilizace právě vypršel.
+31813,--HRA--
+31814,Hráč '%s' byl poražen!
+31815,Hráč '%s' vítězí!
+31816,Pravěk až doba temna
+31817,Středověk až průmyslová revoluce
+31818,Atomový věk až věk nanotechnologií
+31819,Digitální věk až vesmírný věk
+31820,Babylón
+31821,Říše Asyřanů
+31822,Rakousko
+31823,Byzantský Řím
+31824,Kartágo
+31825,Čína
+31826,Starověké Řecko
+31827,Anglie
+31828,Francie
+31829,Frankové
+31830,Německo
+31831,Velká Británie
+31832,Itálie
+31833,Izraelské království
+31834,Italské království
+31835,Novaja Rusija
+31836,Turecká říše
+31837,Jednotky vzbouřenců
+31838,Rusko
+31839,Španělsko
+31840,Spojené státy
+31841,Vyber si civilizaci
+31842,Vyčkej prosím...
+31843,"Hráč '%s' má civilizaci pojmenovanou '%s', která není kompatibilní s civilizací na serveru ('%s')."
+31844,Ke stavbě nemáš dostatek surovin.
+31845,"Jméno souboru, které jsi zadal ('%s'), je vyhrazeno pro předdefinované civilizace."
+31846,Vyber civilizaci ze seznamu nalevo a poté stiskni tlačítko 'Ok'.
+31847,"Kampaň %s obsahuje scénář %s, který se liší od verze, jež se nachází ve tvé složce Scénáře. Měl bys tento scénář z kampaně odebrat a přidat jej tam poté, co se ujistíš, že je kampaň řádně zaktualizovaná."
+31848,Probíhá připojování k serveru...
+31849,Za chvíli by ti mělo e-mailem dorazit heslo.
+31850,"Vyskytla se chyba. Uživatelské jméno, které jsi zadal, je buď neplatné nebo neexistuje, nebo už dnes bylo vyžádáno heslo."
+31851,"Zadal jsi neplatné datum narození. Pamatuj, že platné datum narození je ve formátu mm/dd/rrrr."
+31852,"Je nám líto, ale abys mohl hrát na serveru Sierra.com, musí ti být alespoň 13 let. I tak ovšem můžeš v Empire Earth: Art of Conquest hrát všechny ostatní módy."
+31853,Nepodařilo se připojit ke hře.
+31854,Nepodařilo se vstoupit do místnosti.
+31855,Přihlašování k serveru Sierra.com...
+31856,Hledají se servery Sierra.com...
+31857,Tvůj účet byl úspěšně upraven
+31858,Tvůj účet nebylo možno upravit
+31859,Získávání aktuálních informací o uživateli...
+31860,Při získávání aktuálních informací o uživateli se vyskytla chyba...
+31861,Oblíbené pozemní
+31862,Oblíbené vzdušné
+31863,Oblíbené námořní
+31864,Připojování do místnosti...
+31865,Zadej své uživatelské jméno na server Sierra.com...
+31866,"Nepodařilo se nalézt žádné servery Sierra.com. Je možné, že tvůj přístup k serveru blokuje firewall."
+31867,Tato funkce není v betaverzi dostupná. Betaverze hry Empire Earth: Art of Conquest podporuje pouze hru přes internet s pomocí služeb serveru Sierra.com.
+31868,(zam.)
+31869,(odem.)
+31870,Tato funkce není v demoverzi hry Empire Earth: Art of Conquest dostupná.
+31871,"Díky, že sis zahrál demoverzi hry Empire Earth: Art of Conquest!"
+31872,Kup si plnou verzi hry a užívej si spousty vzrušujících funkcí hry:
+31873,"* Vychutnej si 14 jedinečných epoch, které pokrývají 500 000 let historie lidstva, od objevu ohně až po dalekou budoucnost."
+31874,"* Bojuj na zemi, ve vzduchu i na moři prostřednictvím více než 200 druhů jednotek, mezi které patří obří válečné lodě, nejrůznější letadla a futurističtí ""roboti."""
+31875,"* Zkoumej nádherné náhodně generované mapy. Široká paleta typů map, jejich velikostí a terénů poskytuje nejlepší možnou znovuhratelnost."
+31876,"* Rozšiřuj svou říši s pomocí zvláštních budov, nespočetných technologií a šesti různých divů světa, které ti přinesou zvláštní moc."
+31877,"* Zapoj se do intenzivního válčení ve hře pro více hráčů nebo bojuj proti nejinteligentnější počítačové UI, jakou jsi kdy ve strategické hře zažil."
+31878,"* Hraj buď ve 'standardním' módu, kde budeš své impérium budovat strategicky, nebo v módu 'zápas', který je plný rychlé strategické akce."
+31879,"* Když si Empire Earth: Art of Conquest předobjednáš, získáš betaverzi hry, ve které je obsažena i hra pro více hráčů! Předobjednej si hru u některé ze společností: Best Buy, CompUSA, Electronics Boutique, Fry's, GameStop, Software Etc. nebo Babbage's."
+31880,"* Zahraj si čtyři celé kampaně, které sledují neuvěřitelný vzestup různých civilizací k moci a síle."
+31881,"* Vyber si některou z 21 mocných civilizací, mezi něž jsme zařadili staré Řecko, Anglii, Rusko, Německo a Spojené státy."
+31882,* Vytvářej si své vlastní civilizace a vyber pro ně některé ze spousty ekonomických a vojenských bonusů.
+31883,"* Prožij si na vlastní kůži slavné historické bitvy, vytvářej fiktivní kampaně a režíruj vlastní videa v nejúžasnějším editoru scénářů, který svět kdy viděl!"
+31884,Zjisti víc! Navštiv stránky www.empireearth.com
+31885,Napoleonské války pokračují v plné verzi hry Empire Earth.
+31886,Ujmi se velení obrněných jednotek za druhé světové války.
+31887,"Připomeň si vzrušující bitvy, které se odehrávaly za středověku."
+31888,Bojuj ve futuristických konfliktech s energetickými zbraněmi.
+31889,Zahraj si Empire Earth: Art of Conquest v módu hry pro více hráčů už dnes!
+31890,"Předobjednej si Empire Earth: Art of Conquest hned teď a získej tak CD s betaverzí hry, na kterém najdeš i hru pro více hráčů. V USA si hru můžeš předobjednat u následujících prodejců: Best Buy, CompUSA, Electronics Boutique, Fry's, Gamestop, Software Etc. nebo Babbage's.  Radši si pospěš, protože každý obchod má jen omezený počet kusů. "
+31891,Synchronizovaná výroba je k dispozici.
+31892,Až do vypršení časového limitu není synchronizovaná výroba k dispozici.
+31950,Vojenský hrdina
+31951,Jakákoliv rodina
+31952,Epocha 1
+31953,Epocha 2
+31954,Epocha 3
+31955,Epocha 4
+31956,Epocha 5
+31957,Epocha 6
+31958,Epocha 7
+31959,Epocha 8
+31960,Epocha 9
+31961,Epocha 10
+31962,Epocha 11
+31963,Epocha 12
+31964,Epocha 13
+31965,Epocha 14
+31966,Epocha 15
+31967,Žádná rodina
+31968,Surovina
+31969,Tank
+31970,Budova
+31971,Protitankové
+31972,Letadlo
+31973,Kněz
+31974,Ponorka
+31975,Hrdina
+31976,Loď
+31977,Vrhač oštěpů
+31978,Stroje
+31979,Lidský mušketýr
+31980,Lidský bojovník s mečem
+31981,Lučištník na koni
+31982,Kopiník
+31983,Helikoptéra
+31984,Zvíře
+31985,Ryby
+31986,Kyrysník
+31987,Bombardér
+31988,Válečná loď
+31989,Miny
+31990,Člověk
+31991,LetadlováLoďSeStíhačkami
+31992,KybernetickýMinotaur
+31993,KybernetickýStřední
+31994,KybernetickýZeus
+31995,KybernetickýKyklop
+31996,LidskýLukostřelec
+31997,Beranidlo
+31998,ObléhacíZbraň
+31999,PozemníProtiLetadlovéDělo
+32000,KybernetickýApolon
+32001,SilnýTank
+32002,Okolí
+32003,Obyvatel
+32004,Věže
+32005,LidskýStřelecSKulometem
+32006,StředověkáPolníZbraň
+32007,LidskýBojovníkSOštěpem
+32008,BojovníkSOštěpemNaKoni
+32009,AtomovýBombardér
+32010,KybernetickýPodvodní
+32011,Hradby
+32012,Viking
+32013,ProtiLetadlováBudova
+32014,LoďGaléra
+32015,VálečnýSlon
+32016,LučištníkNaSlonu
+32017,LetadlováLoď
+32018,PlaceHolder0
+32019,ElitníStrážce
+32020,Artilérie
+32021,LučištníkNaKoni
+32022,ICBM
+32023,Vesmírná loď
+32024,Vesmírná stíhačka
+32025,Vesmírná korveta
+32026,Vesmírná věž
+32027,RPS ProtitankovéDělo
+32028,RPS VálečnáLoď
+32029,RPS Zvláštní
+32030,RPS BojovníkSMečem
+32031,RPS Tank
+32032,RPS BojovníkSOštěpem
+32033,RPS pěchota
+32034,RPS OhniváLoď
+32035,RPS Jízda
+32036,RPS PolníDělo
+32037,RPS Fregata
+32038,RPS Stíhačka
+32039,RPS Protiletadlový
+32040,RPS Bombardér
+32041,RPS LetadlováLoď
+32042,RPS Artilérie
+32043,RPS Člun
+32044,RPS Partyzán
+32045,RPS Vznášedlo
+32046,RPS NormálníRobot
+32047,RPS ObléhacíZbraň
+32048,RPS Ponorka
+32049,RPS Helikoptéra
+32050,RPS Letadlo
+32051,RPS Lučištník
+32052,RPS Hradby
+32053,RPS Budova
+32054,RPS VojenskýHrdina
+32055,RPS SeaKing
+32056,RPS Křižník
+32057,RPS KybernetickýZabijákRobotů
+32058,RPS KybernetickýZabijákPěchoty
+32059,RPS KybernetickýZabijákTanků
+32060,RPS AtomovýBombardér
+32061,RPS Mech - Kouzelník
+32062,RPS Vesmírná loď
+32063,RPS Ves. bitevní loď
+32064,RPS Vesmírná korveta
+32065,RPS Vesmírná stíhačka
+32066,RPS Vesmírná let. loď
+32067,RPS Protivesmírná zbraň
+32800,HESLO
+32801,SOUKROMÁ
+32802,ROZEHRANÁ
+32803,"Do této hry se nemůžeš přidat, protože už začala. Vyber si hru, která ještě není rozehraná."
+32804,Hra je rozehraná
+32805,Chráněna heslem
+32806,Soukromé hry
+32807,"Když se stěhuje server, nemůžeš odejít ze hry."
+32808,Tvé spojení se serverem Sierra.com bylo přerušeno!
+32809,"Pokud chceš změnit rozlišení obrazovky, 3D akceleraci nebo grafickou kartu, jdi do hlavního menu a klikni na položku ""Nastavení hry""."
+32810,Zapamatovat si heslo
+32811,Nastavení síťového adaptéru
+32812,Výběr adaptéru
+32813,<výchozí>
+32814,Adaptér 1
+32815,Adaptér 2
+32816,"Toto je pokročilá volba, které by si většina uživatelů neměla všímat.  Nastavuje konkrétní síťový adaptér nebo modem, který chceš používat pro Empire Earth: Art of Conquest v případě, že je na počítači více takových zařízení.  Více informací najdeš v souboru readme."
+32817,"Nelze spustit aktualizační program.  Ukonči prosím Empire Earth a spusť z nabídky Start ""Aktualizovat Empire Earth: Art of Conquest""."
+32818,Zápalné šípy (Epochy: 3-7)
+32819,Otroctví (Epochy: všechny)
+32820,Kněžská věž (Epochy: všechny)
+32821,Křižáci (Epochy: 4-7)
+32822,Fanatismus (Epochy: všechny)
+32823,Vyslanci (Epochy: všechny)
+32824,Průzkum (Epochy: všechny)
+32825,Pojištění (Epochy: všechny)
+32826,Metalurgie (Epochy: všechny)
+32827,Pokročilá těžba (Epochy: všechny)
+32828,Hledání cesty (Epochy: všechny)
+32829,Kamufláž (Epochy: všechny)
+32830,Bundeswehr (Epochy: 9-12)
+32831,Komando S.A.S. (Epochy: 10-15)
+32832,Výsadkáři (Epochy: 11-15)
+32833,Trh (Epochy: 10-15)
+32834,Kybernindža (Epochy: pouze 15)
+32835,Raketová základna (Epochy: 13-15)
+32836,Maskování (Epochy: všechny)
+32837,Adaptace (Epochy: 3-15)
+32838,Expanze (Epochy: všechny)
+32839,Conquistadoři (Epochy: 7-9)
+32840,Synchron. výroba (Epochy: všechny)
+32850,Zvláštní schopnosti
+32900,%s získáno pomocí adaptace.
+32950,"Lučištníci mohou střílet ohnivé šípy, které zapálí nepřátelské budovy."
+32951,Zabití nepřátelští obyvatelé generují obyvatele ve tvém paláci.
+32952,"Obyvatelé mohou stavět věž, která konvertuje nepřátelské jednotky."
+32953,Kavalérie a bojovníci s mečem mohou konvertovat nepřátelské jednotky.
+32954,Pěšáci se změní ve fanatiky a způsobují větší poškození.
+32955,Kněží dané civilizace jsou maskovaní.
+32956,Dohled kolem paláců a městských center dané civilizace je větší.
+32957,"Pokud jednotka padne, dostane civilizace část zdrojů zpět."
+32958,Civilizace může používat zlato místo železa a naopak.
+32959,Civilizace může použít na těžbu více obyvatel.
+32960,Jednotky z kasáren a obyvatelé mohou procházet stromy a přes útesy.
+32961,Jednotky dané civilizace se po krátké době nečinnosti zamaskují.
+32962,Obyvatele lze za určitý poplatek změnit na vojenské jednotky.
+32963,"Kasárna mohou připravovat komanda SAS, která dokáží nastražovat bomby."
+32964,"Letiště může připravovat výsadkářské letadlo, které dokáže dopravit vojáky naprosto kamkoliv."
+32965,"Obyvatelé mohou postavit trh, na němž lze směňovat různé suroviny."
+32966,"V kasárnách lze připravovat kybernindži, kteří mohou zaútočit na budovy a vyřadit je z provozu."
+32967,"Obyvatelé mohou postavit raketovou základnu, která může střílet jaderné rakety na libovolné místo na mapě."
+32968,Palác může po krátkou dobu zamaskovat okolní budovy.
+32969,"Kněží mohou konvertovat nepřátelská městská centra a osady, krást schopnosti a vylepšení."
+32970,Obyvatelé mohou okamžitě stavět městská centra.
+32971,Jízdní jednotky mají delší dohled.
+32972,Jednotky lze za příplatek připravovat bez čekání.
+33000,"Získal jsi %i "
+33001,"dřeva "
+33002,"železa "
+33003,"zlata "
+33004,"jídla "
+33005,prostřednictvím pojištění.
+33100,Textury: původní
+33101,Textury: 2x zvětšené
+33102,Textury: 4x zvětšené
+33103,"Použít balík textur ve vysokém rozlišení (Data\Textures-4x) pro jednotky, budovy, terén a efekty, ve 2x nebo 4x větší velikosti než původní. Textury, které balík nemá, zůstanou původní. Zabírá více grafické paměti. (Poznámka: změna se projeví až po ukončení a novém spuštění hry Empire Earth: Umění dobývat.)"
+33110,Zobrazení: celá obrazovka
+33111,Zobrazení: v okně
+33112,Velikost rozhraní: automaticky
+33113,Velikost rozhraní: 100 %
+33114,Velikost rozhraní: 125 %
+33115,Velikost rozhraní: 150 %
+33116,Velikost rozhraní: 175 %
+33117,Velikost rozhraní: 200 %
+33118,Velikost rozhraní: 250 %
+33119,Velikost rozhraní: 300 %
+33120,Rozlišení vykreslování: 100 %
+33121,Rozlišení vykreslování: 75 %
+33122,Rozlišení vykreslování: 67 %
+33123,Rozlišení vykreslování: 50 %
+33124,Snímková frekvence: V-Sync
+33125,Snímková frekvence: 60 FPS
+33126,Snímková frekvence: 120 FPS
+33127,Snímková frekvence: neomezená
+33128,Filtrování: bilineární
+33129,Filtrování: trilineární
+33130,Filtrování: anizotropní 8x
+33131,Jas: 70 %
+33132,Jas: 80 %
+33133,Jas: 90 %
+33134,Jas: 100 %
+33135,Jas: 110 %
+33136,Jas: 120 %
+33137,Jas: 130 %
+33138,Největší oddálení: 100 %
+33139,Největší oddálení: 125 %
+33140,Největší oddálení: 150 %
+33141,Největší oddálení: 175 %
+33142,Největší oddálení: 200 %
+33143,Největší oddálení: 225 %
+33144,Největší oddálení: 250 %
+33145,Největší oddálení: 275 %
+33146,Největší oddálení: 300 %
+33147,Celková hlasitost
+33148,Výstup: výchozí v systému
+33149,Ztlumit na pozadí
+33150,Celá obrazovka vyplní monitor beze změny jeho rozlišení. V okně se hra zobrazí v okně o velikosti 80 % monitoru.
+33151,"Jak velké se zobrazí rozhraní, nabídky a pohled na hru. Automaticky vybere velikost podle rozlišení monitoru; vyšší hodnoty všechno zvětší. Hra se vždy vykresluje v plném rozlišení monitoru."
+33152,"Podíl bodů monitoru, ve kterém se hra vykresluje. Nižší hodnoty jsou na pomalejších grafických kartách rychlejší, obraz je však méně ostrý."
+33153,V-Sync zobrazí každý snímek s obnovením monitoru. Ostatní volby snímkovou frekvenci omezí nebo ji nechají neomezenou (bez V-Sync; obraz se může trhat).
+33154,Způsob filtrování textur. Trilineární plynule prolíná úrovně detailů textur; anizotropní zachová ostrý terén i při pohledu pod úhlem.
+33155,Jas celého obrazu.
+33156,"Jak daleko lze kameru oddálit kolečkem myši a klávesami pro přibližování, v procentech největšího oddálení původní hry."
+33157,Hlasitost všeho: zvukových efektů i hudby.
+33158,"Zařízení, kterým hra přehrává zvuk. (Poznámka: změna se projeví až po ukončení a novém spuštění hry Empire Earth: Umění dobývat.)"
+33159,"Ztlumit hru, když je v popředí jiná aplikace."
+33160,Kvalita: nejnižší
+33161,Kvalita: nižší
+33162,Kvalita: střední
+33163,Kvalita: vyšší
+33164,Kvalita: nejvyšší
+33165,Kvalita: vlastní
+33166,"Předvolba pro níže uvedená nastavení detailů: modely, efekty, stíny, mraky a stopy na bojišti. Když některé z nich změníš, předvolba se přepne na vlastní."
+33170,Classic
+33171,Náhodná
+33173,AI
+33174,Ping / AI
+33175,"Umělá inteligence počítačového hráče. Classic je původní počítačový hráč; Náhodná při spuštění hry vybere Classic nebo některou z AI, které jsou k tomu označeny; ostatní jsou AI uvedené v Data/ai/ais.json (nové AI jsou tamní skripty v jazyce Lua)."
+33176,Filtr...
+33177,%s (počítač): nová obtížnost: %s
+33178,%s (počítač): nová AI: %s (%s)
+33179,Zamčená obtížnost
+33180,Nejrychlejší
+33181,Jazyk
+33182,Změna jazyka se projeví až po novém spuštění hry.
+33183,Nastavení jazyka se nepodařilo uložit. Zkontroluj oprávnění k souboru config.yaml.
+33184,"Tento soubor vyžaduje obsah, který tato hra nemá, nebo jej má v jiném pořadí: %s"
+33185,Vylepšit na: %s
+33186,Hra nemohla otevřít svůj síťový port. Možná jej používá jiná spuštěná kopie hry.
+33187,Mody
+33188,Restartovat
+33189,Používat tento mod
+33190,Mění hru
+33191,Mění jen vzhled a zvuky
+33192,Tento mod nemá žádná nastavení.
+33193,Mody se nepodařilo uložit. Zkontroluj oprávnění k souboru config.yaml a složce Mods.
+33194,Tyto změny se projeví až po novém spuštění hry.
+33195,Nelze spustit: %s

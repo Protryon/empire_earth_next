@@ -24,6 +24,7 @@ fn point_sizes_become_the_platform_fonts_pixels() {
 #[test]
 fn languages_map_to_their_lobby_translation() {
     assert_eq!(language_of(0x0409), "en");
+    assert_eq!(language_of(0x0405), "cs");
     assert_eq!(language_of(0x0407), "de");
     assert_eq!(language_of(0x0412), "ko");
     assert_eq!(language_of(0x0416), "pt-BR");

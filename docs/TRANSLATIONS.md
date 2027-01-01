@@ -13,7 +13,7 @@ On desktop, you can also edit the top-level language setting in `config.yaml` wh
 language: pt-BR
 ```
 
-The shipped tags are `en`, `de`, `es`, `fr`, `it`, `ko`, `pl`, `pt-BR`, `ru`, `zh-CN` and `zh-TW`.
+The shipped tags are `en`, `cs`, `de`, `es`, `fr`, `it`, `ko`, `pl`, `pt-BR`, `ru`, `zh-CN` and `zh-TW`.
 All shipped packs supply every English game and lobby key. English is the default and supplies missing entries in partial packs.
 An unavailable pack or unreadable translation table falls back to English. Keep the English pack installed.
 
@@ -45,5 +45,6 @@ Updating a standalone play folder replaces its language directory. Keep edits in
 The initial translations came from the community installer for Empire Earth v2.0.0.0 (setup v1.7.2).
 Its Korean translation covered the base game, and its only Chinese lobby was Traditional Chinese.
 The catalogs add the missing expansion text, settings and service messages. The Simplified Chinese lobby
-was adapted from Traditional Chinese using OpenCC and manual terminology changes. The CSV files are now
-the editable source. No conversion tools or original resource files are required to play.
+was adapted from Traditional Chinese using OpenCC and manual terminology changes. The Czech pack is based on
+the official Czech release of The Art of Conquest. The CSV files are now the editable source. No conversion
+tools or original resource files are required to play.
