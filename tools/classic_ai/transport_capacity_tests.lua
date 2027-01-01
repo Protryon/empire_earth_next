@@ -1,0 +1,140 @@
+-- A successful ai.load only acknowledges the command. Use the class
+-- limits before boarding and verify each transport on a later step.
+package.path = "data/ai/?.lua;" .. package.path
+local N = require("lib.navy")
+local classes = {
+    foot={transport_size=1,can_board_sea=true,can_board_air=true},
+    tank={transport_size=2,can_board_sea=true,can_board_air=true},
+    mech={transport_size=2,can_board_sea=true,can_board_air=false},
+    prophet={transport_size=5,can_board_sea=true,can_board_air=true},
+    grounded={transport_size=1,can_board_sea=false},
+    old={},
+}
+local people, loads, now = {}, {}, 60000
+local boats={{id=81,cap=10},{id=82,cap=14},{id=83,cap=14,cargo=1}}
+people[81]={x=11,y=2}
+people[82]={x=11,y=3}
+people[90]={x=9,y=1}
+local function force(...)
+    local ids={}
+    for i,name in ipairs({...}) do
+        people[i]={id=i,type=name,x=9,y=i}
+        ids[i]=i
+    end
+    return ids
+end
+ai = {
+    time=function() return now end,
+    units=function(q) assert(q.type=="b_dock") return {90} end,
+    unit=function(id) return people[id] end,
+    class=function(t) return classes[t] end,
+    tile=function(x,y) return {sea=x>10 and x<40 and 8 or 0,continent=x<=10 and 1 or 2} end,
+    shore=function() return 10,1,8 end,
+    move=function() end,
+    load=function(ids,ship)
+        assert(not loads[ship])
+        loads[ship]=table.concat(ids,",")
+    end,
+    get=function(ids)
+        local out={x={},y={},cargo={},action={}}
+        for k,id in ipairs(ids) do
+            local u=people[id]
+            out.x[k],out.y[k],out.cargo[k],out.action[k]=u.x,u.y,u.cargo or 0,u.action
+        end
+        return out
+    end,
+}
+local ids=force("tank","tank","tank","tank","tank","tank","tank","tank")
+local first=N.manifest(ids,{boats[2]},"sea")
+assert(first.missing==2 and #first.units==7 and #first.ships==1)
+local all=N.manifest(ids,boats,"sea")
+assert(all.missing==0 and #all.units==8 and #all.ships==2)
+assert(all.ships[1].id==82 and #all.ships[1].seats==7)
+assert(all.ships[2].id==81 and #all.ships[2].seats==1)
+assert(not boats[1].seats and not boats[2].seats)
+local plan=assert(N.plan({player=2,x=42,y=4},all.units,all.ships,{site_x=40,site_y=1}))
+assert(#plan.ships==2) -- eight people, sixteen spaces
+N.landing_step(plan)
+assert(loads[82]=="1,2,3,4,5,6,7" and loads[81]=="8")
+-- Only a late arrival and the last tank still need to board. A
+-- second load on the nearly full ship must leave room for the first.
+people[82].cargo=6
+for i=1,6 do people[i].inside=82 end
+now,loads=now+30000,{}
+N.landing_step(plan)
+assert(plan.state=="board" and loads[82]=="7" and loads[81]=="8")
+people[7].inside,people[8].inside=82,81
+people[82].cargo,people[81].cargo=7,1
+now,loads=now+1000,{}
+N.landing_step(plan)
+assert(plan.state=="sail" and plan.aboard==8 and not next(loads))
+
+-- A nearby shoreline on the same sea belongs to another island.
+local unloads=0
+ai.shore=function(_,_,opts)
+    assert(opts.land==2 and opts.sea==8)
+    return 42,3
+end
+ai.unload=function(_,x,y)
+    assert(x==42 and y==(unloads < 4 and 1 or 3))
+    unloads=unloads+1
+end
+ai.me=function() return 1 end
+ai.reach=function(x,_,dest) assert(dest==40) return x>=40 end
+plan.state="unload"
+N.landing_step(plan)
+assert(unloads==2)
+N.landing_step(plan)
+N.landing_step(plan)
+assert(unloads==6)
+-- Both ships still say "unload". Only the smaller ship's passengers
+-- have stopped making progress.
+people[81].action,people[82].action="unload","unload"
+now=now+4000
+people[82].cargo=6
+N.landing_step(plan)
+assert(unloads==6)
+now=now+2000
+N.landing_step(plan)
+assert(unloads==7 and plan.unloading[81].tries==4 and plan.unloading[82].tries==3)
+-- One was left at home, one appeared in sight under enemy control.
+people[82].cargo,people[81].cargo=0,0
+for i=1,8 do
+    people[i].inside,people[i].player,people[i].x=nil,i==6 and 2 or 1,i==1 and 5 or 42
+end
+local result,ashore=N.landing_step(plan)
+assert(result=="landed" and table.concat(ashore,",")=="2,3,4,5,7,8")
+local g={units=ids,aims={[1]=5,[6]=5}}
+local released
+ai.stop=function(left) assert(#left==1 and left[1]==1) end
+ai.release=function(left) released=table.concat(left,",") end
+require("lib.groups").landed(g,ashore)
+assert(released=="1" and not next(g.aims) and table.concat(g.units,",")=="2,3,4,5,7,8")
+plan.state,plan.soldiers="unload",{1,6}
+result,ashore=N.landing_step(plan)
+assert(result=="aborted" and ashore=="no_landing")
+
+-- A transport cannot be filled to its listed capacity by splitting
+-- one tank between two leftover places.
+local uneven={{id=81,cap=3},{id=82,cap=3}}
+ids=force("tank","tank","tank")
+local split=N.manifest(ids,uneven,"sea")
+assert(split.missing==2 and #split.units==2)
+ids=force("foot","foot","tank","tank")
+local mixed=N.manifest(ids,uneven,"sea")
+assert(mixed.missing==0 and table.concat(mixed.units,",")=="1,2,3,4")
+assert(table.concat(mixed.ships[1].seats,",")=="3,1")
+assert(table.concat(mixed.ships[2].seats,",")=="4,2")
+
+-- Eligibility depends on the mode of transport. Leave a mech for
+-- the landing craft. A missing passenger must never consume a place.
+ids=force("mech","foot","prophet","foot","tank")
+people[4].inside=77
+ids[#ids+1]=99
+local air=N.manifest(ids,{{id=8,cap=10}},"air")
+assert(air.excluded==3 and table.concat(air.units,",")=="2,3,5")
+local sea=N.manifest(ids,boats,"sea",3)
+assert(table.concat(sea.units,",")=="1,2,3" and #sea.ships==1)
+assert(#N.manifest(force("grounded"),boats,"sea").units==0)
+assert(#N.manifest(force("old"),boats,"sea").units==1)
+print("Transport capacity and boarding checks passed")

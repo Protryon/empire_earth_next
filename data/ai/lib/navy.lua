@@ -52,12 +52,66 @@ function M.transports(domain)
         local u = ai.unit(id)
         if u ~= nil and u.inside == nil then
             local c = ai.class(u.type)
-            if c ~= nil and (not domain or c.domain == domain) and (c.transport or 0) > 0 then
+            if c ~= nil and (not domain or (c.transport_domain or c.domain) == domain) and (c.transport or 0) > 0 then
                 out[#out + 1] = {id = id, cap = c.transport, cargo = u.cargo or 0, x = u.x, y = u.y}
             end
         end
     end
     return out
+end
+
+-- Divide a force among empty transports. Use actual places per
+-- passenger, then keep these assignments through boarding retries.
+-- A ship with room for fourteen soldiers takes only seven tanks.
+function M.manifest(ids, vessels, domain, limit)
+    local lift = {ships={}, units={}, missing=0, excluded=0}
+    local classes, people, available = {}, {}, {}
+    local flag = "can_board_" .. domain
+    for i, id in ipairs(ids) do
+        if limit and #people >= limit then break end
+        local u = ai.unit(id)
+        local c
+        if u and not u.inside then
+            c = classes[u.type] or ai.class(u.type)
+            classes[u.type] = c
+        end
+        if c and c[flag] ~= false then
+            -- Older hosts did not expose boarding flags or sizes.
+            people[#people+1] = {id=id, size=c.transport_size or 1, order=i}
+        else
+            lift.excluded = lift.excluded + 1
+        end
+    end
+    for i, t in ipairs(vessels) do
+        if (t.cargo or 0) == 0 then
+            available[#available+1] = {id=t.id, cap=t.cap, free=t.cap, seats={}, order=i}
+        end
+    end
+    -- Take the larger ships first. Load bulky units before infantry so
+    -- an odd number of seats does not split a two-place passenger.
+    table.sort(available, function(a, b)
+        return a.cap > b.cap or a.cap == b.cap and a.order < b.order
+    end)
+    table.sort(people, function(a, b)
+        return a.size > b.size or a.size == b.size and a.order < b.order
+    end)
+    local placed = {}
+    for _, person in ipairs(people) do
+        for _, ship in ipairs(available) do
+            if ship.free >= person.size then
+                if #ship.seats == 0 then lift.ships[#lift.ships+1] = ship end
+                ship.seats[#ship.seats+1] = person.id
+                ship.free = ship.free - person.size
+                placed[person.order] = true
+                break
+            end
+        end
+        if not placed[person.order] then lift.missing = lift.missing + person.size end
+    end
+    for i, id in ipairs(ids) do
+        if placed[i] then lift.units[#lift.units+1] = id end
+    end
+    return lift
 end
 
 -- the sea an own dock stands on (nil: none)
@@ -175,18 +229,72 @@ function M.plan(target, soldiers, transports, opts)
     end
     local cap = 0
     local ships = {}
+    local seats
     for _, t in ipairs(transports) do
-        if cap < #soldiers then
+        if t.seats or cap < #soldiers then
             ships[#ships + 1] = t.id
             cap = cap + t.cap
+            if t.seats then
+                seats = seats or {}
+                seats[t.id] = t.seats
+            end
         end
     end
     return {
         state = "board", target = target.player, tx = target.x, ty = target.y, sea = sea,
         site_x = best.x, site_y = best.y, water_x = wx, water_y = wy,
         board_x = bx, board_y = by, board_wx = bwx, board_wy = bwy,
-        ships = ships, soldiers = soldiers, started = ai.time(), state_t = ai.time(), aboard = 0,
+        ships = ships, seats = seats, soldiers = soldiers, started = ai.time(), state_t = ai.time(), aboard = 0,
     }
+end
+
+local function board(L)
+    if L.seats then
+        for _, ship in ipairs(L.ships) do
+            local batch = {}
+            for _, id in ipairs(L.seats[ship] or {}) do
+                local u = ai.unit(id)
+                if u and not u.inside then batch[#batch+1] = id end
+            end
+            if #batch > 0 then ai.load(batch, ship) end
+        end
+        return
+    end
+    -- Plans from earlier saves and scripts without reserved places.
+    local walkers = {}
+    for _, id in ipairs(L.soldiers) do
+        local u = ai.unit(id)
+        if u and not u.inside then walkers[#walkers+1] = id end
+    end
+    local per = math.max(1, (#walkers + #L.ships - 1) // #L.ships)
+    for i = 1, #walkers, per do
+        local batch = {}
+        for j = i, math.min(i + per - 1, #walkers) do
+            batch[#batch+1] = walkers[j]
+        end
+        ai.load(batch, L.ships[1 + (i - 1) // per])
+    end
+end
+
+-- The ship stops on water. Aim up to two tiles inland so
+-- passengers step onto the same land as the objective. At a narrow
+-- beach even the adjoining shallows can be a separate land mass.
+local function unload_point(x, y, sea, land)
+    for _, dir in ipairs({{1,0},{-1,0},{0,1},{0,-1}}) do
+        local dx, dy = dir[1], dir[2]
+        local near = ai.tile(x + dx, y + dy)
+        if near and near.sea == sea then
+            local first = ai.tile(x - dx, y - dy)
+            if first and first.continent == land and (first.sea or 0) == 0 then
+                local next_tile = ai.tile(x - 2 * dx, y - 2 * dy)
+                if next_tile and next_tile.continent == land and (next_tile.sea or 0) == 0 then
+                    return x - 2 * dx, y - 2 * dy
+                end
+                return x - dx, y - dy
+            end
+        end
+    end
+    return x, y
 end
 
 -- one step of a landing; returns "landed" with the soldiers ashore, "aborted" with a reason, or nil while it goes on
@@ -208,24 +316,7 @@ function M.landing_step(L, opts)
         if now - L.state_t == 0 or (now - (L.order_t or 0)) >= 30000 then
             L.order_t = now
             ai.move(L.ships, L.board_wx, L.board_wy, {forced = true})
-            -- the soldiers not aboard: each transport takes its share, nearest first
-            local walkers = {}
-            for _, id in ipairs(L.soldiers) do
-                local u = ai.unit(id)
-                if u ~= nil and u.inside == nil then
-                    walkers[#walkers + 1] = id
-                end
-            end
-            local k = 1
-            local per = math.max(1, (#walkers + #L.ships - 1) // #L.ships)
-            for i = 1, #walkers, per do
-                local batch = {}
-                for j = i, math.min(i + per - 1, #walkers) do
-                    batch[#batch + 1] = walkers[j]
-                end
-                ai.load(batch, L.ships[k])
-                k = k % #L.ships + 1
-            end
+            board(L)
         end
         local waited = now - L.state_t
         local all = aboard >= #L.soldiers
@@ -279,43 +370,57 @@ function M.landing_step(L, opts)
         return nil
     end
     if L.state == "unload" then
-        -- each transport its own point along the shore; a transport whose unload ended with cargo still aboard (the
-        -- engine gives up when the spot is taken or unreachable) is ordered again at once at the next shore tile
-        -- (upstream's engine fix: the order renewed within 0.5 s at the nearest shore tile with room)
-        L.tries = L.tries or {}
+        -- Start at the selected beach. Spread along it when a ship
+        -- runs out of room or cannot reach the first spot.
+        L.unloading = L.unloading or {}
+        -- A second shore on the same sea can belong to another
+        -- island. Keep every retry on the selected beach's land.
+        local site = ai.tile(L.site_x, L.site_y)
+        local land = site and site.continent or 0
         local acts = ai.get(L.ships, {"action"})
         local offsets = {0, 4, -4, 8, -8, 12, -12, 3, -3, 6, -6, 10, -10}
-        for k = 1, #L.ships do
-            if (cols.cargo[k] or 0) > 0 then
-                local idle = acts.action[k] ~= "unload"
-                local due = (now - (L.order_t or 0)) >= 2000
-                if idle or (due and (now - (L.try_t or 0)) >= 6000) then
-                    L.tries[k] = (L.tries[k] or 0) + (idle and 1 or 0)
-                    local off = offsets[(L.tries[k] + k - 1) % #offsets + 1]
-                    local ux, uy = ai.shore(L.site_x + off, L.site_y + (L.tries[k] % 3 - 1) * 3, {sea = L.sea, max = 8})
-                    if ux == nil then
-                        ux, uy = L.site_x, L.site_y
+        for k, ship in ipairs(L.ships) do
+            local count = cols.cargo[k] or 0
+            if count > 0 then
+                -- One ship can be blocked while another is making
+                -- progress. The engine still calls both "unload".
+                local u = L.unloading[ship] or {tries=0}
+                L.unloading[ship] = u
+                if u.left and count < u.left then u.last = now end
+                u.left = count
+                if not u.last or acts.action[k] ~= "unload" or now - u.last >= 6000 then
+                    u.tries, u.last = u.tries + 1, now
+                    local ux, uy = L.site_x, L.site_y
+                    if u.tries > 2 then
+                        local off = offsets[(u.tries + k - 1) % #offsets + 1]
+                        local x, y = ai.shore(ux + off, uy + (u.tries % 3 - 1) * 3,
+                            {sea = L.sea, land = land ~= 0 and land or nil, max = 8})
+                        if x then ux, uy = x, y end
                     end
-                    ai.unload(L.ships[k], ux, uy)
-                    L.order_t = now
-                    if idle then
-                        L.try_t = now
-                        L.retries = (L.retries or 0) + 1
-                    end
+                    ai.unload(ship, unload_point(ux, uy, L.sea, land))
+                    if u.tries > 1 then L.retries = (L.retries or 0) + 1 end
                 end
+            elseif aboard > 0 and L.unloading[ship] then
+                -- Clear the approach for the next transport as soon
+                -- as this one has put its last passenger ashore.
+                ai.move({ship}, L.board_wx, L.board_wy, {forced = true})
+                L.unloading[ship] = nil
             end
         end
         if aboard == 0 then
             local ashore = {}
+            local me = ai.me()
             for _, id in ipairs(L.soldiers) do
                 local u = ai.unit(id)
-                if u ~= nil and u.inside == nil then
+                -- A boarding timeout can leave some soldiers at home.
+                if u and u.player == me and not u.inside and ai.reach(u.x, u.y, L.site_x, L.site_y) then
                     ashore[#ashore + 1] = id
                 end
             end
             L.state = "ashore"
             L.state_t = now
             ai.move(L.ships, L.board_wx, L.board_wy, {forced = true})
+            if #ashore == 0 then return "aborted", "no_landing" end
             return "landed", ashore
         elseif now - L.state_t >= 240000 then
             return "aborted", "unload_timeout"

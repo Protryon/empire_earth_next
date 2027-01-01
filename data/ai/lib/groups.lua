@@ -232,6 +232,27 @@ function M.add(mem, g, ids)
     return #ids
 end
 
+-- After a partial crossing, only order the members who reached
+-- the far shore. Those still at home are free for other duties.
+function M.landed(g, arrivals)
+    local present, keep, left = {}, {}, {}
+    for _, id in ipairs(arrivals) do present[id] = true end
+    for _, id in ipairs(g.units) do
+        if present[id] then
+            keep[#keep+1] = id
+        else
+            g.aims[id] = nil
+            local u = ai.unit(id)
+            if u and u.player == ai.me() then left[#left+1] = id end
+        end
+    end
+    g.units = keep
+    if #left > 0 then
+        ai.stop(left)
+        ai.release(left)
+    end
+end
+
 -- the soldiers go back to the engine (the classic commander)
 function M.disband(mem, g, keep_orders)
     M.init(mem)

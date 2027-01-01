@@ -92,12 +92,12 @@ function M.request(view, memory, stranded, far)
     end
     local free = free_transports(memory)
     if #free > 0 then
-        local t = free[1]
-        local ids = {}
-        for k = 1, math.min(#stranded, math.max(1, t.cap)) do
-            ids[#ids + 1] = stranded[k].id
-        end
-        local L, why = N.plan({x = far.x, y = far.y, player = 0}, ids, {t})
+        local t, workers = free[1], {}
+        for _, u in ipairs(stranded) do workers[#workers+1] = u.id end
+        local lift = N.manifest(workers, {t}, "sea", t.cap)
+        local ids = lift.units
+        if #ids == 0 then return false end
+        local L, why = N.plan({x = far.x, y = far.y, player = 0}, ids, lift.ships)
         if L ~= nil then
             local busy = {}
             for _, id in ipairs(ids) do

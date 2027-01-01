@@ -205,6 +205,7 @@ Names are proposals. Every call takes integers, strings and tables of them.
 | `ai.resource(id)` | `id`, `kind`, `source`, `amount` (as last seen), `x`, `y`, `places` (the gatherers it holds), `workers` (sent: `EECPNextAssigned`), `drop` (the nearest own drop site id), `drop_distance` | |
 | `ai.tile(x, y)` | `explored`, `visible` and, on explored tiles, `terrain`, `continent` (land id) and `sea` (water id) | nil off the map |
 | `ai.class(type)` | `category`, `cost` (per resource), `pop`, `hp`, `attack`, `range`, `base_range`, `sight`, `speed`, `epoch`, `garrison`, `transport`, `size` | Both ranges use hundredths of a tile. `base_range` comes from the class data. Query `range` again after improvements for the player's current reach. |
+| `ai.class(type)` for transport planning | `transport_domain` on carriers, `transport_size`, `can_board_sea`, `can_board_air`, `can_board_land`, `can_board_space` | Use the matching boarding flag and add up `transport_size` against the carrier's `transport` capacity. Its category determines `transport_domain` (`sea`, `air`, `land` or `space`). For example a helicopter transport uses air boarding rules even if its movement domain is land. |
 | `ai.damage(attacker_type, target_type)` | the hit factor as an integer percentage | [Weapon against target family](CLASSIC_WEAPON_FACTORS.md), before armor |
 | `ai.stock()` | the calling player's current food, wood, stone, gold and iron | `view.stock` holds the opening balance |
 | `ai.queue(building)` | the building's queue: `{tech, class, progress_pct}`..., and its rally point | own buildings |
@@ -400,7 +401,7 @@ route skips:
 | `ai.build(ids, type, x, y, {queue})` | BuildUnit | citizens; `CanProduce`; `EECanPlaceOnTile` | id = the new foundation; reasons `cannot_place`, `cannot_afford`, `not_in_epoch`, `requirements` |
 | `ai.wall(ids, type, x1, y1, x2, y2)`, `ai.gate(type, x, y)`, `ai.lock(gate, on)` | BuildWall, BuildGate, LockUnlock | | |
 | `ai.repair(ids, target)`, `ai.heal(ids, target)` | RepairUnit, HealUnit | own or allied target | |
-| `ai.garrison(ids, building)`, `ai.load(ids, transport)` | LoadGarrison, LoadTransport | room | n = units taken in |
+| `ai.garrison(ids, building)`, `ai.load(ids, transport)` | LoadGarrison, LoadTransport | room | `n` counts accepted orders. Check `inside` on a later step for actual arrivals. A ship's `cargo` counts passengers. |
 | `ai.unload(container, x, y)`, `ai.unload_one(container, id)` | UnloadTransport, ImmediateCargoUnload | the shore or the building's own tile | |
 | `ai.train(building, type, n)` | ResearchTechnology (the unit's tech) | a built own producer of the class; n 1..5 (the queue's own limit) | n queued; `cannot_afford` (nothing queued), `pop_cap`, `busy` (queue full) |
 | `ai.research(building, tech)` | ResearchTechnology | the epoch is a tech at the town centre or capitol | |

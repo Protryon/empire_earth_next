@@ -2489,6 +2489,10 @@ local CROSS_WAIT_MS, CROSS_AGAIN_MS = 300000, 600000
 
 local function ships_in_use(memory)
     local used = {}
+    local raid = memory.sea and memory.sea.raid
+    if raid and raid.L and raid.phase ~= "raid" then
+        for _, id in ipairs(raid.L.ships) do used[id] = true end
+    end
     for _, g in ipairs(G.all(army(memory))) do
         if g.crossing ~= nil and g.crossing.L ~= nil then
             for _, id in ipairs(g.crossing.L.ships) do
@@ -2566,21 +2570,25 @@ local function cross_step(view, memory, g)
             return
         end
         local used = ships_in_use(memory)
-        local ships, cap = {}, 0
+        local ships = {}
         for _, t in ipairs(NAVY.transports("sea")) do
-            if not used[t.id] and t.cargo == 0 and cap < #g.units then
+            if not used[t.id] and t.cargo == 0 then
                 ships[#ships + 1] = t
-                cap = cap + t.cap
             end
         end
-        if cap >= #g.units and #ships > 0 then
-            local L, why = NAVY.plan({x = g.x, y = g.y, player = g.enemy or 0}, g.units, ships)
+        local lift = NAVY.manifest(g.units, ships, "sea")
+        if lift.excluded > 0 then
+            end_crossing(view, memory, g, "ineligible")
+            return
+        end
+        if #lift.units == #g.units and #lift.ships > 0 then
+            local L, why = NAVY.plan({x = g.x, y = g.y, player = g.enemy or 0}, lift.units, lift.ships)
             if L == nil then
                 end_crossing(view, memory, g, "plan_" .. tostring(why))
                 return
             end
             c.L = L
-            print(string.format("classic_lua army.cross id=%d board ships=%d units=%d", g.id, #ships, #g.units))
+            print(string.format("classic_lua army.cross id=%d board ships=%d units=%d", g.id, #lift.ships, #g.units))
             -- CoverLanding: the air, sea and space groups sent to cover the beach
             if L.site_x ~= nil then
                 M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover",
@@ -2593,11 +2601,12 @@ local function cross_step(view, memory, g)
             end_crossing(view, memory, g, "no_dock")
             return
         end
-        M.dispatch.needs(view).crossing = #g.units - cap
+        M.dispatch.needs(view).crossing = lift.missing
         return
     end
     local res, out = NAVY.landing_step(c.L)
     if res == "landed" then
+        G.landed(g, out)
         print(string.format("classic_lua army.cross id=%d landed n=%d", g.id, #out))
         end_crossing(view, memory, g, nil)
         set_place(g, "attack", g.x, g.y, g.radius, g.target)

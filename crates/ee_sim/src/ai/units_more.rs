@@ -17,7 +17,7 @@ use crate::game_ids::{EEImprovementKind, ResourceType};
 use crate::ids::{ClassId, MapHandle, PlayerHandle, PlayerId, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::{AiKind, Domains};
+use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use ee_data::known;
 use ee_data::unit_roles::Role;
 use std::ffi::{c_int, CStr};
@@ -398,9 +398,28 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"base_range", int(centi(f.range))),
         (c"garrison", int(f.garrison_capacity)),
         (c"transport", int(f.transport_capacity)),
+        // A passenger can occupy several places. Unit cargo counts
+        // passengers and the tile footprint describes placement.
+        (c"transport_size", int(f.weight)),
+        (c"can_board_sea", Scalar::Bool(f.can_enter_sea_transports)),
+        (c"can_board_air", Scalar::Bool(f.can_enter_air_transports)),
+        (c"can_board_space", Scalar::Bool(f.can_enter_space_transports)),
+        (c"can_board_land", Scalar::Bool(f.can_enter_land_transports)),
         (c"can_garrison", Scalar::Bool(f.can_garrison)),
         (c"ai_kind", int(f.ai_kind.number())),
     ]);
+    // The movement domain alone cannot distinguish helicopters from
+    // ground transports. Boarding checks the carrier's category.
+    let mode = match f.category {
+        EEUnitCategory::kUnitCategoryNavalTransport => Some(c"sea"),
+        EEUnitCategory::kUnitCategoryHelicopterTransport => Some(c"air"),
+        EEUnitCategory::kUnitCategorySpaceTransport => Some(c"space"),
+        EEUnitCategory::kUnitCategoryLandTransport => Some(c"land"),
+        _ => None,
+    };
+    if let Some(mode) = mode {
+        l.set_fields(&[(c"transport_domain", text(mode))]);
+    }
     l.create_table(3, 0);
     let counters: [i32; 3] = [f.counter_kind1, f.counter_kind2, f.counter_kind3].map(AiKind::number);
     push_ints(l, &counters);
