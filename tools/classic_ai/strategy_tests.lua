@@ -305,6 +305,59 @@ do
     ai.get, P.replacement = query, orig
 end
 
+-- A fast replacement estimate lets the army accept a smaller
+-- advantage. Keep twelve defenders only if both forces qualify.
+do
+    local P = require("classic_lua.purchasing")
+    local original, query = P.replacement, ai.get
+    local roster, kinds, strength = {}, {}, {[27]=125, [32]=155, [39]=200}
+    for i=1,39 do roster[i], kinds[i] = i, "inf04_phalanx" end
+    local guard = {x={}, y={}, hp={}, hp_max={}, attack={}}
+    for k=1,12 do
+        guard.x[k], guard.y[k] = 11, 10
+        guard.hp[k], guard.hp_max[k], guard.attack[k] = 60, 100, 10
+    end
+    function ai.get(stay)
+        assert(#stay == 12 and stay[1] == 28 and stay[12] == 39)
+        return guard
+    end
+    local remaining, sent, towers = 3, nil, 80
+    function P.replacement(_, classes, n)
+        assert(classes == kinds and (n == 32 or n == 27))
+        return 210, n == 27 and remaining or 4, n, "iron"
+    end
+    function A.push_target() return {player=3, citizens_seen=40}, 20, 22 end
+    function A.push_candidates() return roster, strength, kinds end
+    function A.resistance() return 100 - towers, towers end
+    function A.send_push(_, _, _, _, _, ids, n)
+        assert(ids == roster)
+        sent = n
+        return n
+    end
+    local view = {time=4000000, town_x=10, town_y=10, era=ERA.bronze, epoch=3, citizens=55}
+    local function check(expect)
+        local memory = {army={groups={}}, t={personality={demand_split=true}}, dispatch={time=view.time,logs={}}}
+        sent = nil
+        assert(S.push(view, memory) == "sent" and sent == expect)
+    end
+    check(27)
+    strength[27] = 124
+    check(32)
+    strength[27], remaining = 125, 2  -- the last five used a third producer
+    check(32)
+    remaining, guard.hp[1] = 3, 49
+    check(32)
+    guard.hp[1], guard.x[12] = 60, 31
+    check(32)
+    guard.x[12], kinds[32] = 11, "gun_siege04_catapult"
+    check(32)
+    kinds[32], towers = "inf04_phalanx", 0
+    check(32)
+    towers, strength[32] = 80, 200
+    check(32)
+    ai.get, P.replacement = query, original
+end
+
 -- A raid at home must not consume the pending attack or skip movement.
 local function note(name) return function() commands[#commands+1] = name end end
 S.push, S.raid = note("push"), note("raid")
@@ -398,7 +451,28 @@ do
         view.era = ERA.copper
         town.t.era_end, army.inspect_column = ERA.bronze, nil
         assert(S.plan_column(view, town, army) == "target" and count == 1)
+        fort, view.epoch, town.civ = false, 2, {advancing=true}
+        local function plan(age, expected)
+            view.enemies = {{player=7,epoch=6}, {player=5,epoch=age}}
+            army.inspect_column = nil
+            count = 1
+            local state, have, need = S.plan_column(view, town, army)
+            assert(state == expected and count == (expected == "bronze" and 1 or 2))
+            if expected == "bronze" then assert(have == 12 and need == 12) end
+            count = 1
+        end
+        plan(3, "bronze")
+        plan(2, "capacity")
+        plan(nil, "capacity")
+        town.civ.advancing = false
+        plan(3, "capacity")
+        town.civ.advancing = true
+        view.era, view.epoch = ERA.bronze, 3
+        plan(4, "capacity")
+        view.era, view.epoch = ERA.copper, 2
         town.t.era_end = ERA.copper
+        plan(3, "capacity")
+        fort = true
         result, army.inspect_column = {slots=ranks, units={}}, nil
         S.order_attack(view, town, army)
         assert(result.minimum == 12)

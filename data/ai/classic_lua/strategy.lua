@@ -409,15 +409,30 @@ function M.plan_column(view, memory, a)
     -- to the raids against exposed gatherers. A Copper end date
     -- cannot wait for an age the game forbids.
     local screen = view.era == ERA.copper and (memory.t.era_end or ERA.copper) > ERA.copper
+    -- While saving for Bronze, keep the formation free for defense
+    -- and raids if the only towns we could attack are already ahead.
+    -- Use the target's public age. Other opponents remain eligible.
+    local ahead, wait
+    if screen and memory.civ and memory.civ.advancing then
+        ahead = {}
+        for _, enemy in ipairs(view.enemies or {}) do
+            if (enemy.epoch or 0) > view.epoch then ahead[enemy.player] = true end
+        end
+    end
     -- The controller chooses a building region at departure. A former
     -- town coordinate cannot launch a column if no such target remains.
     local target = M.attack_target(view, memory, a, function(player)
         if screen and R.known_fortification(player) then return false end
         for _, site in ipairs(ARMY.enemy_file(memory, player).buildings or {}) do
-            if Dispatch.objective_ready(memory, site.x, site.y) then return true end
+            if Dispatch.objective_ready(memory, site.x, site.y) then
+                if not ahead or not ahead[player] then return true end
+                wait = true
+                return false
+            end
         end
         return false
     end)
+    if not target and wait then return "bronze", ready, need end
     if not target then return "target" end
     local formed = ARMY.attack_player(view, memory, target, reserve)
     if not formed then return "capacity" end
@@ -488,11 +503,30 @@ end
 
 -- A raid already harassing the same opponent can keep it occupied.
 -- Only use the reserve if a separate, healthy guard remains near home.
+local HOME_GUARD = 12
 local function cover_home(view, ids, n)
-    if #ids - n < 12 then return false end
+    if #ids - n < HOME_GUARD then return false end
     local stay = {}
     for i = n + 1, #ids do stay[#stay+1] = ids[i] end
-    return M.guard_count(view, stay) >= 12
+    return M.guard_count(view, stay) >= HOME_GUARD
+end
+
+-- A quick rebuild can justify attacking towers with less than
+-- double their strength. If the smaller force still qualifies,
+-- keep a healthy home guard. Never take guns out of the column.
+local function guarded_push(view, ids, classes, strength, n, o, resistance)
+    local send = #ids - HOME_GUARD
+    if send < o.min or send >= n then return end
+    local siege = require("lib.tactics").SIEGE
+    for i = 1, n do
+        if siege[classes[i]] then return end
+    end
+    if not cover_home(view, ids, send) then return end
+    local seconds, sites, trainable, slow = P.replacement(view, classes, send)
+    local margin = M.push_margin(seconds, sites, trainable, send)
+    if strength[send] * 100 >= resistance * margin then
+        return send, margin, seconds, sites, trainable, slow
+    end
 end
 
 -- Check the large assault first. An active push or a force being held
@@ -556,6 +590,16 @@ function M.push(view, memory)
     end
     local ahead = own * 100 >= (enemy + towers) * margin
     local raid = G.role(a, "raid")
+    if ahead and not raid and towers > 0 and margin < o.ratio and own * 100 < (enemy + towers) * o.ratio then
+        local send, need, duration, yards, ready, bottleneck =
+            guarded_push(view, ids, classes, strength, n, o, enemy + towers)
+        if send then
+            print(string.format("classic_lua push.protect old=%d send=%d home=%d own=%d army=%d towers=%d margin=%d",
+                n, send, #ids - send, strength[send], enemy, towers, need))
+            n, own, margin = send, strength[send], need
+            seconds, sites, trainable, slow = duration, yards, ready, bottleneck
+        end
+    end
     local reinforce = raid and raid.task == ARMY.RAID.task and raid.target == e.player
         and #raid.units > 0 and margin < o.ratio
         and own >= 2 * (enemy + towers) and cover_home(view, ids, n)
