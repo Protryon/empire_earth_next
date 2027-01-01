@@ -167,3 +167,9 @@ on other maps and how to defend the acquired mines.
 
 [Assignments by seat and location](results/classic_pace_column8_crews.csv) ·
 [Gather orders, construction and deliveries](results/classic_pace_column8_receipts.csv)
+
+The [release test on other maps](CLASSIC_SIEGE_ESCORTS.md) separates
+switching the unpaid orders from borrowing an escort. With the final
+rules applied to the same Blue version here, all 9,492 simulator
+checks and 19,430 command and sample records matched Together to
+minute 135.

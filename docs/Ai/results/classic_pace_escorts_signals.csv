@@ -1,0 +1,19 @@
+test,seed,seat,origin,ms,event,txt
+Price,62401,2,5570099,5570099,column.reprice,from=arch05_cross_bow to=inf04_phalanx open=20
+Price,62402,1,4200902,4200902,column.reprice,from=cav04_bronze_spear_cavalry to=inf04_phalanx open=10
+Price,62402,2,5330015,5320781,column.reprice,from=inf04_javelin to=inf04_phalanx open=6
+Price,62403,1,5331554,5330528,column.reprice,from=inf04_javelin to=inf04_phalanx open=24
+Price,62403,1,5331554,5970752,column.reprice,from=arch05_cross_bow to=inf04_phalanx open=18
+Price,62404,2,3900041,3900041,column.reprice,from=inf04_javelin to=inf04_phalanx open=7
+Price,62405,1,4078293,4070121,column.reprice,from=cav04_war_elephant to=inf04_phalanx open=17
+Price,62405,2,4950395,4950395,column.reprice,from=arch04_elephant_archer to=inf04_phalanx open=17
+Price,62406,2,3830579,3830579,column.reprice,from=cav04_war_elephant to=inf04_phalanx open=16
+Price,62407,1,4381478,4220396,column.reprice,from=inf04_javelin to=inf04_phalanx open=10
+Ready,62401,2,5155595,5154569,column.escort,id=16 have=26 add=1 march=30 guns=4 left=12
+Ready,62401,2,5155595,5318729,column.escort,id=18 have=11 add=17 march=30 guns=4 left=12
+Ready,62401,2,5155595,7114229,column.escort,id=28 have=23 add=1 march=30 guns=4 left=12
+Ready,62407,1,5392088,5391062,column.escort,id=19 have=17 add=7 march=30 guns=4 left=12
+Ready,62412,1,5211512,5210486,column.escort,id=22 have=6 add=24 march=30 guns=2 left=12
+Ready,63207,2,5552657,5544449,column.escort,id=29 have=27 add=1 march=30 guns=4 left=12
+Ready,63208,1,7783694,7782668,column.escort,id=44 have=18 add=6 march=30 guns=4 left=12
+Ready,64012,1,4401998,4400972,column.escort,id=17 have=16 add=8 march=30 guns=4 left=22

@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Release a waiting battery with an escort](CLASSIC_SIEGE_ESCORTS.md) | `baf3cfc857` and `281239517c` | In five selected pairs, borrowing from the pool raised marches from four to ten and towers destroyed from one to eleven. The median town military exchange fell by 1,375. | Default with protected counters, paid units and a local guard. Check replacement costs and fresh maps. |
 | [Bring Stone guards back from tower fire](CLASSIC_STONE_PURSUIT.md) | `d2a8583275`, `f026daf96d` and `b0807d8be6` | In 25 selected pursuits the same 215 soldiers lost 45 to towers in two minutes before and none after. Total losses fell from 166 to 110. | Default outside Deathmatch. Stay engaged near home and the post. Monitor later army size on fresh maps. |
 | [Check each deposit in a resource center](CLASSIC_MINE_REBALANCE.md#check-each-deposit-in-a-resource-center) | `418145b31e` and `4f01ae2c84` | The first mine in the regression was unreachable and hid an accessible neighbor. | Corrected assignment and iron drop selection. No strength estimate. |
 | [Switch to a clear fishing dock](CLASSIC_DOCK_CHOICE.md) | `905ce6d825` and `e6b23606e8` | In 21 selected towns, 13 switched sites. Losses before the first delivery fell from 36 to 24. | Default through Bronze. Keep fishing when every site is threatened. One large gain drove the +2% food result. |
