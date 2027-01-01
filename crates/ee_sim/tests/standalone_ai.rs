@@ -1771,6 +1771,38 @@ fn wall_route_survives_a_save_between_completion_and_lua_collection() {
 }
 
 #[test]
+fn airport_search_skips_a_blocked_runway_and_respects_its_margin() {
+    use ee_sim::world::UnitClass;
+    let (store, player, _) = citizen_with_micro(
+        32,
+        false,
+        Some(
+            r#"
+            -- The runway extends west from (24,16) through (18,17).
+            local x, y = ai.find_site(66, 24, 16, {max=1})
+            memory.invalid = not ai.can_place(66, 24, 16)
+                and ai.find_site(66, 24, 16, {max=0}) == nil
+                and ai.find_site(66, 24, 15, {max=0, margin=true}) == nil
+            memory.order = x ~= nil and ai.can_place(66, x, y)
+                and ai.find_site(66, 24, 15, {max=0}) == 24
+                and ai.find_site(66, 24, 14, {max=0, margin=true}) == 24
+            "#,
+        ),
+    );
+    store.update(|world| {
+        let mut row = UnitClass::new();
+        row.fields.unit_type = known::unit::B_AIRPORT;
+        row.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+        row.fields.tile_size = 2;
+        row.fields.terrain_types[TerrainType::LAND.index()] = true;
+        world.unit_classes_mut().insert(known::unit::B_AIRPORT, row);
+        world.map_mut().unwrap().tile_mut(18, 17).unwrap().set_terrain_type(TerrainType::CLIFF);
+    });
+    run_order_probe(&store, player, true);
+    retire(&store, player);
+}
+
+#[test]
 fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
     check_wall_order(false);
 }

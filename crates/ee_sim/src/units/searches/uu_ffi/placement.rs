@@ -192,6 +192,32 @@ pub fn can_place_at(
     can_place_unit_on_tile_in(world, unit_type, tile, rules).allowed()
 }
 
+/// Site search and order admission both need the full strip. The normal
+/// anchor test can classify a stationary friendly building as movable when
+/// ignoring ownership. Use construction's blocker rules instead.
+pub(crate) fn airport_open(
+    world: &crate::World,
+    player: Option<PlayerHandle>,
+    tile: Tile,
+    side: i32,
+    margin: bool,
+    explored: impl Fn(i32, i32) -> bool,
+) -> bool {
+    let Some(map) = world.map() else { return false };
+    if side <= 0 || side > map.rts.size || !map.terrain.is_valid_tile(tile[0] as u32, tile[1] as u32) {
+        return false;
+    }
+    let facing = super::super::cls_building::facing_quarter(world, tile[0], tile[1]);
+    let ([x, y], [width, height]) = uu::airport_block(tile, side, facing);
+    let pad = i32::from(margin);
+    let valid = |i, j| map.terrain.is_valid_tile(i as u32, j as u32) && explored(i, j);
+    if !(y - pad..y + height + pad).all(|j| (x - pad..x + width + pad).all(|i| valid(i, j))) {
+        return false;
+    }
+    let span = [width + 2 * pad, height + 2 * pad];
+    block_takes_at(world, player, known::unit::B_AIRPORT, [x - pad, y - pad], span)
+}
+
 /// Check a new building without an existing unit or blocker flag.
 pub fn can_build_at(
     owner: &dyn GameWorld,
@@ -206,6 +232,9 @@ pub fn can_build_at(
     let Some(class) = super::super::rec::ClassRef::at(unit_type.index()).and_then(|c| c.resolve(sim_world)) else {
         return false;
     };
+    if unit_type == known::unit::B_AIRPORT {
+        return airport_open(sim_world, player, tile, class.fields.tile_size, false, |_, _| true);
+    }
     let Some(map) = sim_world.map() else { return false };
     let size = class.fields.tile_size as i64;
     let [x, y] = tile.map(i64::from);

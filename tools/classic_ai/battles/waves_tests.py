@@ -37,6 +37,86 @@ class WaveTests(unittest.TestCase):
                 waves.score(self.case, ready + self.finish)
         self.assertEqual(waves.score(self.case, message("skip no_pair"))["result"], "no_pair")
 
+    def test_interception_before_scheduled_patrol(self):
+        ready = message("defense ready") + message("scramble ready")
+        self.assertEqual(waves.score(self.case, ready + self.finish)["landed"], 44)
+        with self.assertRaises(ValueError):
+            waves.score(waves.Wave(3501, 50, "mixed", "strike", "carrier"), ready + self.finish)
+
+    def test_choice_and_limited_capacity(self):
+        for route, n, ships, aircraft in (("choice", 50, 8, 10), ("limited", 50, 3, 6),
+                                          ("choice", 14, 2, 3), ("limited", 14, 1, 2)):
+            cfg = waves.Wave(3582, n, route, "none", "airport").settings()
+            self.assertEqual((cfg["choose"], cfg["vessels"], cfg["hulls"], cfg["support"]),
+                             (1, ships, aircraft, 3))
+            self.assertEqual(cfg["wait"], 170000)
+        self.assertEqual(self.case.settings()["choose"], 0)
+
+    def test_route_uses_sightings(self):
+        case = waves.Wave(3582, 50, "limited", "subs", "airport")
+        finish = self.finish.replace("deployed=4 escorts_lost=3 carrier_lost=1",
+                                     "deployed=3 escorts_lost=1 carrier_lost=0")
+        select = message("select route=mixed visible=1 cover=2 aa=- gun=-")
+        recall = message("recall ms=210000 phase=fly why=sub")
+        row = waves.score(case, self.ready + select + recall + finish)
+        self.assertEqual((row["selected"], row["recalled"], row["covering"]), ("mixed", 1, 2))
+        for order in ("", select*2, select + recall*2, select.replace("visible=1", "visible=0"),
+                      select.replace("cover=2", "cover=1"), select.replace("aa=-", "aa=gun"),
+                      select.replace("gun=-", "gun=sub"), select.replace("mixed", "sea"),
+                      select.replace("mixed", "hold") + recall, select.replace("mixed", "detour")):
+            with self.assertRaises(ValueError):
+                waves.score(case, self.ready + order + finish)
+        with self.assertRaises(ValueError):
+            waves.score(case, self.ready + select.replace("mixed", "hold") +
+                        finish.replace("sea=landed air=landed", "sea=none air=none"))
+        with self.assertRaises(ValueError):
+            waves.score(self.case, self.ready + select + self.finish)
+
+    def test_sweep_needs_a_local_observation(self):
+        case = waves.Wave(3592, 50, "limited", "fighters", "carrier", sweep=True)
+        self.assertEqual(case.seconds, case.wait + 600)
+        select = message("select route=mixed visible=1 cover=2 aa=- gun=-")
+        close = message("sweep ms=180010 why=close near=1")
+        row = waves.score(case, self.ready + close + select + self.finish)
+        self.assertEqual((row["wait"], row["sweep"], row["near"]), (180010, "close", 1))
+        for token in ("", close*2, close.replace("near=1", "near=0"),
+                      close.replace("close", "timeout"), close.replace("close", "contact"),
+                      close.replace("180010", "160000")):
+            with self.assertRaises(ValueError):
+                waves.score(case, self.ready + token + select + self.finish)
+
+    def test_reserve_pair_must_be_paid_and_sent_together(self):
+        case = waves.Wave(3611, 50, "limited", "fighters", "relay", sweep=True)
+        self.assertEqual(case.settings()["support"], 4)
+        trace = self.ready + message("sweep ms=197438 why=close near=1") + message(
+            "select route=mixed visible=1 cover=2 aa=- gun=-")
+        finish = self.finish.replace("carrier_lost=1", "carrier_lost=0")
+        reserve = message("relief n=2")
+        self.assertEqual(waves.score(case, trace + reserve + finish)["relief"], 2)
+        for result in (reserve*2 + finish, message("relief n=1") + finish,
+                       reserve + finish.replace("deployed=4", "deployed=3")):
+            with self.assertRaises(ValueError):
+                waves.score(case, trace + result)
+
+    def test_resurvey_precedes_departure_and_the_screen_is_counted(self):
+        case = waves.Wave(3611, 50, "limited", "strike", "relay",
+                          sweep=True, reserve=True, cruisers=True, recheck=True)
+        self.assertEqual(case.settings()["cruisers"], 1)
+        seen = message("pending ms=170849")
+        launch = message("sweep ms=197438 why=close near=1") + message(
+            "select route=mixed visible=1 cover=2 aa=- gun=-")
+        lead = message("screen ready")
+        left = message("screen live=1")
+        finish = self.finish.replace("carrier_lost=1", "carrier_lost=0")
+        trace = self.ready + lead + seen + launch + left + finish
+        row = waves.score(case, trace)
+        self.assertEqual((row["pending"], row["wait"], row["cruisers"], row["cruisers_lost"]),
+                         (170849, 197438, 2, 1))
+        for old, new in [(lead, ""), (left, ""), (left, left * 2), ("live=1", "live=3"),
+                         (seen, seen * 2), ("170849", "169999"), ("170849", "197438")]:
+            with self.assertRaises(ValueError):
+                waves.score(case, trace.replace(old, new))
+
     def test_two_landed_tactics_can_still_lose_troops(self):
         row = waves.score(self.case, self.ready + self.finish)
         self.assertEqual((row["ships"], row["aircraft"]), (3, 6))
