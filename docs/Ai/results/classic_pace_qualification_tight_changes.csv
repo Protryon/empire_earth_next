@@ -1,0 +1,14 @@
+pilot,seed,seat,policy,ms,event,status,epoch,class,id,why,n,site
+nook0506,60910,1,current,9311408,sol.replace,,6,b_dock,2023,no_qualifying_plot,,
+nook0506,60910,1,current,9420164,sol.compact,,6,b_archery_range,2054,,1,"31,48"
+nook0506,60924,1,current,8538830,sol.replace,,6,b_dock,2023,no_qualifying_plot,,
+nook0506,60924,1,current,9494036,sol.compact,,7,b_barracks,1071,,2,"76,34"
+nook0506,60924,1,current,9525842,sol.compact,,7,b_siege_factory,4033,,1,"84,41"
+nook0506,60924,1,current,11529620,sol.compact,,8,b_barracks,1071,,1,"65,41"
+nook0506,60924,1,current,13088114,sol.compact,,9,b_barracks,1071,,2,"73,48"
+tight0506,61709,2,current,8003771,sol.replace,,6,b_siege_factory,4033,no_qualifying_plot,,
+tight0506,61709,2,current,8991809,sol.replace,,7,b_dock,2023,no_qualifying_plot,,
+tight0506,61709,2,current,9043109,sol.compact,,7,b_stable,3014,,1,"40,30"
+tight0506,61709,2,current,10013705,sol.replace,,8,b_dock,2023,no_qualifying_plot,,
+tight0506,61714,1,current,8637326,sol.replace,,5,b_dock,2023,no_qualifying_plot,,
+tight0506,61714,1,current,8750186,sol.compact,,5,b_archery_range,2054,,1,"54,29"

@@ -1,0 +1,959 @@
+pilot,seed,seat,policy,ms,event,variant
+live0534,61514,1,previous,6213914,build.queue b_house e=0,expanded
+live0534,61514,1,previous,6218018,next next.cmd build n=1 a=37 b=16778848 ids=790c6824 first=16777225 result=ok reason=none,expanded
+live0534,61514,1,previous,6218018,build.start b_house,expanded
+live0534,61514,1,previous,6239564,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,previous,6282371,epoch to=5,expanded
+live0534,61514,1,previous,6282656,build.queue b_dock e=1,expanded
+live0534,61514,1,previous,6282656,build.queue b_dock e=1,expanded
+live0534,61514,1,previous,6285734,next next.cmd build n=1 a=36 b=16778853 ids=fd0ba4f0 first=16777365 result=ok reason=none,expanded
+live0534,61514,1,previous,6285734,build.start b_dock,expanded
+live0534,61514,1,previous,6301124,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,previous,6343190,build.queue b_guard_tower_middle e=5,expanded
+live0534,61514,1,previous,6362684,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,previous,6418088,build.queue b_settlement e=0,expanded
+live0534,61514,1,previous,6418088,next next.cmd build n=1 a=43 b=16778894 ids=5f0aac36 first=16777591 result=ok reason=none,expanded
+live0534,61514,1,previous,6418088,build.start b_settlement,expanded
+live0534,61514,1,previous,6424244,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,previous,6442712,next next.cmd build n=1 a=64 b=16778900 ids=950e2738 first=16778029 result=ok reason=none,expanded
+live0534,61514,1,previous,6442712,build.start b_stable,expanded
+live0534,61514,1,previous,6445790,next next.cmd build n=1 a=60 b=16778902 ids=790c6824 first=16777225 result=ok reason=none,expanded
+live0534,61514,1,previous,6445790,build.start b_university,expanded
+live0534,61514,1,previous,6457076,epoch.advance from=5 to=6 t=6457,expanded
+live0534,61514,1,previous,6470414,build.queue b_university e=2,expanded
+live0534,61514,1,previous,6470414,build.queue b_stable e=2,expanded
+live0534,61514,1,previous,6473492,next next.cmd build n=1 a=60 b=16778906 ids=740c6045 first=16777218 result=ok reason=none,expanded
+live0534,61514,1,previous,6473492,build.start b_university,expanded
+live0534,61514,1,previous,6485804,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,previous,6502220,build.queue b_university e=2,expanded
+live0534,61514,1,previous,6531974,next next.cmd build n=1 a=36 b=16778943 ids=1d0a4450 first=16777653 result=ok reason=none,expanded
+live0534,61514,1,previous,6531974,build.start b_dock,expanded
+live0534,61514,1,previous,6547364,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,previous,6608924,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,previous,6670484,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,previous,6678692,next next.cmd build n=1 a=43 b=16779030 ids=390d9664 first=16778057 result=ok reason=none,expanded
+live0534,61514,1,previous,6679718,next next.cmd build n=1 a=64 b=16779031 ids=dd0b7290 first=16777461 result=ok reason=none,expanded
+live0534,61514,1,previous,6679718,build.start b_stable,expanded
+live0534,61514,1,previous,6693056,build.queue b_stable e=2,expanded
+live0534,61514,1,current,6213914,build.queue b_house e=0,expanded
+live0534,61514,1,current,6218018,next next.cmd build n=1 a=37 b=16778848 ids=790c6824 first=16777225 result=ok reason=none,expanded
+live0534,61514,1,current,6218018,build.start b_house,expanded
+live0534,61514,1,current,6239564,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,current,6282371,epoch to=5,expanded
+live0534,61514,1,current,6282656,build.queue b_dock e=1,expanded
+live0534,61514,1,current,6282656,build.queue b_dock e=1,expanded
+live0534,61514,1,current,6285734,next next.cmd build n=1 a=36 b=16778853 ids=fd0ba4f0 first=16777365 result=ok reason=none,expanded
+live0534,61514,1,current,6285734,build.start b_dock,expanded
+live0534,61514,1,current,6294968,build.drop b_dock reason=no_qualifying_plot,expanded
+live0534,61514,1,current,6294968,sol.replace epoch=5 class=b_dock id=2023 why=no_qualifying_plot,expanded
+live0534,61514,1,current,6301124,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,current,6312410,sol none epoch=5 n=1 budget=1 after=4033,expanded
+live0534,61514,1,current,6343190,build.queue b_guard_tower_middle e=5,expanded
+live0534,61514,1,current,6344216,sol none epoch=5 n=1 budget=1 after=3014,expanded
+live0534,61514,1,current,6362684,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,current,6376022,sol none epoch=5 n=1 budget=1 after=2054,expanded
+live0534,61514,1,current,6407828,sol none epoch=5 n=1 budget=1 after=3014,expanded
+live0534,61514,1,current,6418088,build.queue b_settlement e=0,expanded
+live0534,61514,1,current,6418088,next next.cmd build n=1 a=43 b=16778894 ids=5f0aac36 first=16777591 result=ok reason=none,expanded
+live0534,61514,1,current,6418088,build.start b_settlement,expanded
+live0534,61514,1,current,6424244,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,current,6439634,sol none epoch=5 n=1 budget=1 after=3056,expanded
+live0534,61514,1,current,6442712,next next.cmd build n=1 a=64 b=16778900 ids=950e2738 first=16778029 result=ok reason=none,expanded
+live0534,61514,1,current,6442712,build.start b_stable,expanded
+live0534,61514,1,current,6445790,next next.cmd build n=1 a=60 b=16778902 ids=790c6824 first=16777225 result=ok reason=none,expanded
+live0534,61514,1,current,6445790,build.start b_university,expanded
+live0534,61514,1,current,6457076,epoch.advance from=5 to=6 t=6457,expanded
+live0534,61514,1,current,6470414,build.queue b_university e=2,expanded
+live0534,61514,1,current,6470414,build.queue b_stable e=2,expanded
+live0534,61514,1,current,6473492,next next.cmd build n=1 a=60 b=16778906 ids=740c6045 first=16777218 result=ok reason=none,expanded
+live0534,61514,1,current,6473492,build.start b_university,expanded
+live0534,61514,1,current,6485804,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,current,6502220,build.queue b_university e=2,expanded
+live0534,61514,1,current,6547364,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,current,6608924,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,current,6670484,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",expanded
+live0534,61514,1,current,6674588,next next.cmd build n=1 a=43 b=16779028 ids=980c98f1 first=16777262 result=ok reason=none,expanded
+live0534,61514,1,current,6679718,next next.cmd build n=1 a=64 b=16779029 ids=dd0b7290 first=16777461 result=ok reason=none,expanded
+live0534,61514,1,current,6679718,build.start b_stable,expanded
+live0534,61514,1,current,6693056,build.queue b_stable e=2,expanded
+redo0534,62309,1,previous,6703316,build.queue b_guard_tower_middle e=5,expanded
+redo0534,62309,1,previous,6715628,build.queue b_dock e=1,expanded
+redo0534,62309,1,previous,6715628,build.queue b_dock e=1,expanded
+redo0534,62309,1,previous,6716654,next next.cmd build n=1 a=36 b=16779318 ids=cb0e7c3a first=16777947 result=ok reason=none,expanded
+redo0534,62309,1,previous,6716654,build.start b_dock,expanded
+redo0534,62309,1,previous,6925958,next next.cmd build n=1 a=463 b=16779462 ids=180ef571 first=16777902 result=ok reason=none,expanded
+redo0534,62309,1,previous,6925958,build.start b_guard_tower_middle,expanded
+redo0534,62309,1,previous,6925958,build.queue b_guard_tower_middle e=5,expanded
+redo0534,62309,1,previous,6932114,next next.cmd build n=1 a=463 b=16779467 ids=2d0f1680 first=16777797 result=ok reason=none,expanded
+redo0534,62309,1,previous,6932114,build.start b_guard_tower_middle,expanded
+redo0534,62309,1,previous,6957764,build.queue b_guard_tower_middle e=5,expanded
+redo0534,62309,1,current,6703316,build.queue b_guard_tower_middle e=5,expanded
+redo0534,62309,1,current,6715628,build.queue b_dock e=1,expanded
+redo0534,62309,1,current,6715628,build.queue b_dock e=1,expanded
+redo0534,62309,1,current,6716654,next next.cmd build n=1 a=36 b=16779318 ids=cb0e7c3a first=16777947 result=ok reason=none,expanded
+redo0534,62309,1,current,6716654,build.start b_dock,expanded
+redo0534,62309,1,current,6719732,build.drop b_dock reason=no_qualifying_plot,expanded
+redo0534,62309,1,current,6719732,sol.replace epoch=5 class=b_dock id=2023 why=no_qualifying_plot,expanded
+redo0534,62309,1,current,6831566,sol none epoch=5 n=1 budget=1 after=4033,expanded
+redo0534,62309,1,current,6922880,next next.cmd build n=1 a=463 b=16779461 ids=180ef571 first=16777902 result=ok reason=none,expanded
+redo0534,62309,1,current,6922880,build.start b_guard_tower_middle,expanded
+redo0534,62309,1,current,6925958,build.queue b_guard_tower_middle e=5,expanded
+redo0534,62309,1,current,6929036,next next.cmd build n=1 a=463 b=16779465 ids=2d0f1680 first=16777797 result=ok reason=none,expanded
+redo0534,62309,1,current,6929036,build.start b_guard_tower_middle,expanded
+redo0534,62309,1,current,6957764,build.queue b_guard_tower_middle e=5,expanded
+cover0535,61709,2,previous,7945289,build.queue b_house e=0,expanded
+cover0535,61709,2,previous,7948367,next next.cmd build n=1 a=37 b=33558267 ids=370c7003 first=33554452 result=ok reason=none,expanded
+cover0535,61709,2,previous,7948367,build.start b_house,expanded
+cover0535,61709,2,previous,7990604,epoch to=6,expanded
+cover0535,61709,2,previous,7991459,build.queue b_dock e=1,expanded
+cover0535,61709,2,previous,7991459,build.queue b_siege_factory e=3,expanded
+cover0535,61709,2,previous,7994537,next next.cmd build n=1 a=36 b=33558275 ids=690e51b9 first=33555142 result=ok reason=none,expanded
+cover0535,61709,2,previous,7994537,build.start b_dock,expanded
+cover0535,61709,2,previous,8000693,cp building.lost unit=b_dock id=33558275 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,expanded
+cover0535,61709,2,previous,8000693,next next.cmd delete n=1 a=0 b=0 ids=2bfb0db2 first=33558275 result=ok reason=none,expanded
+cover0535,61709,2,previous,8000693,"build.stalled b_dock at=37,40",expanded
+cover0535,61709,2,previous,8000693,next next.cmd build n=1 a=36 b=33558276 ids=390c7329 first=33554454 result=ok reason=none,expanded
+cover0535,61709,2,previous,8000693,build.start b_dock,expanded
+cover0535,61709,2,previous,8006849,cp building.lost unit=b_dock id=33558276 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,expanded
+cover0535,61709,2,previous,8006849,next next.cmd delete n=1 a=0 b=0 ids=26fb05d3 first=33558276 result=ok reason=none,expanded
+cover0535,61709,2,previous,8006849,"build.stalled b_dock at=37,40",expanded
+cover0535,61709,2,previous,8006849,next next.cmd build n=1 a=36 b=33558278 ids=360c6e70 first=33554453 result=ok reason=none,expanded
+cover0535,61709,2,previous,8006849,build.start b_dock,expanded
+cover0535,61709,2,previous,8068409,epoch.advance from=6 to=7 t=8068,expanded
+cover0535,61709,2,previous,8133047,build.queue b_house e=0,expanded
+cover0535,61709,2,previous,8136125,next next.cmd build n=1 a=37 b=33558313 ids=ba0d3e3c first=33555345 result=ok reason=none,expanded
+cover0535,61709,2,previous,8136125,build.start b_house,expanded
+cover0535,61709,2,previous,8296181,dock.stone scout,expanded
+cover0535,61709,2,previous,8374157,build.queue b_university e=2,expanded
+cover0535,61709,2,current,7945289,build.queue b_house e=0,expanded
+cover0535,61709,2,current,7948367,next next.cmd build n=1 a=37 b=33558267 ids=370c7003 first=33554452 result=ok reason=none,expanded
+cover0535,61709,2,current,7948367,build.start b_house,expanded
+cover0535,61709,2,current,7990604,epoch to=6,expanded
+cover0535,61709,2,current,7991459,build.queue b_dock e=1,expanded
+cover0535,61709,2,current,7991459,build.queue b_siege_factory e=3,expanded
+cover0535,61709,2,current,7994537,next next.cmd build n=1 a=36 b=33558275 ids=690e51b9 first=33555142 result=ok reason=none,expanded
+cover0535,61709,2,current,7994537,build.start b_dock,expanded
+cover0535,61709,2,current,8000693,cp building.lost unit=b_dock id=33558275 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,expanded
+cover0535,61709,2,current,8000693,next next.cmd delete n=1 a=0 b=0 ids=2bfb0db2 first=33558275 result=ok reason=none,expanded
+cover0535,61709,2,current,8000693,"build.stalled b_dock at=37,40",expanded
+cover0535,61709,2,current,8000693,next next.cmd build n=1 a=36 b=33558276 ids=390c7329 first=33554454 result=ok reason=none,expanded
+cover0535,61709,2,current,8000693,build.start b_dock,expanded
+cover0535,61709,2,current,8003771,build.drop b_siege_factory reason=no_qualifying_plot,expanded
+cover0535,61709,2,current,8003771,sol.replace epoch=6 class=b_siege_factory id=4033 why=no_qualifying_plot,expanded
+cover0535,61709,2,current,8006849,cp building.lost unit=b_dock id=33558276 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,expanded
+cover0535,61709,2,current,8006849,next next.cmd delete n=1 a=0 b=0 ids=26fb05d3 first=33558276 result=ok reason=none,expanded
+cover0535,61709,2,current,8006849,"build.stalled b_dock at=37,40",expanded
+cover0535,61709,2,current,8006849,next next.cmd build n=1 a=36 b=33558278 ids=360c6e70 first=33554453 result=ok reason=none,expanded
+cover0535,61709,2,current,8006849,build.start b_dock,expanded
+cover0535,61709,2,current,8025317,build.queue b_dock e=1,expanded
+cover0535,61709,2,current,8025317,sol retry epoch=6 n=1,expanded
+cover0535,61709,2,current,8028395,next next.cmd build n=1 a=36 b=33558287 ids=d70bd8e3 first=33554612 result=ok reason=none,expanded
+cover0535,61709,2,current,8028395,build.start b_dock,expanded
+cover0535,61709,2,current,8067383,epoch.advance from=6 to=7 t=8067,expanded
+cover0535,61709,2,current,8133047,build.queue b_house e=0,expanded
+cover0535,61709,2,current,8136125,next next.cmd build n=1 a=37 b=33558317 ids=ba0d3e3c first=33555345 result=ok reason=none,expanded
+cover0535,61709,2,current,8136125,build.start b_house,expanded
+cover0535,61709,2,current,8374157,build.queue b_university e=2,expanded
+cover0535,61714,1,previous,8632937,epoch to=5,expanded
+cover0535,61714,1,previous,8633222,build.queue b_dock e=1,expanded
+cover0535,61714,1,previous,8633222,build.queue b_dock e=1,expanded
+cover0535,61714,1,previous,8634248,next next.cmd build n=1 a=36 b=16781889 ids=f10d250c first=16778113 result=ok reason=none,expanded
+cover0535,61714,1,previous,8634248,build.start b_dock,expanded
+cover0535,61714,1,previous,8640404,cp building.lost unit=b_dock id=16781889 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,expanded
+cover0535,61714,1,previous,8640404,next next.cmd delete n=1 a=0 b=0 ids=30f5eccc first=16781889 result=ok reason=none,expanded
+cover0535,61714,1,previous,8640404,"build.stalled b_dock at=45,24",expanded
+cover0535,61714,1,previous,8640404,next next.cmd build n=1 a=36 b=16781893 ids=0b0ee0fa first=16777883 result=ok reason=none,expanded
+cover0535,61714,1,previous,8640404,build.start b_dock,expanded
+cover0535,61714,1,previous,8643482,cp building.lost unit=b_dock id=16781893 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,expanded
+cover0535,61714,1,previous,8643482,next next.cmd delete n=1 a=0 b=0 ids=2cf5e680 first=16781893 result=ok reason=none,expanded
+cover0535,61714,1,previous,8643482,"build.stalled b_dock at=45,24",expanded
+cover0535,61714,1,previous,8643482,next next.cmd build n=1 a=36 b=16781894 ids=470f3f6e first=16777823 result=ok reason=none,expanded
+cover0535,61714,1,previous,8643482,build.start b_dock,expanded
+cover0535,61714,1,previous,8685548,build.queue b_guard_tower_middle e=5,expanded
+cover0535,61714,1,previous,8705042,next next.cmd build n=1 a=463 b=16781939 ids=130a3492 first=16777635 result=ok reason=none,expanded
+cover0535,61714,1,previous,8705042,build.start b_guard_tower_middle,expanded
+cover0535,61714,1,previous,8717354,build.queue b_guard_tower_middle e=5,expanded
+cover0535,61714,1,current,8632937,epoch to=5,expanded
+cover0535,61714,1,current,8633222,build.queue b_dock e=1,expanded
+cover0535,61714,1,current,8633222,build.queue b_dock e=1,expanded
+cover0535,61714,1,current,8634248,next next.cmd build n=1 a=36 b=16781889 ids=f10d250c first=16778113 result=ok reason=none,expanded
+cover0535,61714,1,current,8634248,build.start b_dock,expanded
+cover0535,61714,1,current,8637326,build.drop b_dock reason=no_qualifying_plot,expanded
+cover0535,61714,1,current,8637326,sol.replace epoch=5 class=b_dock id=2023 why=no_qualifying_plot,expanded
+cover0535,61714,1,current,8640404,cp building.lost unit=b_dock id=16781889 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,expanded
+cover0535,61714,1,current,8640404,next next.cmd delete n=1 a=0 b=0 ids=30f5eccc first=16781889 result=ok reason=none,expanded
+cover0535,61714,1,current,8640404,"build.stalled b_dock at=45,24",expanded
+cover0535,61714,1,current,8640404,next next.cmd build n=1 a=36 b=16781893 ids=0b0ee0fa first=16777883 result=ok reason=none,expanded
+cover0535,61714,1,current,8640404,build.start b_dock,expanded
+cover0535,61714,1,current,8643482,cp building.lost unit=b_dock id=16781893 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,expanded
+cover0535,61714,1,current,8643482,next next.cmd delete n=1 a=0 b=0 ids=2cf5e680 first=16781893 result=ok reason=none,expanded
+cover0535,61714,1,current,8643482,"build.stalled b_dock at=45,24",expanded
+cover0535,61714,1,current,8643482,next next.cmd build n=1 a=36 b=16781894 ids=470f3f6e first=16777823 result=ok reason=none,expanded
+cover0535,61714,1,current,8643482,build.start b_dock,expanded
+cover0535,61714,1,current,8654768,sol none epoch=5 n=1 budget=1 after=4033,expanded
+cover0535,61714,1,current,8685548,build.queue b_guard_tower_middle e=5,expanded
+cover0535,61714,1,current,8686574,sol none epoch=5 n=1 budget=1 after=3014,expanded
+cover0535,61714,1,current,8705042,next next.cmd build n=1 a=463 b=16781939 ids=130a3492 first=16777635 result=ok reason=none,expanded
+cover0535,61714,1,current,8705042,build.start b_guard_tower_middle,expanded
+cover0535,61714,1,current,8717354,build.queue b_guard_tower_middle e=5,expanded
+cover0535,61714,1,current,8718380,sol none epoch=5 n=1 budget=1 after=3101,expanded
+cover0535,61714,1,current,8750186,sol none epoch=5 n=1 budget=1 after=4033,expanded
+cover0535,61714,1,current,8781992,sol none epoch=5 n=1 budget=1 after=3014,expanded
+cover0535,61714,1,current,8813798,sol none epoch=5 n=1 budget=1 after=3101,expanded
+cover0535,61714,1,current,8845604,sol none epoch=5 n=1 budget=1 after=4033,expanded
+cover0535,61714,1,current,8877410,sol none epoch=5 n=1 budget=1 after=3014,expanded
+cover0535,61714,1,current,8909216,sol none epoch=5 n=1 budget=1 after=3101,expanded
+cover0535,61714,1,current,8941022,sol none epoch=5 n=1 budget=1 after=4033,expanded
+cover0535,61714,1,current,8972828,sol none epoch=5 n=1 budget=1 after=3014,expanded
+cover0535,61714,1,current,9004634,sol none epoch=5 n=1 budget=1 after=3101,expanded
+cover0535,61714,1,current,9036440,sol none epoch=5 n=1 budget=1 after=4033,expanded
+twice0535,60910,1,previous,9305423,epoch to=6,recheck
+twice0535,60910,1,previous,9306278,build.queue b_dock e=1,recheck
+twice0535,60910,1,previous,9306278,build.queue b_dock e=1,recheck
+twice0535,60910,1,previous,9308330,next next.cmd build n=1 a=36 b=16786425 ids=f90b9ea4 first=16777353 result=ok reason=none,recheck
+twice0535,60910,1,previous,9308330,build.start b_dock,recheck
+twice0535,60910,1,previous,9366812,next next.cmd build n=1 a=463 b=16786436 ids=0f0bc146 first=16777383 result=ok reason=none,recheck
+twice0535,60910,1,previous,9366812,build.start b_guard_tower_middle,recheck
+twice0535,60910,1,previous,9387332,build.queue b_guard_tower_middle e=5,recheck
+twice0535,60910,1,previous,9450944,build.queue b_siege_factory e=3,recheck
+twice0535,60910,1,current,9305423,epoch to=6,recheck
+twice0535,60910,1,current,9306278,build.queue b_dock e=1,recheck
+twice0535,60910,1,current,9306278,build.queue b_dock e=1,recheck
+twice0535,60910,1,current,9308330,next next.cmd build n=1 a=36 b=16786425 ids=f90b9ea4 first=16777353 result=ok reason=none,recheck
+twice0535,60910,1,current,9308330,build.start b_dock,recheck
+twice0535,60910,1,current,9314486,build.drop b_dock reason=no_qualifying_plot,recheck
+twice0535,60910,1,current,9314486,sol.replace epoch=6 class=b_dock id=2023 why=no_qualifying_plot,recheck
+twice0535,60910,1,current,9324746,sol none epoch=6 n=1 budget=1 after=4033,recheck
+twice0535,60910,1,current,9356552,sol none epoch=6 n=1 budget=1 after=3101,recheck
+twice0535,60910,1,current,9388358,sol none epoch=6 n=1 budget=1 after=2023,recheck
+twice0535,60910,1,current,9420164,sol none epoch=6 n=1 budget=1 after=4033,recheck
+twice0535,60910,1,current,9450944,build.queue b_siege_factory e=3,recheck
+twice0535,60910,1,current,9451970,sol none epoch=6 n=1 budget=1 after=3101,recheck
+twice0535,60910,1,current,9474542,next next.cmd build n=1 a=463 b=16786441 ids=0f0bc146 first=16777383 result=ok reason=none,recheck
+twice0535,60910,1,current,9474542,build.start b_guard_tower_middle,recheck
+twice0535,60910,1,current,9482750,build.queue b_guard_tower_middle e=5,recheck
+twice0535,60910,1,current,9483776,sol none epoch=6 n=1 budget=1 after=2023,recheck
+twice0535,60910,1,current,9515582,sol none epoch=6 n=1 budget=1 after=4033,recheck
+twice0535,60910,1,current,9547388,sol none epoch=6 n=1 budget=1 after=3101,recheck
+twice0535,60910,1,current,9579194,sol none epoch=6 n=1 budget=1 after=2023,recheck
+twice0535,60910,1,current,9611000,sol none epoch=6 n=1 budget=1 after=4033,recheck
+twice0535,60910,1,current,9642806,sol none epoch=6 n=1 budget=1 after=3101,recheck
+twice0535,60910,1,current,9674612,sol none epoch=6 n=1 budget=1 after=2023,recheck
+twice0535,60910,1,current,9706418,sol none epoch=6 n=1 budget=1 after=4033,recheck
+twice0535,60924,1,previous,8489753,epoch to=6,recheck
+twice0535,60924,1,previous,8532674,build.queue b_dock e=1,recheck
+twice0535,60924,1,previous,8532674,build.queue b_dock e=1,recheck
+twice0535,60924,1,previous,8535752,next next.cmd build n=1 a=36 b=16780706 ids=250a50e8 first=16777661 result=ok reason=none,recheck
+twice0535,60924,1,previous,8535752,build.start b_dock,recheck
+twice0535,60924,1,current,8489753,epoch to=6,recheck
+twice0535,60924,1,current,8532674,build.queue b_dock e=1,recheck
+twice0535,60924,1,current,8532674,build.queue b_dock e=1,recheck
+twice0535,60924,1,current,8535752,next next.cmd build n=1 a=36 b=16780706 ids=250a50e8 first=16777661 result=ok reason=none,recheck
+twice0535,60924,1,current,8535752,build.start b_dock,recheck
+twice0535,60924,1,current,8541908,build.drop b_dock reason=no_qualifying_plot,recheck
+twice0535,60924,1,current,8541908,sol.replace epoch=6 class=b_dock id=2023 why=no_qualifying_plot,recheck
+twice0535,60924,1,current,8571662,sol none epoch=6 n=1 budget=1 after=4033,recheck
+twice0535,60924,1,current,8635274,build.queue b_fortress e=2,recheck
+twice0535,60924,1,current,8635274,sol retry epoch=6 n=1,recheck
+twice0535,60924,1,current,8637326,next next.cmd build n=1 a=672 b=16780733 ids=bf09b056 first=16777687 result=ok reason=none,recheck
+twice0535,60924,1,current,8637326,build.start b_fortress,recheck
+twice0535,60924,1,current,8685548,epoch.advance from=6 to=7 t=8685,recheck
+again0535,61709,2,previous,7945289,build.queue b_house e=0,recheck
+again0535,61709,2,previous,7948367,next next.cmd build n=1 a=37 b=33558267 ids=370c7003 first=33554452 result=ok reason=none,recheck
+again0535,61709,2,previous,7948367,build.start b_house,recheck
+again0535,61709,2,previous,7990604,epoch to=6,recheck
+again0535,61709,2,previous,7991459,build.queue b_dock e=1,recheck
+again0535,61709,2,previous,7991459,build.queue b_siege_factory e=3,recheck
+again0535,61709,2,previous,7994537,next next.cmd build n=1 a=36 b=33558275 ids=690e51b9 first=33555142 result=ok reason=none,recheck
+again0535,61709,2,previous,7994537,build.start b_dock,recheck
+again0535,61709,2,previous,8000693,cp building.lost unit=b_dock id=33558275 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,recheck
+again0535,61709,2,previous,8000693,next next.cmd delete n=1 a=0 b=0 ids=2bfb0db2 first=33558275 result=ok reason=none,recheck
+again0535,61709,2,previous,8000693,"build.stalled b_dock at=37,40",recheck
+again0535,61709,2,previous,8000693,next next.cmd build n=1 a=36 b=33558276 ids=390c7329 first=33554454 result=ok reason=none,recheck
+again0535,61709,2,previous,8000693,build.start b_dock,recheck
+again0535,61709,2,previous,8006849,cp building.lost unit=b_dock id=33558276 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,recheck
+again0535,61709,2,previous,8006849,next next.cmd delete n=1 a=0 b=0 ids=26fb05d3 first=33558276 result=ok reason=none,recheck
+again0535,61709,2,previous,8006849,"build.stalled b_dock at=37,40",recheck
+again0535,61709,2,previous,8006849,next next.cmd build n=1 a=36 b=33558278 ids=360c6e70 first=33554453 result=ok reason=none,recheck
+again0535,61709,2,previous,8006849,build.start b_dock,recheck
+again0535,61709,2,previous,8068409,epoch.advance from=6 to=7 t=8068,recheck
+again0535,61709,2,previous,8133047,build.queue b_house e=0,recheck
+again0535,61709,2,previous,8136125,next next.cmd build n=1 a=37 b=33558313 ids=ba0d3e3c first=33555345 result=ok reason=none,recheck
+again0535,61709,2,previous,8136125,build.start b_house,recheck
+again0535,61709,2,previous,8296181,dock.stone scout,recheck
+again0535,61709,2,previous,8374157,build.queue b_university e=2,recheck
+again0535,61709,2,current,7945289,build.queue b_house e=0,recheck
+again0535,61709,2,current,7948367,next next.cmd build n=1 a=37 b=33558267 ids=370c7003 first=33554452 result=ok reason=none,recheck
+again0535,61709,2,current,7948367,build.start b_house,recheck
+again0535,61709,2,current,7990604,epoch to=6,recheck
+again0535,61709,2,current,7991459,build.queue b_dock e=1,recheck
+again0535,61709,2,current,7991459,build.queue b_siege_factory e=3,recheck
+again0535,61709,2,current,7994537,next next.cmd build n=1 a=36 b=33558275 ids=690e51b9 first=33555142 result=ok reason=none,recheck
+again0535,61709,2,current,7994537,build.start b_dock,recheck
+again0535,61709,2,current,8000693,cp building.lost unit=b_dock id=33558275 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,recheck
+again0535,61709,2,current,8000693,next next.cmd delete n=1 a=0 b=0 ids=2bfb0db2 first=33558275 result=ok reason=none,recheck
+again0535,61709,2,current,8000693,"build.stalled b_dock at=37,40",recheck
+again0535,61709,2,current,8000693,next next.cmd build n=1 a=36 b=33558276 ids=390c7329 first=33554454 result=ok reason=none,recheck
+again0535,61709,2,current,8000693,build.start b_dock,recheck
+again0535,61709,2,current,8006849,cp building.lost unit=b_dock id=33558276 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,recheck
+again0535,61709,2,current,8006849,next next.cmd delete n=1 a=0 b=0 ids=26fb05d3 first=33558276 result=ok reason=none,recheck
+again0535,61709,2,current,8006849,"build.stalled b_dock at=37,40",recheck
+again0535,61709,2,current,8006849,next next.cmd build n=1 a=36 b=33558278 ids=360c6e70 first=33554453 result=ok reason=none,recheck
+again0535,61709,2,current,8006849,build.start b_dock,recheck
+again0535,61709,2,current,8009927,build.drop b_siege_factory reason=no_qualifying_plot,recheck
+again0535,61709,2,current,8009927,sol.replace epoch=6 class=b_siege_factory id=4033 why=no_qualifying_plot,recheck
+again0535,61709,2,current,8025317,build.queue b_dock e=1,recheck
+again0535,61709,2,current,8025317,sol retry epoch=6 n=1,recheck
+again0535,61709,2,current,8028395,next next.cmd build n=1 a=36 b=33558287 ids=d70bd8e3 first=33554612 result=ok reason=none,recheck
+again0535,61709,2,current,8028395,build.start b_dock,recheck
+again0535,61709,2,current,8067383,epoch.advance from=6 to=7 t=8067,recheck
+again0535,61709,2,current,8133047,build.queue b_house e=0,recheck
+again0535,61709,2,current,8136125,next next.cmd build n=1 a=37 b=33558317 ids=ba0d3e3c first=33555345 result=ok reason=none,recheck
+again0535,61709,2,current,8136125,build.start b_house,recheck
+again0535,61709,2,current,8374157,build.queue b_university e=2,recheck
+again0535,61714,1,previous,8632937,epoch to=5,recheck
+again0535,61714,1,previous,8633222,build.queue b_dock e=1,recheck
+again0535,61714,1,previous,8633222,build.queue b_dock e=1,recheck
+again0535,61714,1,previous,8634248,next next.cmd build n=1 a=36 b=16781889 ids=f10d250c first=16778113 result=ok reason=none,recheck
+again0535,61714,1,previous,8634248,build.start b_dock,recheck
+again0535,61714,1,previous,8640404,cp building.lost unit=b_dock id=16781889 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,recheck
+again0535,61714,1,previous,8640404,next next.cmd delete n=1 a=0 b=0 ids=30f5eccc first=16781889 result=ok reason=none,recheck
+again0535,61714,1,previous,8640404,"build.stalled b_dock at=45,24",recheck
+again0535,61714,1,previous,8640404,next next.cmd build n=1 a=36 b=16781893 ids=0b0ee0fa first=16777883 result=ok reason=none,recheck
+again0535,61714,1,previous,8640404,build.start b_dock,recheck
+again0535,61714,1,previous,8643482,cp building.lost unit=b_dock id=16781893 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,recheck
+again0535,61714,1,previous,8643482,next next.cmd delete n=1 a=0 b=0 ids=2cf5e680 first=16781893 result=ok reason=none,recheck
+again0535,61714,1,previous,8643482,"build.stalled b_dock at=45,24",recheck
+again0535,61714,1,previous,8643482,next next.cmd build n=1 a=36 b=16781894 ids=470f3f6e first=16777823 result=ok reason=none,recheck
+again0535,61714,1,previous,8643482,build.start b_dock,recheck
+again0535,61714,1,previous,8685548,build.queue b_guard_tower_middle e=5,recheck
+again0535,61714,1,previous,8705042,next next.cmd build n=1 a=463 b=16781939 ids=130a3492 first=16777635 result=ok reason=none,recheck
+again0535,61714,1,previous,8705042,build.start b_guard_tower_middle,recheck
+again0535,61714,1,previous,8717354,build.queue b_guard_tower_middle e=5,recheck
+again0535,61714,1,current,8632937,epoch to=5,recheck
+again0535,61714,1,current,8633222,build.queue b_dock e=1,recheck
+again0535,61714,1,current,8633222,build.queue b_dock e=1,recheck
+again0535,61714,1,current,8634248,next next.cmd build n=1 a=36 b=16781889 ids=f10d250c first=16778113 result=ok reason=none,recheck
+again0535,61714,1,current,8634248,build.start b_dock,recheck
+again0535,61714,1,current,8640404,cp building.lost unit=b_dock id=16781889 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,recheck
+again0535,61714,1,current,8640404,next next.cmd delete n=1 a=0 b=0 ids=30f5eccc first=16781889 result=ok reason=none,recheck
+again0535,61714,1,current,8640404,"build.stalled b_dock at=45,24",recheck
+again0535,61714,1,current,8640404,next next.cmd build n=1 a=36 b=16781893 ids=0b0ee0fa first=16777883 result=ok reason=none,recheck
+again0535,61714,1,current,8640404,build.start b_dock,recheck
+again0535,61714,1,current,8643482,cp building.lost unit=b_dock id=16781893 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,recheck
+again0535,61714,1,current,8643482,next next.cmd delete n=1 a=0 b=0 ids=2cf5e680 first=16781893 result=ok reason=none,recheck
+again0535,61714,1,current,8643482,"build.stalled b_dock at=45,24",recheck
+again0535,61714,1,current,8643482,next next.cmd build n=1 a=36 b=16781894 ids=470f3f6e first=16777823 result=ok reason=none,recheck
+again0535,61714,1,current,8643482,build.start b_dock,recheck
+again0535,61714,1,current,8646560,build.drop b_dock reason=no_qualifying_plot,recheck
+again0535,61714,1,current,8646560,sol.replace epoch=5 class=b_dock id=2023 why=no_qualifying_plot,recheck
+again0535,61714,1,current,8654768,sol none epoch=5 n=1 budget=1 after=4033,recheck
+again0535,61714,1,current,8685548,build.queue b_guard_tower_middle e=5,recheck
+again0535,61714,1,current,8686574,sol none epoch=5 n=1 budget=1 after=3014,recheck
+again0535,61714,1,current,8708120,next next.cmd build n=1 a=463 b=16781939 ids=7f0c7196 first=16777239 result=ok reason=none,recheck
+again0535,61714,1,current,8708120,build.start b_guard_tower_middle,recheck
+again0535,61714,1,current,8717354,build.queue b_guard_tower_middle e=5,recheck
+again0535,61714,1,current,8718380,sol none epoch=5 n=1 budget=1 after=3101,recheck
+again0535,61714,1,current,8750186,sol none epoch=5 n=1 budget=1 after=4033,recheck
+again0535,61714,1,current,8781992,sol none epoch=5 n=1 budget=1 after=3014,recheck
+again0535,61714,1,current,8813798,sol none epoch=5 n=1 budget=1 after=3101,recheck
+again0535,61714,1,current,8845604,sol none epoch=5 n=1 budget=1 after=4033,recheck
+again0535,61714,1,current,8877410,sol none epoch=5 n=1 budget=1 after=3014,recheck
+again0535,61714,1,current,8909216,sol none epoch=5 n=1 budget=1 after=3101,recheck
+again0535,61714,1,current,8941022,sol none epoch=5 n=1 budget=1 after=4033,recheck
+again0535,61714,1,current,8972828,sol none epoch=5 n=1 budget=1 after=3014,recheck
+again0535,61714,1,current,9004634,sol none epoch=5 n=1 budget=1 after=3101,recheck
+again0535,61714,1,current,9036440,sol none epoch=5 n=1 budget=1 after=4033,recheck
+check0535,61514,1,previous,6213914,build.queue b_house e=0,recheck
+check0535,61514,1,previous,6218018,next next.cmd build n=1 a=37 b=16778848 ids=790c6824 first=16777225 result=ok reason=none,recheck
+check0535,61514,1,previous,6218018,build.start b_house,recheck
+check0535,61514,1,previous,6239564,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,previous,6282371,epoch to=5,recheck
+check0535,61514,1,previous,6282656,build.queue b_dock e=1,recheck
+check0535,61514,1,previous,6282656,build.queue b_dock e=1,recheck
+check0535,61514,1,previous,6285734,next next.cmd build n=1 a=36 b=16778853 ids=fd0ba4f0 first=16777365 result=ok reason=none,recheck
+check0535,61514,1,previous,6285734,build.start b_dock,recheck
+check0535,61514,1,previous,6301124,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,previous,6343190,build.queue b_guard_tower_middle e=5,recheck
+check0535,61514,1,previous,6362684,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,previous,6418088,build.queue b_settlement e=0,recheck
+check0535,61514,1,previous,6418088,next next.cmd build n=1 a=43 b=16778894 ids=5f0aac36 first=16777591 result=ok reason=none,recheck
+check0535,61514,1,previous,6418088,build.start b_settlement,recheck
+check0535,61514,1,previous,6424244,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,previous,6442712,next next.cmd build n=1 a=64 b=16778900 ids=950e2738 first=16778029 result=ok reason=none,recheck
+check0535,61514,1,previous,6442712,build.start b_stable,recheck
+check0535,61514,1,previous,6445790,next next.cmd build n=1 a=60 b=16778902 ids=790c6824 first=16777225 result=ok reason=none,recheck
+check0535,61514,1,previous,6445790,build.start b_university,recheck
+check0535,61514,1,previous,6457076,epoch.advance from=5 to=6 t=6457,recheck
+check0535,61514,1,previous,6470414,build.queue b_university e=2,recheck
+check0535,61514,1,previous,6470414,build.queue b_stable e=2,recheck
+check0535,61514,1,previous,6473492,next next.cmd build n=1 a=60 b=16778906 ids=740c6045 first=16777218 result=ok reason=none,recheck
+check0535,61514,1,previous,6473492,build.start b_university,recheck
+check0535,61514,1,previous,6485804,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,previous,6502220,build.queue b_university e=2,recheck
+check0535,61514,1,previous,6531974,next next.cmd build n=1 a=36 b=16778943 ids=1d0a4450 first=16777653 result=ok reason=none,recheck
+check0535,61514,1,previous,6531974,build.start b_dock,recheck
+check0535,61514,1,previous,6547364,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,previous,6608924,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,previous,6670484,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,previous,6678692,next next.cmd build n=1 a=43 b=16779030 ids=390d9664 first=16778057 result=ok reason=none,recheck
+check0535,61514,1,previous,6679718,next next.cmd build n=1 a=64 b=16779031 ids=dd0b7290 first=16777461 result=ok reason=none,recheck
+check0535,61514,1,previous,6679718,build.start b_stable,recheck
+check0535,61514,1,previous,6693056,build.queue b_stable e=2,recheck
+check0535,61514,1,current,6213914,build.queue b_house e=0,recheck
+check0535,61514,1,current,6218018,next next.cmd build n=1 a=37 b=16778848 ids=790c6824 first=16777225 result=ok reason=none,recheck
+check0535,61514,1,current,6218018,build.start b_house,recheck
+check0535,61514,1,current,6239564,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,current,6282371,epoch to=5,recheck
+check0535,61514,1,current,6282656,build.queue b_dock e=1,recheck
+check0535,61514,1,current,6282656,build.queue b_dock e=1,recheck
+check0535,61514,1,current,6285734,next next.cmd build n=1 a=36 b=16778853 ids=fd0ba4f0 first=16777365 result=ok reason=none,recheck
+check0535,61514,1,current,6285734,build.start b_dock,recheck
+check0535,61514,1,current,6298046,build.drop b_dock reason=no_qualifying_plot,recheck
+check0535,61514,1,current,6298046,sol.replace epoch=5 class=b_dock id=2023 why=no_qualifying_plot,recheck
+check0535,61514,1,current,6301124,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,current,6312410,sol none epoch=5 n=1 budget=1 after=4033,recheck
+check0535,61514,1,current,6343190,build.queue b_guard_tower_middle e=5,recheck
+check0535,61514,1,current,6344216,sol none epoch=5 n=1 budget=1 after=3014,recheck
+check0535,61514,1,current,6362684,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,current,6376022,sol none epoch=5 n=1 budget=1 after=2054,recheck
+check0535,61514,1,current,6407828,sol none epoch=5 n=1 budget=1 after=3014,recheck
+check0535,61514,1,current,6418088,build.queue b_settlement e=0,recheck
+check0535,61514,1,current,6418088,next next.cmd build n=1 a=43 b=16778894 ids=5f0aac36 first=16777591 result=ok reason=none,recheck
+check0535,61514,1,current,6418088,build.start b_settlement,recheck
+check0535,61514,1,current,6424244,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,current,6439634,sol none epoch=5 n=1 budget=1 after=3056,recheck
+check0535,61514,1,current,6442712,next next.cmd build n=1 a=64 b=16778900 ids=950e2738 first=16778029 result=ok reason=none,recheck
+check0535,61514,1,current,6442712,build.start b_stable,recheck
+check0535,61514,1,current,6445790,next next.cmd build n=1 a=60 b=16778902 ids=790c6824 first=16777225 result=ok reason=none,recheck
+check0535,61514,1,current,6445790,build.start b_university,recheck
+check0535,61514,1,current,6457076,epoch.advance from=5 to=6 t=6457,recheck
+check0535,61514,1,current,6470414,build.queue b_university e=2,recheck
+check0535,61514,1,current,6470414,build.queue b_stable e=2,recheck
+check0535,61514,1,current,6473492,next next.cmd build n=1 a=60 b=16778906 ids=740c6045 first=16777218 result=ok reason=none,recheck
+check0535,61514,1,current,6473492,build.start b_university,recheck
+check0535,61514,1,current,6485804,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,current,6502220,build.queue b_university e=2,recheck
+check0535,61514,1,current,6547364,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,current,6608924,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,current,6670484,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",recheck
+check0535,61514,1,current,6674588,next next.cmd build n=1 a=43 b=16779028 ids=980c98f1 first=16777262 result=ok reason=none,recheck
+check0535,61514,1,current,6679718,next next.cmd build n=1 a=64 b=16779029 ids=dd0b7290 first=16777461 result=ok reason=none,recheck
+check0535,61514,1,current,6679718,build.start b_stable,recheck
+check0535,61514,1,current,6693056,build.queue b_stable e=2,recheck
+ring0535,62309,1,previous,6703316,build.queue b_guard_tower_middle e=5,recheck
+ring0535,62309,1,previous,6715628,build.queue b_dock e=1,recheck
+ring0535,62309,1,previous,6715628,build.queue b_dock e=1,recheck
+ring0535,62309,1,previous,6716654,next next.cmd build n=1 a=36 b=16779318 ids=cb0e7c3a first=16777947 result=ok reason=none,recheck
+ring0535,62309,1,previous,6716654,build.start b_dock,recheck
+ring0535,62309,1,previous,6925958,next next.cmd build n=1 a=463 b=16779462 ids=180ef571 first=16777902 result=ok reason=none,recheck
+ring0535,62309,1,previous,6925958,build.start b_guard_tower_middle,recheck
+ring0535,62309,1,previous,6925958,build.queue b_guard_tower_middle e=5,recheck
+ring0535,62309,1,previous,6932114,next next.cmd build n=1 a=463 b=16779467 ids=2d0f1680 first=16777797 result=ok reason=none,recheck
+ring0535,62309,1,previous,6932114,build.start b_guard_tower_middle,recheck
+ring0535,62309,1,previous,6957764,build.queue b_guard_tower_middle e=5,recheck
+ring0535,62309,1,current,6703316,build.queue b_guard_tower_middle e=5,recheck
+ring0535,62309,1,current,6715628,build.queue b_dock e=1,recheck
+ring0535,62309,1,current,6715628,build.queue b_dock e=1,recheck
+ring0535,62309,1,current,6716654,next next.cmd build n=1 a=36 b=16779318 ids=cb0e7c3a first=16777947 result=ok reason=none,recheck
+ring0535,62309,1,current,6716654,build.start b_dock,recheck
+ring0535,62309,1,current,6728966,build.drop b_dock reason=no_qualifying_plot,recheck
+ring0535,62309,1,current,6728966,sol.replace epoch=5 class=b_dock id=2023 why=no_qualifying_plot,recheck
+ring0535,62309,1,current,6831566,sol none epoch=5 n=1 budget=1 after=4033,recheck
+ring0535,62309,1,current,6919802,next next.cmd build n=1 a=463 b=16779460 ids=180ef571 first=16777902 result=ok reason=none,recheck
+ring0535,62309,1,current,6919802,build.start b_guard_tower_middle,recheck
+ring0535,62309,1,current,6925958,build.queue b_guard_tower_middle e=5,recheck
+ring0535,62309,1,current,6932114,next next.cmd build n=1 a=463 b=16779468 ids=2d0f1680 first=16777797 result=ok reason=none,recheck
+ring0535,62309,1,current,6932114,build.start b_guard_tower_middle,recheck
+ring0535,62309,1,current,6957764,build.queue b_guard_tower_middle e=5,recheck
+dock0547,60910,1,previous,6328826,build.queue b_dock e=1,lifecycle
+dock0547,60910,1,previous,6328826,build.queue b_dock e=1,lifecycle
+dock0547,60910,1,previous,6331904,next next.cmd build n=1 a=36 b=16782105 ids=0e0bbfb3 first=16777380 result=ok reason=none,lifecycle
+dock0547,60910,1,previous,6331904,build.start b_dock,lifecycle
+dock0547,60910,1,previous,6334982,next next.cmd build n=1 a=36 b=16782106 ids=a20ca8af first=16777264 result=ok reason=none,lifecycle
+dock0547,60910,1,previous,6334982,build.start b_dock,lifecycle
+dock0547,60910,1,previous,6338060,cp building.lost unit=b_dock id=16782106 cls=36 x=16 y=63 d=12 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+dock0547,60910,1,previous,6338060,next next.cmd delete n=1 a=0 b=0 ids=8bf4e90d first=16782106 result=ok reason=none,lifecycle
+dock0547,60910,1,previous,6338060,"build.stalled b_dock at=16,63",lifecycle
+dock0547,60910,1,previous,6338060,next next.cmd build n=1 a=36 b=16782107 ids=d10e85ac first=16777953 result=ok reason=none,lifecycle
+dock0547,60910,1,previous,6338060,build.start b_dock,lifecycle
+dock0547,60910,1,previous,6338174,cp building.lost unit=b_dock id=16782107 cls=36 x=16 y=63 d=12 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+dock0547,60910,1,previous,6341138,"dock.missing id=16782107 at=16,63",lifecycle
+dock0547,60910,1,previous,6467336,next next.cmd build n=1 a=462 b=16782460 ids=e20b7a6f first=16777456 result=ok reason=none,lifecycle
+dock0547,60910,1,previous,6467336,build.start b_guard_tower_bronze,lifecycle
+dock0547,60910,1,previous,6492986,build.queue b_guard_tower_bronze e=3,lifecycle
+dock0547,60910,1,previous,6744356,next next.cmd build n=1 a=462 b=16783358 ids=490c1c94 first=16777305 result=ok reason=none,lifecycle
+dock0547,60910,1,previous,6744356,build.start b_guard_tower_bronze,lifecycle
+dock0547,60910,1,previous,6747434,build.queue b_guard_tower_bronze e=3,lifecycle
+dock0547,60910,1,current,6328826,build.queue b_dock e=1,lifecycle
+dock0547,60910,1,current,6328826,build.queue b_dock e=1,lifecycle
+dock0547,60910,1,current,6331904,next next.cmd build n=1 a=36 b=16782105 ids=0e0bbfb3 first=16777380 result=ok reason=none,lifecycle
+dock0547,60910,1,current,6331904,build.start b_dock,lifecycle
+dock0547,60910,1,current,6334982,next next.cmd build n=1 a=36 b=16782106 ids=a20ca8af first=16777264 result=ok reason=none,lifecycle
+dock0547,60910,1,current,6334982,build.start b_dock,lifecycle
+dock0547,60910,1,current,6338060,cp building.lost unit=b_dock id=16782106 cls=36 x=16 y=63 d=12 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+dock0547,60910,1,current,6338060,next next.cmd delete n=1 a=0 b=0 ids=8bf4e90d first=16782106 result=ok reason=none,lifecycle
+dock0547,60910,1,current,6338060,"build.stalled b_dock at=16,63",lifecycle
+dock0547,60910,1,current,6338060,next next.cmd build n=1 a=36 b=16782107 ids=d10e85ac first=16777953 result=ok reason=none,lifecycle
+dock0547,60910,1,current,6338060,build.start b_dock,lifecycle
+dock0547,60910,1,current,6338174,cp building.lost unit=b_dock id=16782107 cls=36 x=16 y=63 d=12 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+dock0547,60910,1,current,6341138,"dock.missing id=16782107 at=16,63",lifecycle
+dock0547,60910,1,current,6341138,sol.replace epoch=4 class=b_dock id=2023 why=lost_foundation,lifecycle
+dock0547,60910,1,current,6366788,build.queue b_dock e=1,lifecycle
+dock0547,60910,1,current,6366788,sol retry epoch=4 n=1,lifecycle
+dock0547,60910,1,current,6368840,next next.cmd build n=1 a=36 b=16782142 ids=d40b6465 first=16777442 result=ok reason=none,lifecycle
+dock0547,60910,1,current,6368840,build.start b_dock,lifecycle
+dock0547,60910,1,current,6429374,epoch.advance from=4 to=5 t=6429,lifecycle
+dock0547,60910,1,current,6467336,next next.cmd build n=1 a=462 b=16782394 ids=0d0bbe20 first=16777381 result=ok reason=none,lifecycle
+dock0547,60910,1,current,6467336,build.start b_guard_tower_bronze,lifecycle
+dock0547,60910,1,current,6492986,build.queue b_guard_tower_bronze e=3,lifecycle
+dock0547,60910,1,current,6719732,next next.cmd build n=1 a=462 b=16782990 ids=490c1c94 first=16777305 result=ok reason=none,lifecycle
+dock0547,60910,1,current,6719732,build.start b_guard_tower_bronze,lifecycle
+dock0547,60910,1,current,6747434,build.queue b_guard_tower_bronze e=3,lifecycle
+dock0547,60924,1,previous,8489753,epoch to=6,lifecycle
+dock0547,60924,1,previous,8532674,build.queue b_dock e=1,lifecycle
+dock0547,60924,1,previous,8532674,build.queue b_dock e=1,lifecycle
+dock0547,60924,1,previous,8535752,next next.cmd build n=1 a=36 b=16780706 ids=250a50e8 first=16777661 result=ok reason=none,lifecycle
+dock0547,60924,1,previous,8535752,build.start b_dock,lifecycle
+dock0547,60924,1,current,8489753,epoch to=6,lifecycle
+dock0547,60924,1,current,8532674,build.queue b_dock e=1,lifecycle
+dock0547,60924,1,current,8532674,build.queue b_dock e=1,lifecycle
+dock0547,60924,1,current,8535752,next next.cmd build n=1 a=36 b=16780706 ids=250a50e8 first=16777661 result=ok reason=none,lifecycle
+dock0547,60924,1,current,8535752,build.start b_dock,lifecycle
+dock0547,60924,1,current,8541908,build.drop b_dock reason=no_qualifying_plot,lifecycle
+dock0547,60924,1,current,8541908,sol.replace epoch=6 class=b_dock id=2023 why=no_qualifying_plot,lifecycle
+dock0547,60924,1,current,8571662,sol none epoch=6 n=1 budget=1 after=4033,lifecycle
+dock0547,60924,1,current,8635274,build.queue b_fortress e=2,lifecycle
+dock0547,60924,1,current,8635274,sol retry epoch=6 n=1,lifecycle
+dock0547,60924,1,current,8637326,next next.cmd build n=1 a=672 b=16780733 ids=bf09b056 first=16777687 result=ok reason=none,lifecycle
+dock0547,60924,1,current,8637326,build.start b_fortress,lifecycle
+dock0547,60924,1,current,8685548,epoch.advance from=6 to=7 t=8685,lifecycle
+stalls0547,61709,2,previous,7945289,build.queue b_house e=0,lifecycle
+stalls0547,61709,2,previous,7948367,next next.cmd build n=1 a=37 b=33558267 ids=370c7003 first=33554452 result=ok reason=none,lifecycle
+stalls0547,61709,2,previous,7948367,build.start b_house,lifecycle
+stalls0547,61709,2,previous,7990604,epoch to=6,lifecycle
+stalls0547,61709,2,previous,7991459,build.queue b_dock e=1,lifecycle
+stalls0547,61709,2,previous,7991459,build.queue b_siege_factory e=3,lifecycle
+stalls0547,61709,2,previous,7994537,next next.cmd build n=1 a=36 b=33558275 ids=690e51b9 first=33555142 result=ok reason=none,lifecycle
+stalls0547,61709,2,previous,7994537,build.start b_dock,lifecycle
+stalls0547,61709,2,previous,8000693,cp building.lost unit=b_dock id=33558275 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+stalls0547,61709,2,previous,8000693,next next.cmd delete n=1 a=0 b=0 ids=2bfb0db2 first=33558275 result=ok reason=none,lifecycle
+stalls0547,61709,2,previous,8000693,"build.stalled b_dock at=37,40",lifecycle
+stalls0547,61709,2,previous,8000693,next next.cmd build n=1 a=36 b=33558276 ids=390c7329 first=33554454 result=ok reason=none,lifecycle
+stalls0547,61709,2,previous,8000693,build.start b_dock,lifecycle
+stalls0547,61709,2,previous,8006849,cp building.lost unit=b_dock id=33558276 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+stalls0547,61709,2,previous,8006849,next next.cmd delete n=1 a=0 b=0 ids=26fb05d3 first=33558276 result=ok reason=none,lifecycle
+stalls0547,61709,2,previous,8006849,"build.stalled b_dock at=37,40",lifecycle
+stalls0547,61709,2,previous,8006849,next next.cmd build n=1 a=36 b=33558278 ids=360c6e70 first=33554453 result=ok reason=none,lifecycle
+stalls0547,61709,2,previous,8006849,build.start b_dock,lifecycle
+stalls0547,61709,2,previous,8068409,epoch.advance from=6 to=7 t=8068,lifecycle
+stalls0547,61709,2,previous,8133047,build.queue b_house e=0,lifecycle
+stalls0547,61709,2,previous,8136125,next next.cmd build n=1 a=37 b=33558313 ids=ba0d3e3c first=33555345 result=ok reason=none,lifecycle
+stalls0547,61709,2,previous,8136125,build.start b_house,lifecycle
+stalls0547,61709,2,previous,8296181,dock.stone scout,lifecycle
+stalls0547,61709,2,previous,8374157,build.queue b_university e=2,lifecycle
+stalls0547,61709,2,current,7945289,build.queue b_house e=0,lifecycle
+stalls0547,61709,2,current,7948367,next next.cmd build n=1 a=37 b=33558267 ids=370c7003 first=33554452 result=ok reason=none,lifecycle
+stalls0547,61709,2,current,7948367,build.start b_house,lifecycle
+stalls0547,61709,2,current,7990604,epoch to=6,lifecycle
+stalls0547,61709,2,current,7991459,build.queue b_dock e=1,lifecycle
+stalls0547,61709,2,current,7991459,build.queue b_siege_factory e=3,lifecycle
+stalls0547,61709,2,current,7994537,next next.cmd build n=1 a=36 b=33558275 ids=690e51b9 first=33555142 result=ok reason=none,lifecycle
+stalls0547,61709,2,current,7994537,build.start b_dock,lifecycle
+stalls0547,61709,2,current,8000693,cp building.lost unit=b_dock id=33558275 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+stalls0547,61709,2,current,8000693,next next.cmd delete n=1 a=0 b=0 ids=2bfb0db2 first=33558275 result=ok reason=none,lifecycle
+stalls0547,61709,2,current,8000693,"build.stalled b_dock at=37,40",lifecycle
+stalls0547,61709,2,current,8000693,next next.cmd build n=1 a=36 b=33558276 ids=390c7329 first=33554454 result=ok reason=none,lifecycle
+stalls0547,61709,2,current,8000693,build.start b_dock,lifecycle
+stalls0547,61709,2,current,8006849,cp building.lost unit=b_dock id=33558276 cls=36 x=37 y=40 d=17 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+stalls0547,61709,2,current,8006849,next next.cmd delete n=1 a=0 b=0 ids=26fb05d3 first=33558276 result=ok reason=none,lifecycle
+stalls0547,61709,2,current,8006849,"build.stalled b_dock at=37,40",lifecycle
+stalls0547,61709,2,current,8006849,next next.cmd build n=1 a=36 b=33558278 ids=360c6e70 first=33554453 result=ok reason=none,lifecycle
+stalls0547,61709,2,current,8006849,build.start b_dock,lifecycle
+stalls0547,61709,2,current,8009927,build.drop b_siege_factory reason=no_qualifying_plot,lifecycle
+stalls0547,61709,2,current,8009927,sol.replace epoch=6 class=b_siege_factory id=4033 why=no_qualifying_plot,lifecycle
+stalls0547,61709,2,current,8025317,build.queue b_dock e=1,lifecycle
+stalls0547,61709,2,current,8025317,sol retry epoch=6 n=1,lifecycle
+stalls0547,61709,2,current,8028395,next next.cmd build n=1 a=36 b=33558287 ids=d70bd8e3 first=33554612 result=ok reason=none,lifecycle
+stalls0547,61709,2,current,8028395,build.start b_dock,lifecycle
+stalls0547,61709,2,current,8067383,epoch.advance from=6 to=7 t=8067,lifecycle
+stalls0547,61709,2,current,8133047,build.queue b_house e=0,lifecycle
+stalls0547,61709,2,current,8136125,next next.cmd build n=1 a=37 b=33558317 ids=ba0d3e3c first=33555345 result=ok reason=none,lifecycle
+stalls0547,61709,2,current,8136125,build.start b_house,lifecycle
+stalls0547,61709,2,current,8374157,build.queue b_university e=2,lifecycle
+stalls0547,61714,1,previous,6436556,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,previous,6471440,build.queue b_house e=0,lifecycle
+stalls0547,61714,1,previous,6473492,next next.cmd build n=1 a=37 b=16779188 ids=cd0b5960 first=16777445 result=ok reason=none,lifecycle
+stalls0547,61714,1,previous,6473492,build.start b_house,lifecycle
+stalls0547,61714,1,previous,6490934,build.queue b_siege_factory e=3,lifecycle
+stalls0547,61714,1,previous,6494012,build.queue b_dock e=1,lifecycle
+stalls0547,61714,1,previous,6494012,build.queue b_dock e=1,lifecycle
+stalls0547,61714,1,previous,6495038,next next.cmd build n=1 a=36 b=16779250 ids=930fb712 first=16777763 result=ok reason=none,lifecycle
+stalls0547,61714,1,previous,6495038,build.start b_dock,lifecycle
+stalls0547,61714,1,previous,6495152,cp building.lost unit=b_dock id=16779250 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+stalls0547,61714,1,previous,6498116,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,previous,6498116,"dock.missing id=16779250 at=45,24",lifecycle
+stalls0547,61714,1,previous,6498116,next next.cmd build n=1 a=36 b=16779258 ids=050ed788 first=16777885 result=ok reason=none,lifecycle
+stalls0547,61714,1,previous,6498116,build.start b_dock,lifecycle
+stalls0547,61714,1,previous,6504272,cp building.lost unit=b_dock id=16779258 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+stalls0547,61714,1,previous,6504272,next next.cmd delete n=1 a=0 b=0 ids=ec06d12d first=16779258 result=ok reason=none,lifecycle
+stalls0547,61714,1,previous,6504272,"build.stalled b_dock at=45,24",lifecycle
+stalls0547,61714,1,previous,6504272,next next.cmd build n=1 a=36 b=16779275 ids=a40fd1d5 first=16777778 result=ok reason=none,lifecycle
+stalls0547,61714,1,previous,6504272,build.start b_dock,lifecycle
+stalls0547,61714,1,previous,6522740,build.queue b_hospital e=2,lifecycle
+stalls0547,61714,1,previous,6551468,build.queue b_house e=0,lifecycle
+stalls0547,61714,1,previous,6553520,next next.cmd build n=1 a=37 b=16779369 ids=d30b62d2 first=16777443 result=ok reason=none,lifecycle
+stalls0547,61714,1,previous,6553520,build.start b_house,lifecycle
+stalls0547,61714,1,previous,6559676,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,previous,6610976,build.queue b_house e=0,lifecycle
+stalls0547,61714,1,previous,6612002,next next.cmd build n=1 a=37 b=16779407 ids=5f0f6536 first=16777847 result=ok reason=none,lifecycle
+stalls0547,61714,1,previous,6612002,build.start b_house,lifecycle
+stalls0547,61714,1,previous,6621236,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,previous,6649679,cp building.lost unit=b_farm id=16778337 cls=42 x=50 y=50 d=29 built=0 hp=1 amount=300000 last=33556464 last_owner=2,lifecycle
+stalls0547,61714,1,previous,6652073,cp building.lost unit=b_farm id=16778336 cls=42 x=48 y=50 d=29 built=0 hp=1 amount=300000 last=33556456 last_owner=2,lifecycle
+stalls0547,61714,1,previous,6682796,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,previous,6744356,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,previous,6805916,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,previous,6867476,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,current,6436556,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,current,6471440,build.queue b_house e=0,lifecycle
+stalls0547,61714,1,current,6473492,next next.cmd build n=1 a=37 b=16779188 ids=cd0b5960 first=16777445 result=ok reason=none,lifecycle
+stalls0547,61714,1,current,6473492,build.start b_house,lifecycle
+stalls0547,61714,1,current,6490934,build.queue b_siege_factory e=3,lifecycle
+stalls0547,61714,1,current,6494012,build.queue b_dock e=1,lifecycle
+stalls0547,61714,1,current,6494012,build.queue b_dock e=1,lifecycle
+stalls0547,61714,1,current,6495038,next next.cmd build n=1 a=36 b=16779250 ids=930fb712 first=16777763 result=ok reason=none,lifecycle
+stalls0547,61714,1,current,6495038,build.start b_dock,lifecycle
+stalls0547,61714,1,current,6495152,cp building.lost unit=b_dock id=16779250 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+stalls0547,61714,1,current,6498116,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,current,6498116,"dock.missing id=16779250 at=45,24",lifecycle
+stalls0547,61714,1,current,6498116,sol.replace epoch=4 class=b_dock id=2023 why=lost_foundation,lifecycle
+stalls0547,61714,1,current,6498116,next next.cmd build n=1 a=36 b=16779258 ids=050ed788 first=16777885 result=ok reason=none,lifecycle
+stalls0547,61714,1,current,6498116,build.start b_dock,lifecycle
+stalls0547,61714,1,current,6504272,cp building.lost unit=b_dock id=16779258 cls=36 x=45 y=24 d=10 built=0 hp=1 amount=0 last=0 last_owner=-1,lifecycle
+stalls0547,61714,1,current,6504272,next next.cmd delete n=1 a=0 b=0 ids=ec06d12d first=16779258 result=ok reason=none,lifecycle
+stalls0547,61714,1,current,6504272,"build.stalled b_dock at=45,24",lifecycle
+stalls0547,61714,1,current,6504272,next next.cmd build n=1 a=36 b=16779275 ids=a40fd1d5 first=16777778 result=ok reason=none,lifecycle
+stalls0547,61714,1,current,6504272,build.start b_dock,lifecycle
+stalls0547,61714,1,current,6522740,build.queue b_hospital e=2,lifecycle
+stalls0547,61714,1,current,6523766,build.queue b_dock e=1,lifecycle
+stalls0547,61714,1,current,6523766,sol retry epoch=4 n=1,lifecycle
+stalls0547,61714,1,current,6525818,next next.cmd build n=1 a=36 b=16779320 ids=f10d250c first=16778113 result=ok reason=none,lifecycle
+stalls0547,61714,1,current,6525818,build.start b_dock,lifecycle
+stalls0547,61714,1,current,6551468,build.queue b_house e=0,lifecycle
+stalls0547,61714,1,current,6553520,next next.cmd build n=1 a=37 b=16779368 ids=d30b62d2 first=16777443 result=ok reason=none,lifecycle
+stalls0547,61714,1,current,6553520,build.start b_house,lifecycle
+stalls0547,61714,1,current,6559676,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,current,6567884,epoch.advance from=4 to=5 t=6567,lifecycle
+stalls0547,61714,1,current,6610976,build.queue b_house e=0,lifecycle
+stalls0547,61714,1,current,6612002,next next.cmd build n=1 a=37 b=16779398 ids=5f0f6536 first=16777847 result=ok reason=none,lifecycle
+stalls0547,61714,1,current,6612002,build.start b_house,lifecycle
+stalls0547,61714,1,current,6621236,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,current,6682796,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,current,6744356,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,current,6751823,cp building.lost unit=b_farm id=16778336 cls=42 x=48 y=50 d=29 built=0 hp=1 amount=300000 last=33557886 last_owner=2,lifecycle
+stalls0547,61714,1,current,6805916,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+stalls0547,61714,1,current,6867476,"build.exit cls=b_settlement tile=72,37 cut=73,39 n=2",lifecycle
+gaps0547,62306,1,previous,9419138,next next.cmd build n=1 a=672 b=16782465 ids=3b0f2c8a first=16777803 result=ok reason=none,lifecycle
+gaps0547,62306,1,previous,9419138,build.start b_fortress,lifecycle
+gaps0547,62306,1,previous,9427289,cp building.lost unit=b_fortress id=16782465 cls=672 x=76 y=55 d=12 built=0 hp=1 amount=0 last=33560789 last_owner=2,lifecycle
+gaps0547,62306,1,previous,9724886,build.queue b_granary e=2,lifecycle
+gaps0547,62306,1,previous,9726938,next next.cmd build n=1 a=52 b=16782579 ids=3105aacc first=16778305 result=ok reason=none,lifecycle
+gaps0547,62306,1,previous,9726938,build.start b_granary,lifecycle
+gaps0547,62306,1,previous,9732752,cp building.lost unit=b_farm id=16782585 cls=42 x=63 y=80 d=30 built=0 hp=1 amount=300000 last=33560673 last_owner=2,lifecycle
+gaps0547,62306,1,previous,9734918,cp building.lost unit=b_farm id=16782583 cls=42 x=63 y=82 d=31 built=0 hp=1 amount=300000 last=33560673 last_owner=2,lifecycle
+gaps0547,62306,1,previous,9737084,cp building.lost unit=b_farm id=16782586 cls=42 x=65 y=80 d=29 built=0 hp=1 amount=300000 last=33560687 last_owner=2,lifecycle
+gaps0547,62306,1,previous,9741302,build.queue b_house e=0,lifecycle
+gaps0547,62306,1,previous,9742328,build.drop b_house reason=no_builder,lifecycle
+gaps0547,62306,1,previous,9754640,next next.cmd build n=1 a=60 b=16782598 ids=400f3469 first=16777814 result=ok reason=none,lifecycle
+gaps0547,62306,1,previous,9754640,build.start b_university,lifecycle
+gaps0547,62306,1,previous,9774134,build.queue b_university e=2,lifecycle
+gaps0547,62306,1,previous,9830507,cp building.lost unit=b_granary id=16782579 cls=52 x=65 y=82 d=30 built=0 hp=5 amount=0 last=33560673 last_owner=2,lifecycle
+gaps0547,62306,1,previous,9831020,cp building.lost unit=b_farm id=16782581 cls=42 x=65 y=84 d=31 built=0 hp=1 amount=300000 last=33560668 last_owner=2,lifecycle
+gaps0547,62306,1,previous,9832616,build.queue b_granary e=2,lifecycle
+gaps0547,62306,1,previous,9833585,cp building.lost unit=b_farm id=16782584 cls=42 x=67 y=82 d=29 built=0 hp=1 amount=300000 last=33560687 last_owner=2,lifecycle
+gaps0547,62306,1,previous,9834668,next next.cmd build n=1 a=52 b=16782648 ids=88eb7254 first=16782617 result=ok reason=none,lifecycle
+gaps0547,62306,1,previous,9834668,build.start b_granary,lifecycle
+gaps0547,62306,1,previous,9837746,build.queue b_hospital e=2,lifecycle
+gaps0547,62306,1,previous,9848006,build.queue b_farm e=2,lifecycle
+gaps0547,62306,1,current,9419138,next next.cmd build n=1 a=672 b=16782465 ids=3b0f2c8a first=16777803 result=ok reason=none,lifecycle
+gaps0547,62306,1,current,9419138,build.start b_fortress,lifecycle
+gaps0547,62306,1,current,9427289,cp building.lost unit=b_fortress id=16782465 cls=672 x=76 y=55 d=12 built=0 hp=1 amount=0 last=33560789 last_owner=2,lifecycle
+gaps0547,62306,1,current,9428372,sol.replace epoch=6 class=b_fortress id=3072 why=lost_foundation,lifecycle
+gaps0547,62306,1,current,9457100,sol none epoch=6 n=1 budget=1 after=1071,lifecycle
+gaps0547,62306,1,current,9488906,sol none epoch=6 n=1 budget=1 after=3056,lifecycle
+gaps0547,62306,1,current,9520712,sol none epoch=6 n=1 budget=1 after=3072,lifecycle
+gaps0547,62306,1,current,9552518,sol none epoch=6 n=1 budget=1 after=1071,lifecycle
+gaps0547,62306,1,current,9584324,sol none epoch=6 n=1 budget=1 after=3056,lifecycle
+gaps0547,62306,1,current,9616130,sol none epoch=6 n=1 budget=1 after=3072,lifecycle
+gaps0547,62306,1,current,9647936,sol none epoch=6 n=1 budget=1 after=1071,lifecycle
+gaps0547,62306,1,current,9679742,sol none epoch=6 n=1 budget=1 after=3056,lifecycle
+gaps0547,62306,1,current,9711548,sol none epoch=6 n=1 budget=1 after=3072,lifecycle
+gaps0547,62306,1,current,9724886,build.queue b_granary e=2,lifecycle
+gaps0547,62306,1,current,9726938,next next.cmd build n=1 a=52 b=16782579 ids=3105aacc first=16778305 result=ok reason=none,lifecycle
+gaps0547,62306,1,current,9726938,build.start b_granary,lifecycle
+gaps0547,62306,1,current,9732752,cp building.lost unit=b_farm id=16782585 cls=42 x=63 y=80 d=30 built=0 hp=1 amount=300000 last=33560673 last_owner=2,lifecycle
+gaps0547,62306,1,current,9734918,cp building.lost unit=b_farm id=16782583 cls=42 x=63 y=82 d=31 built=0 hp=1 amount=300000 last=33560673 last_owner=2,lifecycle
+gaps0547,62306,1,current,9737084,cp building.lost unit=b_farm id=16782586 cls=42 x=65 y=80 d=29 built=0 hp=1 amount=300000 last=33560687 last_owner=2,lifecycle
+gaps0547,62306,1,current,9741302,build.queue b_house e=0,lifecycle
+gaps0547,62306,1,current,9742328,build.drop b_house reason=no_builder,lifecycle
+gaps0547,62306,1,current,9743354,sol none epoch=6 n=1 budget=1 after=1071,lifecycle
+gaps0547,62306,1,current,9754640,next next.cmd build n=1 a=60 b=16782598 ids=400f3469 first=16777814 result=ok reason=none,lifecycle
+gaps0547,62306,1,current,9754640,build.start b_university,lifecycle
+gaps0547,62306,1,current,9774134,build.queue b_university e=2,lifecycle
+gaps0547,62306,1,current,9775160,sol none epoch=6 n=1 budget=1 after=3056,lifecycle
+gaps0547,62306,1,current,9806966,sol none epoch=6 n=1 budget=1 after=3072,lifecycle
+gaps0547,62306,1,current,9830507,cp building.lost unit=b_granary id=16782579 cls=52 x=65 y=82 d=30 built=0 hp=5 amount=0 last=33560673 last_owner=2,lifecycle
+gaps0547,62306,1,current,9831020,cp building.lost unit=b_farm id=16782581 cls=42 x=65 y=84 d=31 built=0 hp=1 amount=300000 last=33560668 last_owner=2,lifecycle
+gaps0547,62306,1,current,9832616,build.queue b_granary e=2,lifecycle
+gaps0547,62306,1,current,9833585,cp building.lost unit=b_farm id=16782584 cls=42 x=67 y=82 d=29 built=0 hp=1 amount=300000 last=33560687 last_owner=2,lifecycle
+gaps0547,62306,1,current,9834668,next next.cmd build n=1 a=52 b=16782648 ids=88eb7254 first=16782617 result=ok reason=none,lifecycle
+gaps0547,62306,1,current,9834668,build.start b_granary,lifecycle
+gaps0547,62306,1,current,9837746,build.queue b_hospital e=2,lifecycle
+gaps0547,62306,1,current,9838772,sol none epoch=6 n=1 budget=1 after=2054,lifecycle
+gaps0547,62306,1,current,9848006,build.queue b_farm e=2,lifecycle
+gaps0547,62309,1,previous,6703316,build.queue b_guard_tower_middle e=5,lifecycle
+gaps0547,62309,1,previous,6715628,build.queue b_dock e=1,lifecycle
+gaps0547,62309,1,previous,6715628,build.queue b_dock e=1,lifecycle
+gaps0547,62309,1,previous,6716654,next next.cmd build n=1 a=36 b=16779318 ids=cb0e7c3a first=16777947 result=ok reason=none,lifecycle
+gaps0547,62309,1,previous,6716654,build.start b_dock,lifecycle
+gaps0547,62309,1,previous,6925958,next next.cmd build n=1 a=463 b=16779462 ids=180ef571 first=16777902 result=ok reason=none,lifecycle
+gaps0547,62309,1,previous,6925958,build.start b_guard_tower_middle,lifecycle
+gaps0547,62309,1,previous,6925958,build.queue b_guard_tower_middle e=5,lifecycle
+gaps0547,62309,1,previous,6932114,next next.cmd build n=1 a=463 b=16779467 ids=2d0f1680 first=16777797 result=ok reason=none,lifecycle
+gaps0547,62309,1,previous,6932114,build.start b_guard_tower_middle,lifecycle
+gaps0547,62309,1,previous,6957764,build.queue b_guard_tower_middle e=5,lifecycle
+gaps0547,62309,1,current,6703316,build.queue b_guard_tower_middle e=5,lifecycle
+gaps0547,62309,1,current,6715628,build.queue b_dock e=1,lifecycle
+gaps0547,62309,1,current,6715628,build.queue b_dock e=1,lifecycle
+gaps0547,62309,1,current,6716654,next next.cmd build n=1 a=36 b=16779318 ids=cb0e7c3a first=16777947 result=ok reason=none,lifecycle
+gaps0547,62309,1,current,6716654,build.start b_dock,lifecycle
+gaps0547,62309,1,current,6728966,build.drop b_dock reason=no_qualifying_plot,lifecycle
+gaps0547,62309,1,current,6728966,sol.replace epoch=5 class=b_dock id=2023 why=no_qualifying_plot,lifecycle
+gaps0547,62309,1,current,6831566,sol none epoch=5 n=1 budget=1 after=4033,lifecycle
+gaps0547,62309,1,current,6919802,next next.cmd build n=1 a=463 b=16779460 ids=180ef571 first=16777902 result=ok reason=none,lifecycle
+gaps0547,62309,1,current,6919802,build.start b_guard_tower_middle,lifecycle
+gaps0547,62309,1,current,6925958,build.queue b_guard_tower_middle e=5,lifecycle
+gaps0547,62309,1,current,6932114,next next.cmd build n=1 a=463 b=16779468 ids=2d0f1680 first=16777797 result=ok reason=none,lifecycle
+gaps0547,62309,1,current,6932114,build.start b_guard_tower_middle,lifecycle
+gaps0547,62309,1,current,6957764,build.queue b_guard_tower_middle e=5,lifecycle
+remove0547,61506,1,previous,8905112,next next.cmd build n=1 a=462 b=16782899 ids=e60b80bb first=16777468 result=ok reason=none,lifecycle
+remove0547,61506,1,previous,8905112,build.start b_guard_tower_bronze,lifecycle
+remove0547,61506,1,previous,8910869,cp building.lost unit=b_guard_tower_bronze id=16782899 cls=462 x=58 y=60 d=21 built=0 hp=1 amount=0 last=33561256 last_owner=2,lifecycle
+remove0547,61506,1,previous,8917424,build.queue b_guard_tower_bronze e=3,lifecycle
+remove0547,61506,1,previous,8920502,next next.cmd build n=1 a=462 b=16782903 ids=460438db first=16778588 result=ok reason=none,lifecycle
+remove0547,61506,1,previous,8920502,build.start b_guard_tower_bronze,lifecycle
+remove0547,61506,1,previous,8922269,epoch to=5,lifecycle
+remove0547,61506,1,previous,8922554,build.queue b_fortress e=2,lifecycle
+remove0547,61506,1,previous,8922554,build.queue b_dock e=1,lifecycle
+remove0547,61506,1,previous,8923580,next next.cmd build n=1 a=36 b=16782904 ids=eb0b889a first=16777467 result=ok reason=none,lifecycle
+remove0547,61506,1,previous,8923580,build.start b_dock,lifecycle
+remove0547,61506,1,previous,8926145,cp building.lost unit=b_guard_tower_bronze id=16782903 cls=462 x=58 y=60 d=21 built=0 hp=1 amount=0 last=33560278 last_owner=2,lifecycle
+remove0547,61506,1,previous,8932814,next next.cmd build n=1 a=672 b=16782906 ids=460438db first=16778588 result=ok reason=none,lifecycle
+remove0547,61506,1,previous,8932814,build.start b_fortress,lifecycle
+remove0547,61506,1,previous,8949230,build.queue b_guard_tower_bronze e=3,lifecycle
+remove0547,61506,1,previous,8951966,cp building.lost unit=b_fortress id=16782906 cls=672 x=57 y=62 d=21 built=0 hp=163 amount=0 last=33560001 last_owner=2,lifecycle
+remove0547,61506,1,previous,8981036,build.queue b_guard_tower_middle e=5,lifecycle
+remove0547,61506,1,previous,9068246,next next.cmd build n=1 a=463 b=16783078 ids=200bdc09 first=16777398 result=ok reason=none,lifecycle
+remove0547,61506,1,previous,9068246,build.start b_guard_tower_middle,lifecycle
+remove0547,61506,1,previous,9076454,build.queue b_guard_tower_middle e=5,lifecycle
+remove0547,61506,1,current,8905112,next next.cmd build n=1 a=462 b=16782899 ids=e60b80bb first=16777468 result=ok reason=none,lifecycle
+remove0547,61506,1,current,8905112,build.start b_guard_tower_bronze,lifecycle
+remove0547,61506,1,current,8910869,cp building.lost unit=b_guard_tower_bronze id=16782899 cls=462 x=58 y=60 d=21 built=0 hp=1 amount=0 last=33561256 last_owner=2,lifecycle
+remove0547,61506,1,current,8917424,build.queue b_guard_tower_bronze e=3,lifecycle
+remove0547,61506,1,current,8920502,next next.cmd build n=1 a=462 b=16782903 ids=460438db first=16778588 result=ok reason=none,lifecycle
+remove0547,61506,1,current,8920502,build.start b_guard_tower_bronze,lifecycle
+remove0547,61506,1,current,8922269,epoch to=5,lifecycle
+remove0547,61506,1,current,8922554,build.queue b_fortress e=2,lifecycle
+remove0547,61506,1,current,8922554,build.queue b_dock e=1,lifecycle
+remove0547,61506,1,current,8923580,next next.cmd build n=1 a=36 b=16782904 ids=eb0b889a first=16777467 result=ok reason=none,lifecycle
+remove0547,61506,1,current,8923580,build.start b_dock,lifecycle
+remove0547,61506,1,current,8926145,cp building.lost unit=b_guard_tower_bronze id=16782903 cls=462 x=58 y=60 d=21 built=0 hp=1 amount=0 last=33560278 last_owner=2,lifecycle
+remove0547,61506,1,current,8932814,next next.cmd build n=1 a=672 b=16782906 ids=460438db first=16778588 result=ok reason=none,lifecycle
+remove0547,61506,1,current,8932814,build.start b_fortress,lifecycle
+remove0547,61506,1,current,8949230,build.queue b_guard_tower_bronze e=3,lifecycle
+remove0547,61506,1,current,8951966,cp building.lost unit=b_fortress id=16782906 cls=672 x=57 y=62 d=21 built=0 hp=163 amount=0 last=33560001 last_owner=2,lifecycle
+remove0547,61506,1,current,8954360,sol.replace epoch=5 class=b_fortress id=3072 why=lost_foundation,lifecycle
+remove0547,61506,1,current,8981036,build.queue b_guard_tower_middle e=5,lifecycle
+remove0547,61506,1,current,8982062,build.queue b_dock e=1,lifecycle
+remove0547,61506,1,current,8982062,sol retry epoch=5 n=1,lifecycle
+remove0547,61506,1,current,8985140,next next.cmd build n=1 a=36 b=16782944 ids=9e0e3563 first=16778036 result=ok reason=none,lifecycle
+remove0547,61506,1,current,8985140,build.start b_dock,lifecycle
+remove0547,61506,1,current,9046700,epoch.advance from=5 to=6 t=9046,lifecycle
+remove0547,61506,1,current,9114416,next next.cmd build n=1 a=463 b=16783207 ids=200bdc09 first=16777398 result=ok reason=none,lifecycle
+remove0547,61506,1,current,9114416,build.start b_guard_tower_middle,lifecycle
+remove0547,61506,1,current,9140066,build.queue b_guard_tower_middle e=5,lifecycle
+remove0547,61514,1,previous,6213914,build.queue b_house e=0,lifecycle
+remove0547,61514,1,previous,6218018,next next.cmd build n=1 a=37 b=16778848 ids=790c6824 first=16777225 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6218018,build.start b_house,lifecycle
+remove0547,61514,1,previous,6239564,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,previous,6282371,epoch to=5,lifecycle
+remove0547,61514,1,previous,6282656,build.queue b_dock e=1,lifecycle
+remove0547,61514,1,previous,6282656,build.queue b_dock e=1,lifecycle
+remove0547,61514,1,previous,6285734,next next.cmd build n=1 a=36 b=16778853 ids=fd0ba4f0 first=16777365 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6285734,build.start b_dock,lifecycle
+remove0547,61514,1,previous,6301124,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,previous,6343190,build.queue b_guard_tower_middle e=5,lifecycle
+remove0547,61514,1,previous,6362684,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,previous,6418088,build.queue b_settlement e=0,lifecycle
+remove0547,61514,1,previous,6418088,next next.cmd build n=1 a=43 b=16778894 ids=5f0aac36 first=16777591 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6418088,build.start b_settlement,lifecycle
+remove0547,61514,1,previous,6424244,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,previous,6442712,next next.cmd build n=1 a=64 b=16778900 ids=950e2738 first=16778029 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6442712,build.start b_stable,lifecycle
+remove0547,61514,1,previous,6445790,next next.cmd build n=1 a=60 b=16778902 ids=790c6824 first=16777225 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6445790,build.start b_university,lifecycle
+remove0547,61514,1,previous,6457076,epoch.advance from=5 to=6 t=6457,lifecycle
+remove0547,61514,1,previous,6470414,build.queue b_university e=2,lifecycle
+remove0547,61514,1,previous,6470414,build.queue b_stable e=2,lifecycle
+remove0547,61514,1,previous,6473492,next next.cmd build n=1 a=60 b=16778906 ids=740c6045 first=16777218 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6473492,build.start b_university,lifecycle
+remove0547,61514,1,previous,6485804,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,previous,6502220,build.queue b_university e=2,lifecycle
+remove0547,61514,1,previous,6531974,next next.cmd build n=1 a=36 b=16778943 ids=1d0a4450 first=16777653 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6531974,build.start b_dock,lifecycle
+remove0547,61514,1,previous,6547364,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,previous,6608924,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,previous,6670484,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,previous,6678692,next next.cmd build n=1 a=43 b=16779030 ids=390d9664 first=16778057 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6679718,next next.cmd build n=1 a=64 b=16779031 ids=dd0b7290 first=16777461 result=ok reason=none,lifecycle
+remove0547,61514,1,previous,6679718,build.start b_stable,lifecycle
+remove0547,61514,1,previous,6693056,build.queue b_stable e=2,lifecycle
+remove0547,61514,1,current,6213914,build.queue b_house e=0,lifecycle
+remove0547,61514,1,current,6218018,next next.cmd build n=1 a=37 b=16778848 ids=790c6824 first=16777225 result=ok reason=none,lifecycle
+remove0547,61514,1,current,6218018,build.start b_house,lifecycle
+remove0547,61514,1,current,6239564,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,current,6282371,epoch to=5,lifecycle
+remove0547,61514,1,current,6282656,build.queue b_dock e=1,lifecycle
+remove0547,61514,1,current,6282656,build.queue b_dock e=1,lifecycle
+remove0547,61514,1,current,6285734,next next.cmd build n=1 a=36 b=16778853 ids=fd0ba4f0 first=16777365 result=ok reason=none,lifecycle
+remove0547,61514,1,current,6285734,build.start b_dock,lifecycle
+remove0547,61514,1,current,6298046,build.drop b_dock reason=no_qualifying_plot,lifecycle
+remove0547,61514,1,current,6298046,sol.replace epoch=5 class=b_dock id=2023 why=no_qualifying_plot,lifecycle
+remove0547,61514,1,current,6301124,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,current,6312410,sol none epoch=5 n=1 budget=1 after=4033,lifecycle
+remove0547,61514,1,current,6343190,build.queue b_guard_tower_middle e=5,lifecycle
+remove0547,61514,1,current,6344216,sol none epoch=5 n=1 budget=1 after=3014,lifecycle
+remove0547,61514,1,current,6362684,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,current,6376022,sol none epoch=5 n=1 budget=1 after=2054,lifecycle
+remove0547,61514,1,current,6407828,sol none epoch=5 n=1 budget=1 after=3014,lifecycle
+remove0547,61514,1,current,6418088,build.queue b_settlement e=0,lifecycle
+remove0547,61514,1,current,6418088,next next.cmd build n=1 a=43 b=16778894 ids=5f0aac36 first=16777591 result=ok reason=none,lifecycle
+remove0547,61514,1,current,6418088,build.start b_settlement,lifecycle
+remove0547,61514,1,current,6424244,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,current,6439634,sol none epoch=5 n=1 budget=1 after=3056,lifecycle
+remove0547,61514,1,current,6442712,next next.cmd build n=1 a=64 b=16778900 ids=950e2738 first=16778029 result=ok reason=none,lifecycle
+remove0547,61514,1,current,6442712,build.start b_stable,lifecycle
+remove0547,61514,1,current,6445790,next next.cmd build n=1 a=60 b=16778902 ids=790c6824 first=16777225 result=ok reason=none,lifecycle
+remove0547,61514,1,current,6445790,build.start b_university,lifecycle
+remove0547,61514,1,current,6457076,epoch.advance from=5 to=6 t=6457,lifecycle
+remove0547,61514,1,current,6470414,build.queue b_university e=2,lifecycle
+remove0547,61514,1,current,6470414,build.queue b_stable e=2,lifecycle
+remove0547,61514,1,current,6473492,next next.cmd build n=1 a=60 b=16778906 ids=740c6045 first=16777218 result=ok reason=none,lifecycle
+remove0547,61514,1,current,6473492,build.start b_university,lifecycle
+remove0547,61514,1,current,6485804,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,current,6502220,build.queue b_university e=2,lifecycle
+remove0547,61514,1,current,6547364,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,current,6608924,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,current,6670484,"build.exit cls=b_settlement tile=59,46 cut=61,46 n=2",lifecycle
+remove0547,61514,1,current,6674588,next next.cmd build n=1 a=43 b=16779028 ids=980c98f1 first=16777262 result=ok reason=none,lifecycle
+remove0547,61514,1,current,6679718,next next.cmd build n=1 a=64 b=16779029 ids=dd0b7290 first=16777461 result=ok reason=none,lifecycle
+remove0547,61514,1,current,6679718,build.start b_stable,lifecycle
+remove0547,61514,1,current,6693056,build.queue b_stable e=2,lifecycle
+remove0547,61520,2,previous,12617693,next next.cmd build n=1 a=672 b=33565005 ids=6b0e54df first=33555136 result=ok reason=none,lifecycle
+remove0547,61520,2,previous,12617693,build.start b_fortress,lifecycle
+remove0547,61520,2,previous,12687860,cp building.lost unit=b_fortress id=33565005 cls=672 x=87 y=69 d=15 built=0 hp=1 amount=0 last=16783000 last_owner=1,lifecycle
+remove0547,61520,2,previous,13073237,next next.cmd build n=1 a=34 b=33565074 ids=1d3ea715 first=33562738 result=ok reason=none,lifecycle
+remove0547,61520,2,previous,13073237,build.start b_barracks,lifecycle
+remove0547,61520,2,previous,13076315,build.queue b_barracks e=0,lifecycle
+remove0547,61520,2,current,12617693,next next.cmd build n=1 a=672 b=33565005 ids=6b0e54df first=33555136 result=ok reason=none,lifecycle
+remove0547,61520,2,current,12617693,build.start b_fortress,lifecycle
+remove0547,61520,2,current,12687860,cp building.lost unit=b_fortress id=33565005 cls=672 x=87 y=69 d=15 built=0 hp=1 amount=0 last=16783000 last_owner=1,lifecycle
+remove0547,61520,2,current,12688487,sol.replace epoch=8 class=b_fortress id=3072 why=lost_foundation,lifecycle
+remove0547,61520,2,current,12695669,sol none epoch=8 n=1 budget=1 after=1071,lifecycle
+remove0547,61520,2,current,12727475,sol none epoch=8 n=1 budget=1 after=3056,lifecycle
+remove0547,61520,2,current,12759281,build.queue b_fortress e=2,lifecycle
+remove0547,61520,2,current,12759281,sol retry epoch=8 n=1,lifecycle
+remove0547,61520,2,current,13070159,next next.cmd build n=1 a=672 b=33565074 ids=1d3ea715 first=33562738 result=ok reason=none,lifecycle
+remove0547,61520,2,current,13070159,build.start b_fortress,lifecycle
+found0555,62601,1,previous,7937594,build.queue b_house e=0,lifecycle
+found0555,62601,1,previous,7938620,build.drop b_house reason=no_builder,lifecycle
+found0555,62601,1,previous,8002403,epoch to=6,lifecycle
+found0555,62601,1,previous,8003258,build.queue b_dock e=1,lifecycle
+found0555,62601,1,previous,8003258,build.queue b_dock e=1,lifecycle
+found0555,62601,1,previous,8006336,next next.cmd build n=1 a=36 b=16780494 ids=050bb188 first=16777373 result=ok reason=none,lifecycle
+found0555,62601,1,previous,8006336,build.start b_dock,lifecycle
+found0555,62601,1,previous,8056610,build.queue b_house e=0,lifecycle
+found0555,62601,1,previous,8058662,build.drop b_house reason=no_builder,lifecycle
+found0555,62601,1,previous,8153054,build.queue b_house e=0,lifecycle
+found0555,62601,1,previous,8154080,build.drop b_house reason=no_builder,lifecycle
+found0555,62601,1,previous,8310032,build.queue b_university e=2,lifecycle
+found0555,62601,1,current,7937594,build.queue b_house e=0,lifecycle
+found0555,62601,1,current,7938620,build.drop b_house reason=no_builder,lifecycle
+found0555,62601,1,current,8002403,epoch to=6,lifecycle
+found0555,62601,1,current,8003258,build.queue b_dock e=1,lifecycle
+found0555,62601,1,current,8003258,build.queue b_dock e=1,lifecycle
+found0555,62601,1,current,8006336,next next.cmd build n=1 a=36 b=16780494 ids=050bb188 first=16777373 result=ok reason=none,lifecycle
+found0555,62601,1,current,8006336,build.start b_dock,lifecycle
+found0555,62601,1,current,8012492,build.drop b_dock reason=no_qualifying_plot,lifecycle
+found0555,62601,1,current,8012492,sol.replace epoch=6 class=b_dock id=2023 why=no_qualifying_plot,lifecycle
+found0555,62601,1,current,8024804,sol none epoch=6 n=1 budget=1 after=2054,lifecycle
+found0555,62601,1,current,8056610,sol none epoch=6 n=1 budget=1 after=4033,lifecycle
+found0555,62601,1,current,8088416,sol none epoch=6 n=1 budget=1 after=3056,lifecycle
+found0555,62601,1,current,8120222,sol none epoch=6 n=1 budget=1 after=3072,lifecycle
+found0555,62601,1,current,8152028,sol none epoch=6 n=1 budget=1 after=2054,lifecycle
+found0555,62601,1,current,8153054,build.queue b_house e=0,lifecycle
+found0555,62601,1,current,8154080,build.drop b_house reason=no_builder,lifecycle
+found0555,62601,1,current,8183834,sol none epoch=6 n=1 budget=1 after=4033,lifecycle
+found0555,62601,1,current,8215640,sol none epoch=6 n=1 budget=1 after=3014,lifecycle
+found0555,62601,1,current,8247446,build.queue b_fortress e=2,lifecycle
+found0555,62601,1,current,8247446,sol retry epoch=6 n=1,lifecycle
+found0555,62601,1,current,8310032,build.queue b_university e=2,lifecycle
+found0555,62602,2,previous,7579007,build.queue b_university e=2,lifecycle
+found0555,62602,2,previous,7582085,next next.cmd build n=1 a=60 b=33557054 ids=fe0c1648 first=33554525 result=ok reason=none,lifecycle
+found0555,62602,2,previous,7582085,build.start b_university,lifecycle
+found0555,62602,2,previous,7599527,build.queue b_house e=0,lifecycle
+found0555,62602,2,previous,7600553,next next.cmd build n=1 a=37 b=33557077 ids=190f66c9 first=33555062 result=ok reason=none,lifecycle
+found0555,62602,2,previous,7600553,build.start b_house,lifecycle
+found0555,62602,2,previous,7627229,"build.exit cls=b_settlement tile=59,41 cut=61,41 n=1",lifecycle
+found0555,62602,2,previous,7646894,epoch to=6,lifecycle
+found0555,62602,2,previous,7647749,build.queue b_dock e=1,lifecycle
+found0555,62602,2,previous,7647749,build.queue b_dock e=1,lifecycle
+found0555,62602,2,previous,7649801,next next.cmd build n=1 a=36 b=33557187 ids=d10d6271 first=33555374 result=ok reason=none,lifecycle
+found0555,62602,2,previous,7649801,build.start b_dock,lifecycle
+found0555,62602,2,previous,7688789,"build.exit cls=b_settlement tile=59,40 cut=61,41 n=1",lifecycle
+found0555,62602,2,previous,7865261,build.queue b_siege_factory e=3,lifecycle
+found0555,62602,2,previous,7868339,next next.cmd build n=1 a=63 b=33557581 ids=190f66c9 first=33555062 result=ok reason=none,lifecycle
+found0555,62602,2,previous,7868339,build.start b_siege_factory,lifecycle
+found0555,62602,2,previous,8033525,epoch.advance from=6 to=7 t=8033,lifecycle
+found0555,62602,2,current,7579007,build.queue b_university e=2,lifecycle
+found0555,62602,2,current,7582085,next next.cmd build n=1 a=60 b=33557054 ids=fe0c1648 first=33554525 result=ok reason=none,lifecycle
+found0555,62602,2,current,7582085,build.start b_university,lifecycle
+found0555,62602,2,current,7599527,build.queue b_house e=0,lifecycle
+found0555,62602,2,current,7600553,next next.cmd build n=1 a=37 b=33557077 ids=190f66c9 first=33555062 result=ok reason=none,lifecycle
+found0555,62602,2,current,7600553,build.start b_house,lifecycle
+found0555,62602,2,current,7627229,"build.exit cls=b_settlement tile=59,41 cut=61,41 n=1",lifecycle
+found0555,62602,2,current,7646894,epoch to=6,lifecycle
+found0555,62602,2,current,7647749,build.queue b_dock e=1,lifecycle
+found0555,62602,2,current,7647749,build.queue b_dock e=1,lifecycle
+found0555,62602,2,current,7649801,next next.cmd build n=1 a=36 b=33557187 ids=d10d6271 first=33555374 result=ok reason=none,lifecycle
+found0555,62602,2,current,7649801,build.start b_dock,lifecycle
+found0555,62602,2,current,7655957,build.drop b_dock reason=no_qualifying_plot,lifecycle
+found0555,62602,2,current,7655957,sol.replace epoch=6 class=b_dock id=2023 why=no_qualifying_plot,lifecycle
+found0555,62602,2,current,7675451,sol none epoch=6 n=1 budget=1 after=4033,lifecycle
+found0555,62602,2,current,7688789,"build.exit cls=b_settlement tile=59,40 cut=61,41 n=1",lifecycle
+found0555,62602,2,current,7707257,build.queue b_fortress e=2,lifecycle
+found0555,62602,2,current,7707257,sol retry epoch=6 n=1,lifecycle
+found0555,62602,2,current,7708283,next next.cmd build n=1 a=672 b=33557273 ids=190f66c9 first=33555062 result=ok reason=none,lifecycle
+found0555,62602,2,current,7708283,build.start b_fortress,lifecycle
+found0555,62602,2,current,7716035,cp building.lost unit=b_fortress id=33557273 cls=672 x=62 y=50 d=25 built=0 hp=179 amount=0 last=16779219 last_owner=1,lifecycle
+found0555,62602,2,current,7717517,sol.replace epoch=6 class=b_fortress id=3072 why=lost_foundation,lifecycle
+found0555,62602,2,current,7739063,sol none epoch=6 n=1 budget=1 after=3101,lifecycle
+found0555,62602,2,current,7758557,"build.exit cls=b_settlement tile=59,40 cut=61,41 n=1",lifecycle
+found0555,62602,2,current,7770869,sol none epoch=6 n=1 budget=1 after=4033,lifecycle
+found0555,62602,2,current,7802675,build.queue b_fortress e=2,lifecycle
+found0555,62602,2,current,7802675,sol retry epoch=6 n=1,lifecycle
+found0555,62602,2,current,7803701,next next.cmd build n=1 a=672 b=33557515 ids=4a0fb3ec first=33554977 result=ok reason=none,lifecycle
+found0555,62602,2,current,7803701,build.start b_fortress,lifecycle
+found0555,62602,2,current,7865261,build.queue b_siege_factory e=3,lifecycle
+found0555,62602,2,current,7907327,epoch.advance from=6 to=7 t=7907,lifecycle

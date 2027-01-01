@@ -1,0 +1,3 @@
+pilot,seed,seat,policy,ms,event,status,epoch,class,id,why
+confirm0521,60924,1,current,8538830,sol.replace,,6,b_dock,2023,no_qualifying_plot
+confirm0521,60924,1,current,12964994,sol.replace,,8,b_fortress,3072,no_qualifying_plot
