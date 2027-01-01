@@ -1,0 +1,146 @@
+"""Report each Classic army crossing in one or more simulator or playtest game logs."""
+import argparse
+import csv
+from pathlib import Path
+import sys
+
+
+def rows(lines):
+    """Read orders and actual arrivals separately. Follow equipment changes by ID."""
+    seed = ""
+    end = 0
+    pending, march, links = {}, {}, {}
+    trips, deaths, hits = [], [], []
+
+    def root(uid):
+        while uid in links:
+            uid = links[uid]
+        return uid
+
+    for raw in lines:
+        if not raw.startswith(("EE-AI ", "EE-GAME ")):
+            continue
+        _, ms, player, msg = raw.split(None, 3)
+        ms = int(ms)
+        msg = msg.strip().partition(" |")[0].removeprefix("next next.print classic_lua ")
+        if not msg.startswith(("start ", "sample ", "army.cross ", "army.march ", "army.swap ",
+                               "embark.", "cp unit.death ", "cp building.lost ")):
+            continue
+        if msg.startswith("sample "):
+            end = max(end, ms)
+            continue
+        f = dict(item.split("=", 1) for item in msg.split() if "=" in item)
+        if msg.startswith("start "):
+            if trips:
+                raise ValueError("pass each game as a separate log")
+            seed = f.get("seed", "")
+            continue
+        if msg.startswith("cp "):
+            if "id" in f and msg.startswith("cp unit.death "):
+                deaths.append((ms, player, f["id"]))
+            if f.get("last", "0") != "0" and f.get("built", "1") == "1":
+                hits.append((ms, player, f["last"], msg.startswith("cp building.lost ")))
+            continue
+        if "id" not in f:
+            continue
+        key = player, f["id"]
+        if msg.startswith("army.swap "):
+            # Old orders can still identify a replacement by the first ID.
+            old, new = root(f["old"]), root(f["new"])
+            if old != new:
+                links[new] = old
+            continue
+        if msg.startswith("army.march "):
+            if f["at"] == "1":
+                march[key] = []
+            march.setdefault(key, []).extend(x.split(":")[0] for x in f["ids"].split(","))
+            continue
+        if msg.startswith("army.cross ") and " start " in msg:
+            if key in pending:
+                pending[key]["result"] = "superseded"
+            trip = dict(seed=seed, player=player, group=key[1], start_ms=ms, objective=f["to"],
+                        start_units=int(f["units"]), joined=0, last_survey="", sea_threat="", air_threat="",
+                        patrols=0, alternate=0, salvo_reports=0, board_ms="", ships=0, helicopters=0, sea_units=0,
+                        air_units=0, recall="", result="open", end_ms="", landed=0, ids=[])
+            pending[key] = trip
+            trips.append(trip)
+            continue
+        trip = pending.get(key)
+        if trip is None:
+            continue
+        if msg.startswith("embark.survey "):
+            trip.update(last_survey=f["route"], sea_threat=f["sea"], air_threat=f["air"])
+        elif msg.startswith("embark.join "):
+            trip["joined"] = int(f["n"]) - trip["start_units"]
+        elif msg.startswith("embark.patrol "):
+            trip["patrols"] += 1
+        elif msg.startswith("embark.alternate "):
+            trip["alternate"] += 1
+        elif msg.startswith("embark.salvo ") and f["code"] == "ok":
+            trip["salvo_reports"] += 1
+        elif msg.startswith("embark.air "):
+            trip.update(board_ms=ms, helicopters=int(f["craft"]), air_units=int(f["n"]))
+        elif msg.startswith("embark.roster "):
+            if len(trip["ids"])+1 != int(f["at"]):
+                raise ValueError(f"missing or repeated roster chunk at {ms}")
+            trip["ids"].extend(f["ids"].split(","))
+        elif msg.startswith("embark.recall ") or " back why=" in msg:
+            trip["recall"] = f["why"]
+        elif msg.startswith("army.cross "):
+            if " board " in msg:
+                trip.update(board_ms=ms, ships=int(f["ships"]), sea_units=int(f["units"]))
+            elif " landed " in msg:
+                trip.update(end_ms=ms, result="landed", landed=int(f["n"]))
+                if not trip["ids"] and not trip["joined"] and not int(f.get("screen", 0)):
+                    ids = march.get(key, [])
+                    if len(ids) == trip["landed"] == trip["start_units"]:
+                        trip["march"] = ids
+            elif " returned " in msg:
+                trip.update(end_ms=ms, result="returned")
+            elif "end" in f:
+                trip.update(end_ms=ms, result=f["end"])
+            if trip["end_ms"] != "":
+                del pending[key]
+
+    for trip in trips:
+        roster = trip.pop("ids")
+        members = {root(uid) for uid in roster or trip.pop("march", [])}
+        routes = {(True, True): "mixed", (True, False): "sea", (False, True): "air"}
+        trip["route"] = routes.get((bool(trip["ships"]), bool(trip["helicopters"])), "")
+        trip["roster"] = ""
+        if roster and len(members) != trip["landed"]:
+            raise ValueError(f"invalid arrivals for {trip['player']} group {trip['group']}")
+        if members:
+            trip["roster"] = "arrived" if roster else "march"
+        landed = trip["end_ms"]
+        for seconds in (60, 300):
+            field = f"lost_{seconds}"
+            trip[field] = ""
+            if members and end >= landed + seconds*1000:
+                trip[field] = len({root(u) for t,p,u in deaths if p == trip["player"]
+                                   and landed <= t <= landed + seconds*1000 and root(u) in members})
+        trip["units_300"], trip["buildings_300"] = "", ""
+        if trip["lost_300"] != "":
+            by_group = [building for t,p,u,building in hits if p != trip["player"]
+                        and landed <= t <= landed+300000 and root(u) in members]
+            trip["buildings_300"] = sum(by_group)
+            trip["units_300"] = len(by_group) - sum(by_group)
+        yield trip
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("logs", type=Path, nargs="+")
+    args = parser.parse_args()
+    writer = None
+    for log in args.logs:
+        with log.open(encoding="utf-8", errors="replace") as stream:
+            for trip in rows(stream):
+                if writer is None:
+                    writer = csv.DictWriter(sys.stdout, fieldnames=list(trip), lineterminator="\n")
+                    writer.writeheader()
+                writer.writerow(trip)
+
+
+if __name__ == "__main__":
+    main()

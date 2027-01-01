@@ -162,6 +162,10 @@ function M.shoot(sub, gun, now)
     if now < (sub.next_salvo or 0) and sub.aim == gun.id then return end
     local same = sub.aim == gun.id
     sub.next_salvo, sub.aim = now + 9000, gun.id
+    -- A building may disappear before its last sighting expires.
+    -- After a refusal, wait for sight of the target before retrying.
+    if same and sub.code == "refused" and not ai.unit(gun.id) then return end
+    if not same then sub.code, sub.firing = nil, nil end
     local ready = {}
     for _, id in ipairs(sub.units) do
         local u = ai.unit(id)

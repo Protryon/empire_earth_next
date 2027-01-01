@@ -1,0 +1,69 @@
+import unittest
+
+import crossings
+
+
+def report(*messages):
+    def lines():
+        yield "EE-GAME 0 p0 start seed=17"
+        for event in messages:
+            if event.startswith("EE-"):
+                yield event
+                continue
+            time, command = event.split(" ", 1)
+            yield f"EE-AI {time} p2 next next.print classic_lua {command} | f=52"
+    return list(crossings.rows(lines()))
+
+
+START = "150 army.cross id=7 start units=3 to=4,5"
+AIR = "210 embark.air id=7 n=2 craft=1 sea=0 x=5 y=6"
+ROSTER = "230 embark.roster id=7 at=1 ids=30,31"
+END = "230 army.cross id=7 landed n=2 screen=0"
+SAMPLE = "EE-GAME 300230 p2 sample epoch=11"
+
+
+class Crossings(unittest.TestCase):
+    def test_charge_the_people_who_arrived(self):
+        row, = report(
+            START, "180 embark.join id=7 from=9 n=6", "200 embark.patrol id=7 flight=sweep",
+            "210 embark.air id=7 n=2 craft=1 sea=4 x=5 y=6",
+            "210 army.cross id=7 board ships=2 units=4 screen=0",
+            "230 embark.roster id=7 at=1 ids=30", "230 embark.roster id=7 at=2 ids=31", END,
+            "250 army.swap id=7 old=30 new=40 type=cannon",
+            "260 army.swap id=7 old=40 new=50 type=paladin",
+            "EE-AI 280 p1 cp building.lost id=1 built=1 last=50",
+            "EE-AI 281 p1 cp building.lost id=2 built=0 last=50",
+            "EE-AI 282 p1 cp unit.death id=3 last=31",
+            "EE-AI 300 p2 cp unit.death id=32 last=0",
+            "EE-AI 60230 p2 cp unit.death id=50 last=7",
+            "EE-AI 60231 p2 cp unit.death id=31 last=8", SAMPLE)
+        self.assertEqual((row["seed"], row["group"], row["route"]), ("17", "7", "mixed"))
+        self.assertEqual((row["air_units"], row["sea_units"], row["landed"]), (2, 4, 2))
+        self.assertEqual((row["joined"], row["patrols"], row["roster"]), (3, 1, "arrived"))
+        self.assertEqual((row["lost_60"], row["lost_300"]), (1, 2))
+        self.assertEqual((row["units_300"], row["buildings_300"]), (1, 1))
+
+    def test_incomplete_data(self):
+        row, = report(START, AIR, ROSTER, END, "EE-GAME 62000 p2 sample epoch=11")
+        self.assertEqual((row["route"], row["lost_60"], row["lost_300"]), ("air", 0, ""))
+        row, = report(START, AIR, END, SAMPLE)
+        self.assertEqual((row["landed"], row["roster"], row["lost_60"]), (2, "", ""))
+        with self.assertRaises(ValueError):
+            report(START, AIR, "230 embark.roster id=7 at=1 ids=30,30", END)
+        with self.assertRaises(ValueError):
+            report(START, AIR, "230 embark.roster id=7 at=2 ids=31", END)
+
+    def test_use_old_march_only_for_a_complete_party(self):
+        march = "100 army.march id=7 n=2 at=1 ids=30:a,31:b"
+        row, = report(march, START.replace("units=3","units=2"), AIR, END, SAMPLE)
+        self.assertEqual((row["roster"], row["lost_300"]), ("march", 0))
+        row, = report(march, START, AIR, END, SAMPLE)
+        self.assertEqual((row["roster"], row["lost_300"]), ("", ""))
+
+    def test_no_credit_for_a_return_or_an_open_trip(self):
+        a,b,c = report(START, "175 army.cross id=7 board ships=1 units=3 screen=0",
+                       "200 army.cross id=7 back why=home", "260 army.cross id=7 returned n=3",
+                       "275 army.cross id=7 end=home", "305 army.cross id=7 start units=11 to=5,6",
+                       "390 army.cross id=7 end=blockade", "500 army.cross id=9 start units=8 to=5,6")
+        self.assertEqual((a["route"], a["recall"], a["result"], a["landed"]), ("sea", "home", "returned", 0))
+        self.assertEqual((b["result"], b["route"], c["result"]), ("blockade", "", "open"))

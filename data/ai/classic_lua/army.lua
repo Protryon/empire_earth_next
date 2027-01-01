@@ -2780,6 +2780,17 @@ local function cross_step(view, memory, g)
         if landed > 0 and (c.expedition or NAVY.same_island(sx, sy, g.x, g.y)) then
             g.landing = {x=g.x, y=g.y, sx=sx, sy=sy}
         end
+        -- A march can split, take reinforcements or change equipment
+        -- during boarding. Record actual arrivals without the escort.
+        for first = 1, landed, 20 do
+            local ids = {}
+            for i = first, math.min(landed, first+19) do
+                local u = ai.unit(out[i])
+                ids[#ids+1] = u and u.id or out[i]
+            end
+            print(string.format("classic_lua embark.roster id=%d at=%d ids=%s",
+                g.id, first, table.concat(ids, ",")))
+        end
         print(string.format("classic_lua army.cross id=%d landed n=%d screen=%d", g.id, landed, #out-landed))
         end_crossing(view, memory, g, nil)
         set_place(g, "attack", g.x, g.y, g.radius, g.target)
