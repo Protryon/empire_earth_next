@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Resume tower searches and protect choke builders](CLASSIC_TOWER_SEARCH.md) | `d4a4611fdd` and `32e2398262` | On nine new maps, long funded waits fell from 33 to 15. In eight selected towns, repeat losses at the same site fell from 11 to one. | Default. Long-term strength and the collapse on 63405 need follow-up. |
 | [Respond to clustered artillery](CLASSIC_GUN_PAIRS.md) | `c4016fff2a` | 25 changed battles of 32 selected. At five minutes 84 fewer citizen deaths and two more military deaths. The army was smaller after twenty minutes. | Default. First six fresh maps had the same winners. Full series in progress. |
 | [Field and siege release comparison](CLASSIC_RELEASE_FIELDS.md#result-on-the-frozen-maps) | `6c4e5e7d48` | 23 wins, 26 losses and 15 open against the predecessor. Troop deaths to towers fell from 1,277 to 995 in the first ten minutes of assaults. | Keep the tactical gains. No demonstrated win rate gain. |
 | [Keep a miner when idle citizens can fill the open jobs](CLASSIC_MINE_REBALANCE.md) | `a98b196695` | Unpaid stops fell from 1,236 to 239. Ten-minute metal rose 4.5% across 23 selected seats. Twelve of 16 armies were smaller after 30 minutes. | Default for mine staffing. Fresh comparison on 63101–63124 and [combined release](CLASSIC_RELEASE_GUARD.md) |
