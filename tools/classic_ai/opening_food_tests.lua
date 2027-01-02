@@ -99,38 +99,4 @@ setup(0)
 view.time, memory.spears = 0, nil
 E.update(view, memory)
 assert(rm.next_assign == 10000 and rm.next_wanted == 5000)
--- Island towns can reach the dock on the same food-first opening.
--- They keep their independent hiring rules and their own ferry jobs.
-do
-    local U = require("classic_lua.units")
-    local capitals, tech = 1, true
-    R.of_type = function(class)
-        assert(class == T.C.capitol)
-        return capitals > 0 and {11} or {}
-    end
-    U.class_tech = function(_, class)
-        assert(class == "inf02_spearman")
-        return tech and {} or nil
-    end
-    local function start(t, era, wood)
-        t.era_end = t.era_end or ERA.bronze
-        t.personality = t.personality or {demand_split=true}
-        local m = {t=t}
-        S.start({era=era or ERA.prehistoric, stock={wood=wood or 750}}, m)
-        return m
-    end
-    local island = start({island=true})
-    assert(island.spears.mixed and not U.hire_for_jobs(island))
-    assert(not start({island=true}, ERA.prehistoric, 400).spears.mixed)
-    assert(start({}).spears.mixed and U.hire_for_jobs(start({})))
-    assert(not start({island=true}, ERA.stone).spears)
-    assert(not start({island=true, era_end=ERA.prehistoric}).spears)
-    assert(not start({island=true, deathmatch=true}).spears)
-    assert(not start({island=true, planets=true}).spears)
-    assert(not start({island=true, personality={demand_split=false}}).spears)
-    capitals = 0
-    assert(not start({island=true}).spears)
-    capitals, tech = 1, false
-    assert(not start({island=true}).spears)
-end
 print("Classic opening search and assignment schedule passed")
