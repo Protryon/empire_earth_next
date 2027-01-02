@@ -353,6 +353,7 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
     search: PlacementSearch,
     m: &mut GeTransformation,
     sim_world: &crate::World,
+    available: impl Fn([f32; 3]) -> bool,
 ) -> bool {
     let PlacementSearch { request, class: cls, map, kind, continent } = search;
     let crate::units::uc_produce::FindPlacement {
@@ -422,7 +423,7 @@ pub(in crate::units) fn find_placement<H: SearchHost + ?Sized>(
             } else {
                 SubTileSearch::Approach { from: square, to: [tx, ty] }
             };
-            if find_place_on_tile(h, obj, class_obj, search, &mut location) {
+            if find_place_on_tile(h, obj, class_obj, search, &mut location) && available(location) {
                 searching = false;
             }
         }

@@ -113,7 +113,7 @@ impl PlacementSource {
                     Self::At(p, t) => (p, t),
                     Self::Remains(source) => source.placement(reader.0)?,
                 };
-                let found = place_at(reader, p, &mut t, sim_world);
+                let found = place_at(reader, p, &mut t, sim_world, |_| true);
                 Some((found, p, t))
             },
             sim_world,
@@ -127,6 +127,7 @@ pub(in crate::units) fn place_at(
     p: super::super::uc_produce::FindPlacement,
     t: &mut GeTransformation,
     sim_world: &crate::World,
+    available: impl Fn([f32; 3]) -> bool,
 ) -> bool {
     let search = uu::PlacementSearch::read(reader, p, sim_world);
     let unit_id = noted_unit(reader.0, p.unit);
@@ -136,7 +137,7 @@ pub(in crate::units) fn place_at(
     let [x, y] = p.footprint.origin;
     n.p(p.point).i(unit_id).i(class_id).i(x.into()).i(y.into()).i(p.footprint.side.into()).i(p.rings.into());
     n.b(p.corners).b(p.include_center).b(p.face_point).b(p.linked).i(target_id);
-    let found = uu::find_placement(&mut reader.0, search, t, sim_world);
+    let found = uu::find_placement(&mut reader.0, search, t, sim_world, available);
     n.b(found).m(&t.m);
     found
 }
