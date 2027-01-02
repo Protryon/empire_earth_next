@@ -942,4 +942,37 @@ next_step(1000)
 S.escort(g, army, mem, {}, view)
 assert(not G.committed[1] and not g.gun_cover)
 
+-- Keep one full volley on a nearly finished tower. Take a shot
+-- at a current repairer only when that gun is already in range.
+do
+    local old = ai.seen
+    ai.damage = function() return 300 end
+    ai.seen = function(q)
+        if q.category == "citizen" then return {22, 23} end
+        return old(q)
+    end
+    local function battery(hp, action, site, x, single)
+        reset()
+        if not single then
+            army[2].type, army[2].range, army[2].x = army[1].type, 800, 10
+        end
+        local t = tower(20, 17)
+        t.hp_max, t.hp = 1750, hp
+        for _, id in ipairs({22, 23}) do
+            local w = enemy(id, x, "citizen", "citizen", 200)
+            w.action, w.target = action, site
+        end
+        assert(S.battery(g, army, view) == "hold")
+        if not single then assert(orders[2].target == 20) end
+        return orders[1].target
+    end
+    assert(battery(800, "repair", 20, 17) == 22)
+    assert(battery(108, "repair", 20, 17) == 20)
+    assert(battery(800, "repair", 21, 17) == 20)
+    assert(battery(800, "busy", nil, 17) == 20)
+    assert(battery(800, "repair", 20, 19) == 20)
+    assert(battery(800, "repair", 20, 17, true) == 20)
+    ai.seen, ai.damage = old, nil
+end
+
 print("Classic siege checks passed")

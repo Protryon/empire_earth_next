@@ -263,11 +263,49 @@ local function pull_gun(line, u, t, hits, now, count)
     return true
 end
 
+-- A repairer can undo more damage than one gun deals. Keep the
+-- salvo together if it could finish the building now. Otherwise
+-- allow one gun to target a visible repairer.
+local function repair_crew(guns, target)
+    if #guns < 2 or not target.hp_max or target.hp >= target.hp_max then return end
+    local damage = 0
+    for _, u in ipairs(guns) do
+        damage = damage + (u.attack or 0) * ai.damage(u.type, target.type) // 100
+    end
+    if damage == 0 or target.hp <= damage then return end
+    local crew = {}
+    for _, id in ipairs(ai.seen{enemy=true, category="citizen", near={target.x,target.y,5}}) do
+        local w = ai.unit(id)
+        if w and w.action == "repair" and w.target == target.id then crew[#crew+1] = w end
+    end
+    return crew
+end
+
+-- Do not pull a gun into tower range or move the screen to chase
+-- a citizen. An interrupted repair loses priority on the next check.
+local function suppress(gun, crew, target)
+    for _, worker in ipairs(crew) do
+        if d2(gun.x,gun.y,worker.x,worker.y)*10000 <= gun.range*gun.range
+                and ai.can_hurt(gun.type, worker.type) then
+            if gun.target == worker.id then return true end
+            if ai.attack({gun.id}, worker.id) == "ok" then
+                print(string.format("classic_lua fort.crew gun=%d target=%d citizen=%d",
+                    gun.id, target.id, worker.id))
+                return true
+            end
+        end
+    end
+end
+
 local function aim(line, guns, t, range, now, opening, hits)
     local forward, fire = {}, {}
+    local crew = repair_crew(guns, t)
     for _, u in ipairs(guns) do
-        local back = pull_gun(line, u, t, hits, now, #guns)
-        local outside = not back and not (line.pull and line.pull[u.id]) and t.armed
+        local busy = pull_gun(line, u, t, hits, now, #guns)
+        if not busy and crew and suppress(u, crew, t) then
+            crew, busy = nil, true
+        end
+        local outside = not busy and not (line.pull and line.pull[u.id]) and t.armed
             and d2(u.x, u.y, t.x, t.y)*10000 > u.range*u.range
         if outside and not line.px and now >= (line.check or 0) then
             line.px, line.py = post(u, t, range, opening)
@@ -277,7 +315,7 @@ local function aim(line, guns, t, range, now, opening, hits)
             if now >= (line.go_at or 0) and not (u.action == "move" and u.tx and near(u.tx, u.ty, line.px, line.py, 1)) then
                 forward[#forward+1] = u.id
             end
-        elseif not back and (u.action ~= "attack" or u.target ~= t.id) then
+        elseif not busy and (u.action ~= "attack" or u.target ~= t.id) then
             fire[#fire+1] = u.id
         end
     end

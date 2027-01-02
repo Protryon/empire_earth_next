@@ -60,6 +60,23 @@ def repairs():
                     yield replace(battle, label="repair", repair=True)
 
 
+def repair_lines(seat):
+    """Keep the escort size fixed while varying guns, era, crew and counterattack."""
+    for age, gun, foot, ranged, horse, fort in (
+            (3, s.GUN, s.PIKE, s.BOW, s.LANCER, 0),
+            (5, s.TREBUCHET, s.PIKEMAN, s.LONGBOW, s.KNIGHT, 1),
+            (8, s.SERPENTINE, s.GRENADIER, s.MUSKETEER, s.IMPERIAL, 2)):
+        for guns in (2, 4, 6):
+            party = (gun,)*guns + (foot,)*24 + (ranged,)*6
+            for crew in (1, 4):
+                for facing in (1, -1):
+                    for seed, riders in ((1982, 6), (1991, 12)):
+                        town = ("citizen",)*crew + (horse,)*riders
+                        battle = towers("repair", seed, age, party, town, (0,)*crew + (39,)*riders,
+                                        facing, 2, gap=16, fort=fort, post=ranged)
+                        yield replace(battle, repair=True, seat=seat)
+
+
 def ages(*, crossed=False):
     mixed, line = (16, 20) if crossed else (10, 32)
     for age, weapon, melee, ranged, horse, fort in (
@@ -79,7 +96,8 @@ def ages(*, crossed=False):
 
 
 PANELS = {"small": (small, 270), "waves": (waves, 315), "repairs": (repairs, 315), "ages": (ages, 300),
-          "crossed": (lambda: ages(crossed=True), 300)}
+          "crossed": (lambda: ages(crossed=True), 300),
+          "repair-lines": (lambda: repair_lines(1), 315), "repair-reverse": (lambda: repair_lines(2), 315)}
 
 
 def schedule(panel):
@@ -153,7 +171,7 @@ def compare(root, panel, name):
               "guards", "towers_down", "rear_kill", "rear_ms", "lost", "guns_lost", "guards_lost",
               "tower_kills", "tower_to_escort", "tower_to_gun", "guards_to_gun", "gun_to_tower",
               "gun_to_guard", "military_net", "total_net")
-    if panel == "repairs":
+    if panel in ("repairs", "repair-lines", "repair-reverse"):
         fields += ("crew", "crew_lost", "repair_orders", "restored_min")
     for i in range(0, len(cases), 2):
         actions = []

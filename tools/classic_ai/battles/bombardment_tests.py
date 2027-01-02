@@ -11,7 +11,8 @@ import bombardment as b
 
 class Bombardment(unittest.TestCase):
     def test_both_controllers_meet_identical_defenses(self):
-        for panel, count in (("small", 16), ("waves", 48), ("repairs", 48), ("ages", 48), ("crossed", 48)):
+        for panel, count in (("small", 16), ("waves", 48), ("repairs", 48), ("ages", 48), ("crossed", 48),
+                             ("repair-lines", 72), ("repair-reverse", 72)):
             cases = list(b.schedule(panel))
             self.assertEqual(len(cases), 2*count)
             self.assertEqual(len({battle.encounter() for battle in cases}), len(cases))
@@ -45,6 +46,25 @@ class Bombardment(unittest.TestCase):
             replace(cases[0], arrivals=(0, 7) + cases[0].arrivals[2:])
         with self.assertRaises(ValueError):
             replace(cases[0], attack=("citizen",))
+
+    def test_same_formation_after_reversing_the_attacker(self):
+        for a, b2 in zip(b.repair_lines(1), b.repair_lines(2), strict=True):
+            self.assertEqual(replace(a, seat=2), b2)
+            self.assertTrue(a.repair)
+            self.assertEqual(len([t for t in a.attack if t not in b.s.GUNS]), 30)
+            self.assertEqual(a.arrivals.count(39), {1982: 6, 1991: 12}[a.seed])
+
+    def test_actual_german_repair_profiles_are_checked_exactly(self):
+        for formation in b.repair_lines(1):
+            hp, reported, attack = {3: (130, 129, 8), 5: (174, 174, 10), 8: (220, 219, 12)}[formation.epoch]
+            worker = dict(hp=hp, max=reported, attack=attack)
+            self.assertEqual(b.score.crew_start(formation, 2, worker), hp)
+            for key in worker:
+                with self.assertRaisesRegex(ValueError, "unexpected siege repair crew"):
+                    b.score.crew_start(formation, 2, {**worker, key: worker[key]+1})
+            if hp != reported:
+                with self.assertRaisesRegex(ValueError, "unexpected starting health"):
+                    b.score.crew_start(replace(formation, seat=2), 1, worker)
 
     def test_crossing_the_factor_of_escort_size(self):
         combos = Counter()

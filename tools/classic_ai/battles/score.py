@@ -62,6 +62,12 @@ def crew_start(battle, seat, data):
         profile = {(2, 1): (65, 65, 5), (2, 2): (84, 84, 5),
                    (3, 1): (110, 110, 8), (3, 2): (130, 129, 8)}
         require((current, maximum, attack) == profile[battle.epoch, seat], "unexpected early repair crew")
+    elif (battle.epoch in (3, 5, 8) and seat == 2 and battle.seat == 1 and battle.repair
+          and set(battle.attack).intersection(GUNS) and premade(battle) == "Germany"):
+        # The German crew also spawns one point over its displayed
+        # maximum in Industrial. Keep the actual and reported values separate.
+        profile = {3: (130, 129, 8), 5: (174, 174, 10), 8: (220, 219, 12)}
+        require((current, maximum, attack) == profile[battle.epoch], "unexpected siege repair crew")
     else:
         require(current == maximum, "unexpected starting health")
     return current
