@@ -5,12 +5,18 @@ import csv
 from pathlib import Path
 import sys
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from artillery import GUNS
+
 
 def rows(lines):
     """Read orders and actual arrivals separately. Follow equipment changes by ID."""
     seed = ""
     end = 0
     pending, march, links = {}, {}, {}
+    equipment = {}
     trips, deaths, hits = [], [], []
 
     def root(uid):
@@ -52,11 +58,16 @@ def rows(lines):
             old, new = root(f["old"]), root(f["new"])
             if old != new:
                 links[new] = old
+            equipment[player, old] = f.get("type")
             continue
         if msg.startswith("army.march "):
             if f["at"] == "1":
                 march[key] = []
-            march.setdefault(key, []).extend(x.split(":")[0] for x in f["ids"].split(","))
+            for member in f["ids"].split(","):
+                uid, _, name = member.partition(":")
+                march.setdefault(key, []).append(uid)
+                if name:
+                    equipment[player, root(uid)] = name
             continue
         if msg.startswith("army.cross ") and " start " in msg:
             if key in pending:
@@ -64,7 +75,8 @@ def rows(lines):
             trip = dict(seed=seed, player=player, group=key[1], start_ms=ms, objective=f["to"],
                         start_units=int(f["units"]), joined=0, guns_added=0, last_survey="", sea_threat="", air_threat="",
                         patrols=0, alternate=0, salvo_reports=0, board_ms="", ships=0, helicopters=0, sea_units=0,
-                        air_units=0, recall="", result="open", end_ms="", landed=0, ids=[])
+                        air_units=0, recall="", result="open", end_ms="", landed=0, ids=[],
+                        guns_landed="", untyped="")
             pending[key] = trip
             trips.append(trip)
             continue
@@ -108,6 +120,13 @@ def rows(lines):
                     ids = march.get(key, [])
                     if len(ids) == trip["landed"] == trip["start_units"]:
                         trip["march"] = ids
+                # A march includes reserves that might never board. Capture
+                # the actual party here, before another upgrade or trip.
+                ids = trip["ids"] or trip.get("march", [])
+                if ids:
+                    names = [equipment.get((player, root(uid))) for uid in ids]
+                    trip["guns_landed"] = sum(name in GUNS for name in names)
+                    trip["untyped"] = names.count(None)
             elif " returned " in msg:
                 trip.update(end_ms=ms, result="returned")
             elif "end" in f:
@@ -149,7 +168,10 @@ def rows(lines):
             if members and end >= landed + seconds*1000:
                 trip[field] = sum(v[0] <= seconds*1000 for v in casualties.values())
         trip["units_300"], trip["buildings_300"] = "", ""
+        trip["tower_losses_300"] = ""
         if trip["lost_300"] != "":
+            trip["tower_losses_300"] = sum(killer.startswith("b_guard_tower_")
+                                           for _, _, killer in casualties.values())
             by_group = [building for t,p,u,building in hits if p != trip["player"]
                         and landed <= t <= landed+300000 and root(u) in members]
             trip["buildings_300"] = sum(by_group)

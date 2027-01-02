@@ -23,6 +23,26 @@ SAMPLE = "EE-GAME 300230 p2 sample epoch=11"
 
 
 class Crossings(unittest.TestCase):
+    def test_equipment_when_the_wave_landed(self):
+        row, = report(
+            "110 army.march id=7 at=1 ids=30:inf04_phalanx,31:gun_spear06_balistae,32:gun_siege04_catapult",
+            START, AIR, "225 army.swap id=7 old=30 new=40 type=gun_siege06_trebuchet",
+            "230 embark.roster id=7 at=1 ids=40,31", END,
+            "240 army.swap id=7 old=31 new=41 type=gun_siege06_trebuchet",
+            "EE-AI 260 p2 cp unit.death id=40 killer=1:b_guard_tower_middle:t",
+            "EE-AI 270 p2 cp unit.death id=30 killer=1:b_guard_tower_middle:t",
+            "EE-AI 280 p2 cp unit.death id=41 killer=1:inf04_phalanx:s", SAMPLE)
+        self.assertEqual((row["guns_landed"], row["untyped"]), (1, 0))
+        self.assertEqual((row["lost_300"], row["tower_losses_300"]), (2, 1))
+
+    def test_separate_unknown_classes_and_short_observation(self):
+        row, = report("110 army.march id=7 at=1 ids=30:inf04_phalanx",
+                      START, AIR, ROSTER, END,
+                      "EE-AI 300 p2 cp unit.death id=31 killer=1:b_guard_tower_bronze:t")
+        self.assertEqual((row["guns_landed"], row["untyped"], row["tower_losses_300"]), (0, 1, ""))
+        row, = report(START, AIR, END, SAMPLE)
+        self.assertEqual((row["guns_landed"], row["untyped"], row["tower_losses_300"]), ("", "", ""))
+
     def test_charge_the_people_who_arrived(self):
         row, = report(
             START, "180 embark.join id=7 from=9 n=6", "200 embark.patrol id=7 flight=sweep",
