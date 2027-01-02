@@ -1811,7 +1811,63 @@ local function docks()
     return out
 end
 
--- Do not send an idle boat to fish near a known enemy warship.
+-- A clear school can still require sailing past a shore gun. Test
+-- both endpoints separately from the closest point inside the leg.
+local function crosses_fire(a, b, gun)
+    local dx, dy = b.x - a.x, b.y - a.y
+    local tx, ty = gun.x - a.x, gun.y - a.y
+    local along = dx * tx + dy * ty
+    local length = dx * dx + dy * dy
+    if along <= 0 or along >= length then return false end
+    local cross = dx * ty - dy * tx
+    return cross * cross <= gun.r2 * length
+end
+
+-- A ship can have moved on by the time the crew returns. Keep the
+-- existing clearance around a sighting for new jobs. Only a shore
+-- battery can close a route or interrupt a working crew.
+local function fishing_guns(boat)
+    local u = boat and M.unit(boat.id)
+    local name = u and u.type or T.fishing_boat_class(ERA.stone)
+    return M.memo("fishing_guns:" .. name, function()
+        return require("classic_lua.coast").batteries(name, 2)
+    end)
+end
+
+local function in_range(boat, guns)
+    -- Escape the deeper firing arc first if two guns overlap.
+    local danger, exposure
+    for _, gun in ipairs(guns) do
+        local here = gun.r2 - d2(boat.x, boat.y, gun.x, gun.y)
+        if here >= 0 and (not exposure or here > exposure) then
+            exposure, danger = here, gun
+        end
+    end
+    return danger
+end
+
+local function crossing(a, b, guns)
+    for _, gun in ipairs(guns) do
+        if d2(b.x, b.y, gun.x, gun.y) <= gun.r2 or crosses_fire(a, b, gun) then return gun end
+    end
+end
+
+-- Several crews can share a dock. Check its return routes once per
+-- step. The leg from the boat itself always uses its current position.
+local function fishing_risk(boat, dock, school, guns)
+    if #guns == 0 then return end
+    guns.routes = guns.routes or {}
+    local routes = guns.routes[dock.id]
+    if not routes then
+        routes = {}
+        guns.routes[dock.id] = routes
+    end
+    if routes[school.id] == nil then
+        routes[school.id] = crossing(dock, school, guns) or false
+    end
+    return routes[school.id] or crossing(boat, school, guns)
+end
+
 local function exposed_fish(u)
     local ships = M.memo("fishing_threats", function()
         local result = {}
@@ -1866,17 +1922,91 @@ function M.continue_fishing(boat, trip)
     return true
 end
 
+-- Fish can be reassigned by the native gather goal. Check the live
+-- job, including a sail under a Move, instead of the last Lua order.
+function M.fishing_threat(boat)
+    assignments()
+    local id = sStep.jobs[boat.id]
+    local site = id and M.unit(id)
+    if not id and boat.action ~= "idle" then return end
+    local guns = fishing_guns(boat)
+    return in_range(boat, guns) or (site and crossing(boat, site, guns))
+end
+
+-- With no alternative job, stop short of the gun. A boat already
+-- within reach needs a clear way out. Gain as much distance as possible
+-- along a short stretch of open water.
+local function escape_fishery(boat, gun)
+    local start = d2(boat.x, boat.y, gun.x, gun.y)
+    if start > gun.r2 then return end
+    local sea = fishing_sea(boat)
+    if sea == 0 then return end
+    -- Leave the worst firing arc without trading it for another.
+    -- Only guns within a six-tile diagonal can cover the escape.
+    local nearby = {}
+    for _, other in ipairs(fishing_guns(boat)) do
+        if other.id ~= gun.id and d2(boat.x, boat.y, other.x, other.y) <= (other.r + 9)^2 then
+            nearby[#nearby + 1] = other
+        end
+    end
+    local best, bx, by = start - gun.r2
+    for dx = -1, 1 do
+        for dy = -1, 1 do
+            if dx ~= 0 or dy ~= 0 then
+                for i = 1, 6 do
+                    local x, y = boat.x + i * dx, boat.y + i * dy
+                    local gap = d2(x, y, gun.x, gun.y)
+                    if gap <= start then break end
+                    local tile = ai.tile(x, y)
+                    -- Shallows can have both a continent and a sea.
+                    if not tile or tile.sea ~= sea then break end
+                    local clearance = gap - gun.r2
+                    for _, other in ipairs(nearby) do
+                        clearance = math.min(clearance, d2(x, y, other.x, other.y) - other.r2)
+                    end
+                    if clearance > best then best, bx, by = clearance, x, y end
+                end
+            end
+        end
+    end
+    return bx, by
+end
+
+function M.break_trip(boat, gun)
+    local x, y = escape_fishery(boat, gun)
+    local code
+    if x then code = ai.move({boat.id}, x, y, {forced=true})
+    elseif boat.action ~= "idle" then code = ai.stop({boat.id}) end
+    if code == "ok" then
+        assign(boat.id, nil)
+        M.touch(boat.id)
+        print(string.format("classic_lua fishing.peel boat=%d at=%d,%d threat=%d to=%d,%d",
+            boat.id, boat.x, boat.y, gun.id, x or boat.x, y or boat.y))
+    end
+end
+
 -- The spear opening minimizes the return trip. Other openings prefer
 -- fish outside the eight-tile radius of all docks, then any with room.
 function M.find_fish(memory, dock, boat, previous)
     local sea = boat and fishing_sea(boat) or 0
     local rm = M.state(memory)
-    local list = {}
+    local list, danger = {}, false
+    local guns = memory.spears and boat and fishing_guns(boat)
+    if guns and in_range(boat, guns) then return nil, true end
     for _, id in ipairs(rm.fish) do
         local u = M.unit(id)
-        if u ~= nil and (u.amount or 0) > 0 and same_sea(sea, u)
-            and not (memory.spears and exposed_fish(u)) then
-            list[#list + 1] = u
+        if u and (u.amount or 0) > 0 and same_sea(sea, u) then
+            local gun = guns and fishing_risk(boat, dock, u, guns)
+            if gun then
+                danger = true
+                if boat and sStep.time >= (rm.next_fish_log or 0) then
+                    rm.next_fish_log = sStep.time + 60000
+                    print(string.format("classic_lua fishing.skip boat=%d at=%d,%d fish=%d to=%d,%d threat=%d at_gun=%d,%d",
+                        boat.id, boat.x, boat.y, id, u.x, u.y, gun.id, gun.x, gun.y))
+                end
+            elseif not (memory.spears and exposed_fish(u)) then
+                list[#list + 1] = u
+            end
         end
     end
     table.sort(list, function(a, b)
@@ -1924,7 +2054,7 @@ function M.find_fish(memory, dock, boat, previous)
             return u
         end
     end
-    return nil
+    return nil, danger
 end
 
 function M.nearest_dock(unit)

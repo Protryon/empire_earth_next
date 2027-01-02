@@ -18,6 +18,7 @@ def rows(lines):
     pending, march, links = {}, {}, {}
     equipment = {}
     trips, deaths, hits = [], [], []
+    visits, seen = Counter(), set()
 
     def root(uid):
         while uid in links:
@@ -76,7 +77,7 @@ def rows(lines):
                         start_units=int(f["units"]), joined=0, guns_added=0, last_survey="", sea_threat="", air_threat="",
                         patrols=0, alternate=0, salvo_reports=0, board_ms="", ships=0, helicopters=0, sea_units=0,
                         air_units=0, recall="", result="open", end_ms="", landed=0, ids=[],
-                        guns_landed="", untyped="")
+                        guns_landed="", untyped="", visit="", new_arrivals="")
             pending[key] = trip
             trips.append(trip)
             continue
@@ -116,6 +117,16 @@ def rows(lines):
                 trip.update(board_ms=ms, ships=int(f["ships"]), sea_units=int(f["units"]))
             elif " landed " in msg:
                 trip.update(end_ms=ms, result="landed", landed=int(f["n"]))
+                # One group can reboard and unload at the same objective
+                # hundreds of times. Count visits even on old logs, but
+                # only identify new arrivals from an explicit roster.
+                destination = player, trip["group"], trip["objective"]
+                visits[destination] += 1
+                trip["visit"] = visits[destination]
+                if trip["ids"]:
+                    arrivals = {(player, root(uid)) for uid in trip["ids"]}
+                    trip["new_arrivals"] = len(arrivals - seen)
+                    seen.update(arrivals)
                 if not trip["ids"] and not trip["joined"] and not trip["guns_added"] and not int(f.get("screen", 0)):
                     ids = march.get(key, [])
                     if len(ids) == trip["landed"] == trip["start_units"]:
