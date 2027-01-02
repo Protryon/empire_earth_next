@@ -1,0 +1,53 @@
+run,seed,player,group,ms,beach,objective,partial,arrived,lost,killed,buildings,cost_lost,cost_killed,tower,ships,guns_lost,classes
+hired67026,67026,p2,24,6972470,"79,111","83,93",1,6,3,1,0,360,120,2,0,0,6*cav05_cataphract
+hired67026,67026,p1,22,7241966,"106,36","100,38",1,15,15,6,1,1785,545,7,0,0,8*cav05_cataphract 6*cav06_knight 1*arch06_cavalry_archer
+hired67026,67026,p2,37,8614070,"73,43","58,51",0,15,12,4,0,1270,340,12,0,0,13*arch06_cavalry_archer 2*cav05_persian_cavalry
+hired67026,67026,p1,34,10393838,"79,47","75,52",1,32,32,0,0,2240,0,9,0,0,32*inf05_barbarian
+ferry67026,67026,p2,24,6972470,"79,111","83,93",1,6,3,1,0,360,120,2,0,0,6*cav05_cataphract
+ferry67026,67026,p1,22,7241966,"106,36","100,38",1,15,15,6,1,1785,545,7,0,0,8*cav05_cataphract 6*cav06_knight 1*arch06_cavalry_archer
+ferry67026,67026,p1,26,8134586,"66,41","65,59",1,37,37,2,1,2890,365,22,0,0,31*inf05_barbarian 3*cav06_knight 3*cav07_royal_cuirassier_sword
+ferry67026,67026,p2,37,8583290,"73,43","58,51",0,15,14,1,5,1480,1120,13,0,0,13*arch06_cavalry_archer 2*cav05_persian_cavalry
+ferry67026,67026,p2,42,9520028,"80,65","73,58",1,31,31,9,3,2715,1345,11,0,0,22*inf07_arquebus 5*cav07_carabineers_gun 4*inf05_barbarian
+ferry67026,67026,p2,49,10295684,"78,46","75,50",1,28,28,4,4,2580,1005,17,0,0,21*inf07_arquebus 4*cav07_carabineers_gun 3*cav07_royal_cuirassier_sword
+ferry67026,67026,p3,52,11035772,"125,93","114,88",0,11,8,0,0,480,0,3,0,0,10*inf08_halberdier 1*cav09_imperial_cuirassier_sword
+ferry67026,67026,p1,42,11330576,"84,53","71,50",1,26,26,7,2,2360,1010,26,0,0,19*inf09_grenadier 7*cav09_imperial_cuirassier_sword
+ferry67026,67026,p3,9,12292622,"56,51","58,50",0,23,,,,,,,,,17*inf08_halberdier 5*arch06_long_bow 1*cav09_imperial_cuirassier_sword
+ferry67026,67026,p3,56,12158216,"59,101","69,108",0,9,,,,,,,,,6*inf10_doughboy 1*gun_spear06_balistae 1*inf08_halberdier 1*inf08_sharpshooter
+hired67024,67024,p2,12,4873445,"70,45","60,41",0,10,10,2,1,600,295,5,0,0,10*inf04_phalanx
+hired67024,67024,p1,10,4982714,"55,43","58,47",0,4,2,5,0,120,300,0,0,0,4*inf04_phalanx
+hired67024,67024,p2,16,5654231,"46,29","16,48",0,14,14,18,2,960,1630,0,2,0,9*inf04_phalanx 3*inf04_short_sword 2*cav04_bronze_spear_cavalry
+hired67024,67024,p2,20,6704855,"70,46","55,47",0,10,6,2,2,360,590,5,0,0,7*inf04_phalanx 3*cav04_bronze_spear_cavalry
+hired67024,67024,p2,22,7314299,"46,28","36,24",0,14,14,6,0,1680,460,1,0,0,14*cav05_cataphract
+hired67024,67024,p2,24,8312597,"70,46","55,47",0,18,1,4,7,120,1810,1,0,0,18*cav06_knight
+hired67024,67024,p1,23,8542934,"65,61","53,65",0,4,4,0,0,460,0,1,0,0,2*cav05_persian_cavalry 2*cav05_cataphract
+hired67024,67024,p2,24,8654255,"46,28","36,26",0,17,17,15,1,2040,1090,12,0,0,17*cav06_knight
+hired67024,67024,p1,26,9079532,"48,51","53,65",0,5,5,0,0,390,0,0,0,0,3*arch06_long_bow 1*inf05_barbarian 1*cav05_persian_cavalry
+hired67024,67024,p2,28,9251387,"66,58","64,48",0,14,1,3,2,60,875,0,0,0,9*inf06_longsword 4*cav06_knight 1*arch05_cross_bow
+hired67024,67024,p2,28,9544823,"46,28","36,26",0,14,14,10,1,1220,1150,6,0,0,9*inf06_longsword 4*cav06_knight 1*arch05_cross_bow
+hired67024,67024,p2,34,11076641,"47,53","50,55",0,8,8,3,0,720,245,0,1,0,6*inf07_arquebus 2*cav07_royal_cuirassier_sword
+hired67024,67024,p2,34,11325959,"46,28","29,49",0,7,7,3,0,640,245,0,0,0,5*inf07_arquebus 2*cav07_royal_cuirassier_sword
+ferry67024,67024,p2,12,4873445,"70,45","60,41",0,10,10,2,1,600,295,5,0,0,10*inf04_phalanx
+ferry67024,67024,p1,10,4982714,"55,43","58,47",0,4,2,5,0,120,300,0,0,0,4*inf04_phalanx
+ferry67024,67024,p2,16,5654231,"46,29","16,48",0,14,14,18,2,960,1630,0,2,0,9*inf04_phalanx 3*inf04_short_sword 2*cav04_bronze_spear_cavalry
+ferry67024,67024,p2,20,6704855,"70,46","55,47",0,10,6,2,2,360,590,5,0,0,7*inf04_phalanx 3*cav04_bronze_spear_cavalry
+ferry67024,67024,p2,22,7314299,"46,28","36,24",0,14,14,6,0,1680,460,1,0,0,14*cav05_cataphract
+ferry67024,67024,p2,24,8312597,"70,46","55,47",0,18,1,4,7,120,1810,1,0,0,18*cav06_knight
+ferry67024,67024,p1,23,8542934,"65,61","53,65",0,4,4,0,0,460,0,1,0,0,2*cav05_persian_cavalry 2*cav05_cataphract
+ferry67024,67024,p2,24,8654255,"46,28","36,26",0,17,17,15,1,2040,1090,12,0,0,17*cav06_knight
+ferry67024,67024,p1,26,9079532,"48,51","53,65",0,5,5,0,0,390,0,0,0,0,3*arch06_long_bow 1*inf05_barbarian 1*cav05_persian_cavalry
+ferry67024,67024,p2,28,9251387,"66,58","64,48",0,14,1,3,2,60,875,0,0,0,9*inf06_longsword 4*cav06_knight 1*arch05_cross_bow
+ferry67024,67024,p2,28,9544823,"46,28","36,26",0,14,14,10,1,1220,1150,6,0,0,9*inf06_longsword 4*cav06_knight 1*arch05_cross_bow
+ferry67024,67024,p2,34,11076641,"47,53","50,55",0,8,8,3,0,720,245,0,1,0,6*inf07_arquebus 2*cav07_royal_cuirassier_sword
+ferry67024,67024,p2,34,11325959,"46,28","29,49",0,7,7,3,0,640,245,0,0,0,5*inf07_arquebus 2*cav07_royal_cuirassier_sword
+hired67004,67004,p2,16,5967161,"46,53","48,51",0,11,11,1,0,930,120,2,0,0,7*inf05_barbarian 4*cav05_persian_cavalry
+hired67004,67004,p2,16,6074891,"64,27","66,27",0,11,11,1,0,930,120,2,0,0,7*inf05_barbarian 4*cav05_persian_cavalry
+hired67004,67004,p2,21,7938107,"66,16","66,16",1,31,31,5,0,2110,550,0,0,0,18*inf05_barbarian 7*arch06_long_bow 6*inf06_pikeman
+ferry67004,67004,p2,16,5967161,"46,53","48,51",0,11,11,1,0,930,120,2,0,0,7*inf05_barbarian 4*cav05_persian_cavalry
+ferry67004,67004,p2,16,6074891,"64,27","66,27",0,11,11,1,0,930,120,2,0,0,7*inf05_barbarian 4*cav05_persian_cavalry
+ferry67004,67004,p2,21,7938107,"66,16","66,16",1,31,31,5,0,2110,550,0,0,0,18*inf05_barbarian 7*arch06_long_bow 6*inf06_pikeman
+ferry67012,67012,p1,12,5967674,"43,50","66,57",0,3,0,0,0,0,0,0,0,0,3*inf05_pilum
+ferry67012,67012,p1,17,6975206,"43,54","67,62",0,7,4,0,1,370,225,4,0,0,4*arch05_composite_bow 2*cav05_persian_cavalry 1*cav05_cataphract
+ferry67012,67012,p2,24,7283519,"50,19","51,20",0,12,12,2,0,840,120,3,0,0,12*inf05_barbarian
+ferry67012,67012,p1,20,7548740,"63,49","67,62",0,12,1,1,1,70,525,0,1,0,6*arch06_long_bow 3*cav05_persian_cavalry 3*inf05_barbarian
+ferry67012,67012,p2,26,8620397,"42,65","42,62",1,10,,,,,,,,,8*inf05_barbarian 2*cav05_cataphract
+ferry67012,67012,p2,26,8788661,"56,12","65,28",0,9,,,,,,,,,8*inf05_barbarian 1*cav05_cataphract

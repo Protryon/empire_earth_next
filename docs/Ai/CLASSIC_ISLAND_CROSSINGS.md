@@ -179,3 +179,73 @@ diverted from other raids and defense at the docks.
 [Gun orders and arrivals](results/classic_pace_island_waves_siege.csv) ·
 [Attempts and casualties](results/classic_pace_island_waves_trips.csv) ·
 [Matched prefixes](results/classic_pace_island_waves_prefix.csv)
+
+## When the pickup is on the wrong island
+
+In army 26 on 67026 the first identified soldier stood at (83,94).
+The search around the group's average position returned (121,92)
+on another island. The planner rejected the crossing there.
+
+`197ea0beb4` retries beside that soldier, using the same sea and
+checking that the new shore belongs to the origin island. It keeps
+the full passenger list. The original checks still reject a trip to
+the same island, missing boarding water or a second incorrect shore.
+Only callers requesting a crossing between islands use the retry.
+Regular worker ferries and coastal raids keep their existing rules.
+
+A land path to that point is a poor test for boarding a transport.
+Of 41 passengers in this attempt, 12 could walk to (83,94). All
+29 lacking that path boarded away from the planned shore. In total
+40 boarded and 37 landed. Across 31 boarding plans on 67026 and
+67024, 106 of 139 passengers without a walking path got aboard. Of
+the 81 known to be on another land mass, 67 boarded. Splitting
+armies at the departure area boundary would strand useful soldiers.
+We tried taking the largest group on one island. Across the first
+three starts that delivered 253 troops against 260 originally and
+393 with the simple retry. It did improve five-minute survival, to
+53 survivors against 42 originally and 43 with the retry.
+
+### Targeted check
+
+We selected four starts where the old rule stopped an attempt.
+Each town used the same policy on its side of the comparison.
+On the first three maps we checked that the extra diagnostic logs
+preserved every simulation tick. The two detailed boarding traces
+also matched the released logic tick for tick.
+
+| Map | Wrong shore before | After | Troops landed before | After | Buildings destroyed before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 67026 | 6 | 0 | 68 | 201 | 1 | 16 |
+| 67024 | 1 | 0 | 139 | 139 | 16 | 16 |
+| 67004 | 1 | 0 | 53 | 53 | 0 | 0 |
+| 67012 | 1 | 0 | 0 | 53 | 0 | 2 |
+
+The result includes later changes in play. Only five decisions
+actually needed a retry. Two landed, one recalled, one faced a
+guarded beach and one was still under way at the cap. On 67004
+the guarded beach ended the attempt on the same step as the old
+error. The game itself was identical.
+
+Main army landings rose from 20 to 32. Of troops with a complete
+five minutes of observation, 42 of 260 survived before the change
+and 60 of 395 after. That is a slight decline in survival rate.
+Kills rose from 89 to 111, completed buildings destroyed from 17
+to 34 and deaths to enemy buildings from 65 to 143. The first map
+accounts for most of the extra losses. Keep the geographic fix.
+The extra assaults make [fire support](CLASSIC_ISLAND_ASSAULTS.md)
+more important. These selected replays do not measure win rate.
+
+* [Actual retries](results/classic_pace_boarding_retry.csv),
+  [crossings](results/classic_pace_boarding_trips.csv),
+  [arrivals](results/classic_pace_boarding_landings.csv)
+  and [matching ticks](results/classic_pace_boarding_prefix.csv).
+  `hired` is the release through `e19bc70823`, `ferry` adds this
+  retry, and `pier` and `lifted` add diagnostic logs.
+* [Boarding groups](results/classic_pace_boarding_board.csv)
+  and [individual positions](results/classic_pace_boarding_soldiers.csv).
+  `near` and `away` classify the land path to the planned shore.
+  `other` and `missing` refer to land mass identification.
+  `_in` counts soldiers seen aboard. `_far` counts pickups at least
+  six tiles from the plan. The distances in `drift` and `walked`
+  are straight lines from the shore and the soldier's start to the
+  observed ship position.

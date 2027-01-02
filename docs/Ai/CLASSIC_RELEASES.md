@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Boarding shore](CLASSIC_ISLAND_CROSSINGS.md#when-the-pickup-is-on-the-wrong-island) | `197ea0beb4` | Retry near a known soldier if the first shore is on another island. Four problem maps went from 20 to 32 landings, with higher losses to buildings. | Default for land armies crossing between islands. |
 | [Defended landings](CLASSIC_ISLAND_ASSAULTS.md) | Test fixture | Across eight maps a two-transport force with 20 phalanxes and two catapults cleared the stronger defense zero times alone and eight with two frigates. | Test support in full games. No change to orders. |
 | [Fishing fleet replacements](CLASSIC_FLEET_PRICE.md) | Pilot only | After 16 Continental maps the same five towns launched within five minutes of danger, despite 47 fewer boats lost at minute 90. | Keep Stone orders. Hold the new Copper and Bronze reserve. |
 | [Island workers and ferries](CLASSIC_ISLAND_JOBS.md) | `987c51de75`, `2a7e5aebae`, together `f3607cc6cd` | In six paired starts worker combat deaths fell on six maps and metal rose on five. The full policy kept exploration orders off all 316 passengers followed ten minutes. Five-minute main landing survivors fell from 119 to 72. | Default on standard Islands. Hiring changes at Bronze. The next check is the army and fleet working together. |
