@@ -1649,6 +1649,7 @@ struct LossFacts {
     defenders: Defenders,
     tower: i32,
     drop: i32,
+    dock: i32,
     doing: i32,
     killer: (i32, i32, i32, char),
 }
@@ -1696,7 +1697,7 @@ fn around(
     let killer = if death { killer_in(world, citizen, x, y) } else { (-1, -1, -1, '-') };
     let (mut foes, mut st, mut animals) = (0_i32, 0_i32, 0_i32);
     let mut defenders = Defenders::default();
-    let (mut tower, mut drop) = (-1_i32, -1_i32);
+    let (mut tower, mut drop, mut dock) = (-1_i32, -1_i32, -1_i32);
     let r2 = i64::from(RAID_RADIUS).pow(2);
     for p in 0..roster.num_players().min(next_save::PLAYERS as u64) {
         let Some(o) = roster.player(p as usize) else { continue };
@@ -1719,6 +1720,10 @@ fn around(
                     }
                     if is_drop_site(&k) && (drop < 0 || distance < drop) {
                         drop = distance;
+                    }
+                    // The land drop-site test intentionally excludes docks.
+                    if k.unit_type() == known::unit::B_DOCK && (dock < 0 || distance < dock) {
+                        dock = distance;
                     }
                 } else if soldier_class(&u, &k) && x >= 0 && y >= 0 {
                     defenders.include(dd, u.id(), k.unit_type());
@@ -1746,7 +1751,7 @@ fn around(
             }
         }
     }
-    LossFacts { foes, st, animals, defenders, tower, drop, doing: doing(world, citizen), killer }
+    LossFacts { foes, st, animals, defenders, tower, drop, dock, doing: doing(world, citizen), killer }
 }
 
 fn town_distance(player: PlayerView<'_>, x: i32, y: i32) -> i32 {
@@ -1829,7 +1834,7 @@ fn citizen_death(
     let now = roster.game_time() as i32;
     with_losses(world, id, now, |_| ());
     let (x, y) = xy(u);
-    let LossFacts { foes, st, animals, defenders, tower, drop, doing: now_doing, killer: (kp, kc, kd, kind) } =
+    let LossFacts { foes, st, animals, defenders, tower, drop, dock, doing: now_doing, killer: (kp, kc, kd, kind) } =
         around(world, roster, me, c, x, y, true);
     let distance = town_distance(me, x, y);
     let unit_id = u.id() as i32;
@@ -1854,10 +1859,11 @@ fn citizen_death(
     format!(
         "unit={} x={x} y={y} d={distance} epoch={epoch} killer={kp}:{kname}:{kind} kd={kd} doing={} now={} \
              hit={hit_ms} inc={inc_id} inc_ms={inc_ms} foes={foes}/{st} animals={animals} own={own} guard={guard} \
-             tower={tower} drop={drop} id={unit_id}",
+             tower={tower} drop={drop} id={unit_id}{dock_distance}",
         if boat { "boat" } else { "citizen" },
         DOING.get(what as usize).unwrap_or(&"?"),
         DOING.get(now_doing as usize).unwrap_or(&"?"),
+        dock_distance = if boat { format!(" dock={dock}") } else { String::new() },
     )
 }
 

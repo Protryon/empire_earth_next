@@ -521,6 +521,12 @@ pub fn editor_can_place_in(
     result
 }
 
+struct DepositTrace {
+    player: crate::ai::CpHandle,
+    event: &'static [u8],
+    message: String,
+}
+
 fn deposit_trace(
     world: &crate::World,
     container: Option<UnitHandle>,
@@ -528,18 +534,29 @@ fn deposit_trace(
     credit: uu_world::DepositCredit,
     player: Option<PlayerHandle>,
     resource: ResourceType,
-) -> Option<(crate::ai::CpHandle, String)> {
+) -> Option<DepositTrace> {
     let pl = world.player_by_handle(player)?;
-    if !pl.is_computer()
-        || !crate::ai::personality::trace_on(pl.ai_session())
-        || !pl.ai_session().switches_for(world.data().clone()).experiment(pl.player_id(), "deposits")
-    {
+    if !pl.is_computer() || !crate::ai::personality::trace_on(pl.ai_session()) {
+        return None;
+    }
+    let all = pl.ai_session().switches_for(world.data().clone()).experiment(pl.player_id(), "deposits");
+    if !all && resource != ResourceType::FOOD {
         return None;
     }
     let cp = crate::ai::CpHandle::for_player(pl)?;
     let target = super::unit_queries::UnitQueries { unit: carrier, class: None }.resolve(world);
     let unit = target.unit();
     let class = unit.and_then(|u| world.class(u.unit.unit_class?));
+    // A playtest needs the trips each hull completed before it sank.
+    // Keep a distinct event so income tools cannot mistake a fishing
+    // sample for a full deposit log. Emit only one receipt per trip.
+    let event: &[u8] = if all {
+        b"deposit"
+    } else if class.is_some_and(|c| c.fields.category == crate::unit_ids::EEUnitCategory::kUnitCategoryNavalCitizen) {
+        b"fish.delivery"
+    } else {
+        return None;
+    };
     let store = crate::units::rec::unit_in(world, container);
     let now = world.simulation_time_ms() as i32;
 
@@ -558,7 +575,7 @@ fn deposit_trace(
         a_id,
         i64::from(now),
     );
-    Some((cp, msg))
+    Some(DepositTrace { player: cp, event, message: msg })
 }
 
 /// `EEDepositLoad` (84). Keep the capture open across both callbacks. A
@@ -578,7 +595,7 @@ pub fn deposit_load_in(
     }
     enum Pause {
         Bonus(Attachment, Deposit<Attachment>),
-        Trace(crate::ai::CpHandle, String, DepositCredit),
+        Trace(DepositTrace, DepositCredit),
     }
     let mut stage = Stage::Begin;
     let mut note = None;
@@ -606,8 +623,8 @@ pub fn deposit_load_in(
             };
             let credit = deposit.record(world);
             let (player, kind) = credit.credit(world, container, unit);
-            if let Some((player, msg)) = deposit_trace(world, container, unit, credit, player, kind) {
-                return Some(Pause::Trace(player, msg, credit));
+            if let Some(trace) = deposit_trace(world, container, unit, credit, player, kind) {
+                return Some(Pause::Trace(trace, credit));
             }
             credit.finish(world, container, unit);
             None
@@ -626,9 +643,9 @@ pub fn deposit_load_in(
                 );
                 Stage::AfterBonus(deposit)
             }
-            Some(Pause::Trace(player, msg, credit)) => {
+            Some(Pause::Trace(trace, credit)) => {
                 // AI sees the stock change before statistics and load clearing.
-                crate::ai::trace_line::trace_out(sim_world, player, None, b"deposit", msg.as_bytes());
+                crate::ai::trace_line::trace_out(sim_world, trace.player, None, trace.event, trace.message.as_bytes());
                 Stage::AfterTrace(credit)
             }
         };

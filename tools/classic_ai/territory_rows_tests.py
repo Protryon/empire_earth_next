@@ -186,6 +186,43 @@ class TerritoryRowTests(unittest.TestCase):
         self.assertEqual(read(lines[:2] + lines[-2:], 2), (2, None, None))
         self.assertEqual(read(lines + ["EE-AI 9 p2 - deposit unit=7 res=2 amount=20"], 2), (2, None, None))
 
+    def test_catch_survives_an_epoch_upgrade_in_either_event_order(self):
+        events = [
+            "EE-AI 1 p3 - next.print classic_lua vessel.created id=7 name=s02_fishing_boat_stone",
+            "EE-AI 2 p3 - fish.delivery unit=7 cls=108 res=2 amount=19",
+            "EE-AI 3 p3 - next.print classic_lua vessel.created id=9 name=s04_fishing_boat_bronze",
+            "EE-AI 3 p3 - next.print classic_lua vessel.swapped id=9 name=s04_fishing_boat_bronze old=7",
+            "EE-AI 4 p3 - fish.delivery unit=9 cls=109 res=2 amount=21",
+            "EE-AI 5 p3 next next.death unit=boat id=9",
+        ]
+        for _ in range(2):
+            read = report.fisheries.summary
+            r = read(events, 3)
+            self.assertEqual((r["fishing_launches"], r["fishing_upgrades"]), (1, 1))
+            self.assertEqual((r["median_food_before_loss"], r["fishing_food"]), (40, 40))
+            self.assertEqual(read(events[:4] + events[5:], 3)["lost_without_delivery"], 0)
+            for partial in (events[1:], [line.removesuffix(" old=7") for line in events]):
+                r = read(partial, 3)
+                self.assertEqual(r["boats_lost_since_launch"], 0)
+                self.assertIsNone(r["lost_without_delivery"])
+            events[2], events[3] = events[3], events[2]
+
+    def test_playtest_uses_the_dock_and_fishing_receipts(self):
+        lines = [
+            "EE-AI 1 p3 - next.print classic_lua vessel.created id=20 name=s02_fishing_boat_stone",
+            "EE-AI 2 p3 - fish.delivery unit=20 cls=108 res=2 carried=15 amount=19",
+            "EE-AI 3 p3 next next.death unit=boat drop=15 id=20 dock=7",
+            "EE-AI 4 p3 next next.death unit=boat drop=16 id=21 dock=-1",
+            "EE-AI 5 p3 next next.death unit=boat drop=2 id=22 dock=9",
+            "EE-AI 6 p3 next next.death unit=boat drop=1 id=23",
+        ]
+        r = report.fisheries.summary(lines, 3)
+        self.assertEqual((r["fishing_food"], r["median_food_before_loss"]), (19, 19))
+        self.assertEqual((r["losses_without_dock"], r["median_dock_distance_at_loss"]), (1, 8))
+        old = report.fisheries.summary(lines[-1:], 3)
+        self.assertIsNone(old["losses_without_dock"])
+        self.assertIsNone(old["median_dock_distance_at_loss"])
+
     def test_fishing_counts_in_short_trials_are_optional(self):
         with (self.folder / "game.log").open("a") as f:
             f.write("EE-AI 1000 p1 next next.print classic_lua sea.fund reserve=1\n"
