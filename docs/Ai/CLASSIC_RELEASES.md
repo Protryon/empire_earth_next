@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Island artillery](CLASSIC_ISLAND_GUNS.md) | `c97da677db` | Formation and funding together put 17 guns ashore in four mirrors. Four one-seat changes delivered four guns, all in one attack. | Default on Standard islands. Fewer troops disembarked in mirrors. |
 | [Fishing receipts](CLASSIC_ISLAND_ESCORTS.md#reading-a-playtest-after-b4869bfcb6) | `b4869bfcb6` | Ordinary AI logs record credited fish, dock distance and ID changes. All 475 receipts and 5,422 tick samples matched on 67024. | Logging and measurement only. |
 | [Escort fire](CLASSIC_ISLAND_ESCORTS.md) | `be01c0de2d` | 350 matched contacts, 67 more enemy hulls sunk for 11 more escorts lost. In seven changed seats the hull exchange improved by 10,950. Fish deliveries fell 5.1%. | Default. Fleet combat improved. Fishing protection needs more work. |
 | [First island rematches](CLASSIC_ISLAND_REMATCHES.md) | `e01b328c62` → `e19bc70823` | Across 16 maps, three wins on two maps, 29 open. Metal +12.8%. Of 422 crossings, 226 stopped at guarded shores. Count repeat arrivals separately. | Retrospective and reporting fix. No policy change. |
