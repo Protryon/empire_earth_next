@@ -44,6 +44,7 @@ function P.step(view, memory)
 
     -- Baseline workforce, standing force and orders for active objectives.
     P.train_units(view, memory)
+    if needs.hit_tower or memory.tower_repair then P.repair_tower(view, memory, needs.hit_tower) end
     P.food_and_mines(view, memory, needs)
     -- A full site search can consume another 200–300k instructions
     -- when many towns are checking approaches. Leave the queues and
@@ -5849,8 +5850,53 @@ local function check_building_counts(view, memory)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
 
+-- A recently hit tower may have nobody idle nearby. Give one local
+-- worker a chance to repair it once the approach is clear. A death
+-- ends that crew's job for this attack, even under continuous fire.
+function P.repair_tower(view, memory, hit)
+    local job = memory.tower_repair
+    local b = job and R.unit(job.id)
+    if job and (not b or b.player ~= memory.me or b.hp * 10 > b.hp_max * 9 or view.time - job.hit >= 90000) then
+        memory.tower_repair, job = nil, nil
+    end
+    if hit and hit.hp * 10 <= hit.hp_max * 9 then
+        if not job then
+            b, job = hit, {id=hit.id}
+            memory.tower_repair = job
+        end
+        if job.id == hit.id then job.hit = view.time end
+    end
+    if not job then return end
+    if view.time < (job.check or 0) or b.hp * 5 < b.hp_max or G.over_share(820) then return end
+    job.check = view.time + 8000
+    local w = job.worker and R.unit(job.worker)
+    if job.worker and (not w or w.player ~= memory.me) then return end
+    local nearby = {}
+    local scouts = memory.dispatch and memory.dispatch.scouts
+    local boarding = require("classic_lua.ferry").busy_now
+    for _, id in ipairs(ai.units{category="citizen", near={b.x,b.y,8}}) do
+        local u = R.unit(id)
+        if u and u.player == memory.me and not u.inside and d2(u.x,u.y,b.x,b.y) <= 8^2 then
+            if u.target == b.id and (u.action == "build" or u.action == "move") then return end
+            if (u.action == "gather" or u.action == "idle") and u.hp * 2 >= u.hp_max
+                    and (not w or w.id == u.id) and not R.builder_busy(memory, u)
+                    and not boarding[id] and not (scouts and scouts[id]) then
+                nearby[#nearby+1] = u
+            end
+        end
+    end
+    local best = B.find_builder(memory, b.x, b.y, b.type, b, nearby)
+    if best and P.send_crew(view, memory, {best.id}, ai.repair, b.id) == "ok" then
+        job.worker, job.check = best.id, view.time + 20000
+        B.used(best.id)
+        print(string.format("classic_lua guard.mend tower=%d hp=%d worker=%d walk2=%d old=%s",
+            b.id, b.hp, best.id, d2(best.x,best.y,b.x,b.y), best.action))
+    end
+end
+
+-- Send idle citizens to damaged buildings on the same land. A guard
+-- tower with an active repair request already has a local search.
 local function repair_buildings(view, memory)
     local damaged = {}
     for _, id in ipairs(ai.units{category = "building"}) do
@@ -5875,6 +5921,10 @@ local function repair_buildings(view, memory)
             break
         end
         local best, index = B.find_builder(memory, b.x, b.y, b.type, b, workers)
+        if best and b.built and b.type:find("^b_guard_tower_")
+                and (d2(best.x,best.y,b.x,b.y) > 16^2 or memory.tower_repair and memory.tower_repair.id == b.id) then
+            best = nil
+        end
         if best and P.send_crew(view, memory, {best.id}, ai.repair, b.id) == "ok" then
             table.remove(workers, index)
         end

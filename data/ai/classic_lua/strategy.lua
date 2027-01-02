@@ -92,6 +92,13 @@ local function events(view, memory)
             if u ~= nil then
                 if u.category == "building" then
                     cp.building_damaged = true
+                    if u.player == memory.me and u.built and u.type:find("^b_guard_tower_") and (e.damage or 0) > 0 then
+                        local needs = Dispatch.needs(view)
+                        local other = needs.hit_tower
+                        if not other or u.hp * other.hp_max < other.hp * u.hp_max then
+                            needs.hit_tower = u
+                        end
+                    end
                 elseif u.category == "citizen" or u.category == "boat" then
                     cp.citizen_damaged = true
                 end

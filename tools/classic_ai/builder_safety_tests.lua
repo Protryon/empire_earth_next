@@ -632,4 +632,89 @@ for _, test in ipairs({
     local other = class == C.navy_yard and C.dock or C.navy_yard
     assert(not B.stalled_site(view,m,other,60,11))
 end
+-- A defended tower may have only working gatherers nearby. Reserve
+-- one healthy local worker, checking routes and existing assignments.
+do
+    local function post(id, x)
+        local w = worker(id,x,50)
+        w.hp, w.hp_max, w.action = 50, 50, "gather"
+        return w
+    end
+    local function alarm()
+        reset()
+        m.dispatch={scouts={}}
+        return site(300,require("classic_lua.tune").guard(m.cp),50,50,true)
+    end
+    local ferry = require("classic_lua.ferry")
+    local target=alarm()
+    local one,two,three,four=post(1,51),post(2,52),post(3,53),post(4,54)
+    local five,helper=post(5,55),post(6,56)
+    one.hp, two.inside, m.dispatch.scouts[3] = 20, 88, true
+    ferry.busy_now[4] = true
+    dispatch.claim_crew({5},"build",71)
+    P.repair_tower(view,m,target)
+    assert(#orders==1 and orders[1].id==6 and orders[1].target==300)
+    assert(not dispatch.can_join(6,"garrison",71))
+    ferry.busy_now[4] = nil
+    step(22000)
+    P.repair_tower(view,m,target)
+    assert(#orders==1, "do not restart an active repair")
+    units[6]=nil
+    step(36000)
+    P.repair_tower(view,m,target)
+    five.action="idle"
+    repair(view,m)
+    assert(#orders==1, "no replacement under fire, including through routine maintenance")
+    step(126000)
+    P.repair_tower(view,m)
+    assert(not m.tower_repair)
+    repair(view,m)
+    assert(#orders==2 and orders[2].id==5)
+
+    target=alarm()
+    local close=post(1,51)
+    local far=post(2,59)
+    route_safe=false
+    P.repair_tower(view,m,target)
+    assert(#orders==0)
+    route_safe=true
+    close.action, close.target="build",300
+    step(12000)
+    P.repair_tower(view,m,target)
+    assert(#orders==0)
+    units[1]=nil
+    step(22000)
+    P.repair_tower(view,m,target)
+    assert(#orders==0, "nine tiles is too far for a gatherer")
+    target.player=2
+    step(32000)
+    P.repair_tower(view,m)
+    assert(not m.tower_repair and #orders==0)
+
+    target=alarm()
+    post(1,51)
+    target.hp=91
+    P.repair_tower(view,m,target)
+    assert(not m.tower_repair)
+    target.hp=19
+    P.repair_tower(view,m,target)
+    assert(#orders==0)
+    target.hp=40
+    step(15000)
+    P.repair_tower(view,m,target)
+    assert(#orders==1)
+    step(16000)
+    target.hp=100
+    P.repair_tower(view,m)
+    assert(not m.tower_repair)
+
+    target=alarm()
+    local w=worker(1,67,50)
+    repair(view,m)
+    assert(#orders==0,"do not send a repairer across the map")
+    w.x=66
+    step(18000)
+    repair(view,m)
+    assert(#orders==1 and orders[1].target==target.id)
+end
 print("Classic wall, field, port and drop-site builder safety checks passed")
