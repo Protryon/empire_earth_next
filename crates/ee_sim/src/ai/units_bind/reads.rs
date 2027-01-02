@@ -1,6 +1,7 @@
 //! What a script reads of the world: players, units, resources, tiles.
 
 use super::*;
+use crate::unit_ids::EEUnitActionID;
 
 /// `ai.me()`
 pub(super) fn lua_me(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
@@ -299,6 +300,7 @@ struct ComplexReport {
     building: bool,
     pending: bool,
     action: &'static CStr,
+    repair: Option<i32>,
     relation: Relation,
 }
 
@@ -309,6 +311,21 @@ enum Relation {
 }
 
 impl<'t> CommandSeat<'t> {
+    /// The worker is already hammering a finished building. Walking to the
+    /// site, a queued order and a foundation all keep their usual privacy.
+    fn visible_repair(&self, world: &crate::World, state: &UnitsState, worker: &UnitView<'_>) -> Option<i32> {
+        if worker.command_type() != EEUnitActionID::kActionRepairBuilding {
+            return None;
+        }
+        let target = crate::units::build::active_target_in(world, worker)?;
+        let id = target.id() as i32;
+        let known = self.known_in(world, state, id)?.unit;
+        (known.key() == target.key()
+            && known.class_in(world).is_some_and(|class| is_building(&class))
+            && known.complex_unit_in(world)?.is_built())
+        .then_some(id)
+    }
+
     fn report_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<UnitReport> {
         let record = self.known_in(world, state, id)?;
         let u = &record.unit;
@@ -327,6 +344,11 @@ impl<'t> CommandSeat<'t> {
             let building = class.is_some_and(|k| is_building(&k));
             let pending = building && !c.is_built() && (u.tile_xy().is_none() || u.tile_in(world).is_none());
             let action = action(&c, contained(world, &c), class, || c.goal_in(world));
+            let repair = if matches!(relation, Relation::Other) && action == c"build" {
+                self.visible_repair(world, state, &c)
+            } else {
+                None
+            };
             let at = c.location();
             let power = stats.as_ref().and_then(|st| {
                 let maximum = st.power() as i32;
@@ -340,6 +362,7 @@ impl<'t> CommandSeat<'t> {
                 building,
                 pending,
                 action,
+                repair,
                 relation,
             }
         });
@@ -527,7 +550,7 @@ pub(super) fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: Un
         r.int(Field::Speed, speed);
     }
     r.flag(Field::Armed, report.armed);
-    let Some(ComplexReport { handle, position: _, power, built, building, pending, action: mut act, relation }) =
+    let Some(ComplexReport { handle, position: _, power, built, building, pending, action: mut act, repair, relation }) =
         report.complex
     else {
         return r;
@@ -538,7 +561,13 @@ pub(super) fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: Un
     }
     let own = matches!(relation, Relation::Own);
     if matches!(relation, Relation::Other) {
-        // what a human sees of another player's unit: moving, attacking or standing
+        // Only the visible work and the building being repaired, never
+        // a worker's next destination, resource or queued target.
+        if let Some(id) = repair {
+            r.text(Field::Action, c"repair");
+            r.int(Field::Target, id);
+            return r;
+        }
         if act != c"move" && act != c"attack" && act != c"idle" {
             act = c"busy";
         }
