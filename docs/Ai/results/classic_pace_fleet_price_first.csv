@@ -1,0 +1,9 @@
+seed,seat,policy,first,age,army,stock,copper,bronze,orders
+66204,1,previous,2574645,2,19,95/110/13/468/255,2543432,3348828,next next.cmd attack n=1 a=33554745 b=0 ids=f60a06eb first=16777612 result=ok reason=none | next next.cmd attack n=1 a=33554887 b=0 ids=0b0ee0fa first=16777883 result=ok reason=none | next next.cmd repair n=1 a=16777893 b=0 ids=0d0bbe20 first=16777381 result=ok reason=none
+66204,1,current,2574645,2,19,95/110/13/468/255,2543432,3363129,next next.cmd attack n=1 a=33554745 b=0 ids=f60a06eb first=16777612 result=ok reason=none | next next.cmd attack n=1 a=33554887 b=0 ids=0b0ee0fa first=16777883 result=ok reason=none
+66207,2,previous,3206442,2,4,11/3/112/381/96,3090445,,next next.cmd attack n=1 a=16777756 b=0 ids=360f9470 first=33554965 result=ok reason=none | next next.cmd attack n=1 a=16777919 b=0 ids=450fac0d first=33554970 result=ok reason=none | next next.cmd repair n=1 a=33554920 b=0 ids=9b09e76f first=33554928 result=ok reason=none
+66207,2,current,3206442,2,4,11/3/112/381/96,3090445,,next next.cmd attack n=1 a=16777756 b=0 ids=360f9470 first=33554965 result=ok reason=none | next next.cmd attack n=1 a=16777919 b=0 ids=450fac0d first=33554970 result=ok reason=none
+66211,1,previous,3199803,2,42,578/215/106/1166/272,3030688,3760493,next next.cmd repair n=1 a=16777961 b=0 ids=f60a06eb first=16777612 result=ok reason=none
+66211,1,current,3199803,2,42,578/215/106/1166/272,3030688,3738020,
+66213,1,previous,3123190,2,12,31/45/57/922/495,2882570,4313648,next next.cmd repair n=1 a=16777565 b=0 ids=550a9c78 first=16777581 result=ok reason=none
+66213,1,current,3123190,2,12,31/45/57/922/495,2882570,4432664,
