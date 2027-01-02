@@ -315,3 +315,94 @@ how a group actually fights.
 [Repeat timings](results/classic_pace_eight_repeat_clocks.csv) ·
 [Pooled outcomes](results/classic_pace_eight_combined_pooled.csv) ·
 [Pooled measures](results/classic_pace_eight_combined_clocks.csv)
+
+## Later comparison before the Islands changes
+
+Classic at `716ee7084c` won **36, lost 22 and left six open** against
+the game eight package. Worker survival and metal delivery improved
+in both blocks. At the paired endpoint the median military exchange
+also improved, by 1,514 resources at list prices.
+
+Use the same game eight proxy as above. The playtest log did not
+record its exact commit. This comparison stops before forward gold
+and the faster Islands opening. It compares two Classic policies on
+Continental. It does not estimate the chance of beating a person or
+the effect of any single change.
+
+| 300-minute result | Wins | Losses | Open | Maps ahead / even / behind |
+| --- | ---: | ---: | ---: | ---: |
+| First 16 | 19 | 10 | 3 | 6 / 9 / 1 |
+| Second 16 | 17 | 12 | 3 | 5 / 10 / 1 |
+| All 32 | 36 | 22 | 6 | 11 / 19 / 2 |
+| All Low | 19 | 10 | 3 | 6 / 9 / 1 |
+| All High | 17 | 12 | 3 | 5 / 10 / 1 |
+
+At 150 minutes it was 9–7 with 48 still going. At 210 it was
+29–15 with 20 still going. Use +1, −1 or zero for each challenge,
+then average the two seat orders on each map. The final average was
++0.219 with median zero and 95% map bootstrap interval +0.063 to
++0.391. Dropping any one map gives +0.194 to +0.258. The two-sided
+sign test on 13 nonzero maps gives p = 0.022. The second block alone
+gave +0.156, interval −0.063 to +0.375 and p = 0.219. High was 10–4
+in the first block and 7–8 in the second.
+
+### What improved in the later comparison
+
+Compare each new town to that same seat in the old mirror, through
+the last regular sample available to both runs. Average the two
+changes on each map before taking the median. The endpoint army
+count includes ships. The earlier land measures exclude them.
+
+| Change from game eight | Maps | Mean | Median | Maps up / down |
+| --- | ---: | ---: | ---: | ---: |
+| Bronze arrival in seconds | 30 | −200 | −165 | 7 / 23 |
+| Land workers at 60 min | 32 | +4.25 | +2 | 17 / 15 |
+| Fishing boats at 60 min | 32 | +2.42 | +2.75 | 23 / 9 |
+| Land workers at 90 min | 30 | +7.48 | +10.25 | 19 / 10 |
+| Armed land units at 90 min | 30 | +4.02 | +4.5 | 17 / 13 |
+| Armed land strength at 90 min | 30 | +26,121 | +50,395 | 20 / 10 |
+| Gold and iron at 90 min | 30 | +872 | +775 | 25 / 5 |
+| Epoch at the paired end | 32 | +0.50 | +0.50 | 20 / 7 |
+| Land workers | 32 | +22.94 | +31 | 22 / 10 |
+| Land workers killed in combat | 32 | −36.61 | −44 | 9 / 23 |
+| Army | 32 | +14.28 | +14.75 | 21 / 11 |
+| Strength | 32 | +504,237 | +179,454 | 17 / 15 |
+| Metal delivered | 32 | +3,797 | +3,757 | 25 / 7 |
+| Deposits less closing stock | 32 | +7,854 | +9,556 | 25 / 7 |
+| Military exchange at cost | 32 | +2,073 | +1,514 | 18 / 14 |
+| Income-adjusted exchange discounting saved resources | 32 | +4,544 | +2,926 | 20 / 12 |
+
+Mean metal delivered rose 8.8%, average land workers rose 20.8%,
+and worker combat deaths fell 25.0%. The 6.5% rise in resources
+used excludes unspent balances. This is a use estimate. The shared
+starting resources cancel in differences, and credits such as refunds
+can still affect the stock. Of 3,057 extra wood delivered on average,
+1,850 was still banked. Better economy and relative exchange were
+more consistent than the size of the military gain. In the second
+block, the final army was only 1.25 units larger on average and
+2.5 smaller by median.
+
+### Reproduction and coverage
+
+Run seeds 66801–66816 and 66901–66916. Use a game eight mirror
+and both seat orders of the challenge, full prices, no cheats, and
+the same settings and permissions as above. The fixed runner
+was `1265e05f22`, executable SHA-256 beginning `aa654b35d77b`,
+database identifier `a278a638706f95e4`. The old script tree lacks
+`airlift.lua`, `coast.lua` and `lift.lua`. Confirm the older policy
+does not import those modules and verify the fallback bytes and
+source manifest against the actual runner checkout for each seat.
+All 96 runs passed. No maps were excluded from the final outcome.
+At 90 minutes omit 66815 and 66901 from that clock only because
+at least one game had already finished. Use Bronze dates only
+when all four paired dates are available.
+
+[Games](results/classic_pace_eight_later_games.csv) ·
+[Paired towns](results/classic_pace_eight_later_seats.csv) ·
+[Orders](results/classic_pace_eight_later_decisions.csv) ·
+[Outcomes](results/classic_pace_eight_later_outcomes.csv) ·
+[Economy and exchange](results/classic_pace_eight_later_measures.csv) ·
+[Epochs](results/classic_pace_eight_later_clocks.csv) ·
+[Land forces](results/classic_pace_eight_later_land.csv) ·
+[Economy by clock](results/classic_pace_eight_later_timing.csv) ·
+[Seat changes](results/classic_pace_eight_later_milestones.csv)
