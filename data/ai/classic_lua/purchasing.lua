@@ -96,12 +96,7 @@ local function replace_line(view, name)
     return view.gun_infantry and RETRAIN[R.class_of(name).family]
 end
 
--- The standard island opening shares some purchases with the mainland
--- while keeping its own scouting, claims and military planning.
-function P.island_opening(memory)
-    local t = memory.t
-    return memory.spears and t.island and not t.deathmatch and not t.planets
-end
+P.island_opening = U.island_opening
 
 local function island_jobs(view, memory)
     return P.island_opening(memory) and view.era >= ERA.bronze
@@ -1685,7 +1680,8 @@ end
 -- attack with enough soldiers to march. Home defense keeps priority.
 local function start_battery(view, memory, um, room, workers)
     if view.era < ERA.bronze or view.era > ERA.industrial or view.army_count < 12 or room < 3
-        or workers < RECOVERY or view.time < (um.prepay_at or 0) or not U.hire_for_jobs(memory) then return end
+        or workers < RECOVERY or view.time < (um.prepay_at or 0)
+        or not (U.hire_for_jobs(memory) or P.island_opening(memory)) then return end
     local paid = um.prepay_epoch == view.epoch and um.prepaid or 0
     if paid >= 4 then return end
     local late = view.era >= ERA.renaissance

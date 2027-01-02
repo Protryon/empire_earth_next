@@ -337,6 +337,13 @@ function M.has_unfinished(class)
     return false
 end
 
+-- Standard spear openings on islands can use the mainland battery
+-- and research rules without switching to its worker allocation.
+function M.island_opening(memory)
+    local t = memory.t
+    return memory.spears and t.island and not t.deathmatch and not t.planets
+end
+
 function M.hire_for_jobs(memory)
     local t = memory.t
     return t.personality.demand_split and not t.deathmatch and not t.island and not t.planets

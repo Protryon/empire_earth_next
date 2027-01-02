@@ -163,6 +163,8 @@ for _, change in ipairs({
     function() v.era=ERA.copper end, function() v.era=ERA.renaissance end, function() v.army_count=11 end,
     function() workers=11 end, function() v.population_cap=57 end, function() costs.food=1 end,
     function() m.t.deathmatch=true end, function() m.t.planets=true end, function() m.t.island=true end,
+    function() m.t.island=true m.spears={} m.t.deathmatch=true end,
+    function() m.t.island=true m.spears={} m.t.planets=true end,
     function() available=false end, function() factory=nil end, function() factory.queue=1 end,
     function() factory.producing=4028 end, function() factory.queued={4028} end,
     function() state.prepay_at=v.time+1 end, function() tech[CAT].producible=false end
@@ -172,6 +174,19 @@ for _, change in ipairs({
     update()
     assert(calls==0 and not state.prepaid and state.waiting[CAT]==2)
 end
+-- A requested land battery may use the same paid slot on a Standard
+-- island. Do not count a refused train order or adopt mainland jobs.
+battery()
+m.t.island, m.spears = true, {}
+assert(U.island_opening(m) and not U.hire_for_jobs(m))
+accept=false
+update()
+assert(calls==1 and not state.prepaid and state.waiting[CAT]==2)
+accept=true
+update()
+assert(calls==2 and state.prepaid==1 and state.waiting[CAT]==1 and state.req[4][1].n==1)
+assert(logs[1]:find("fort.prepaid"))
+
 battery()
 accept=false
 update()

@@ -1647,7 +1647,7 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
         return nil
     end
     if view.era >= ERA.bronze and mission == 2 and target and target > 0 and not naval
-        and not domain and not preset and U.hire_for_jobs(memory) then
+        and not domain and not preset and (U.hire_for_jobs(memory) or U.island_opening(memory)) then
         plan_battery(view, target, sel)
     end
     if mission ~= 2 then sel.counter_picks = nil end
