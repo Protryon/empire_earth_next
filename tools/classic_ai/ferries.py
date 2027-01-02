@@ -121,14 +121,16 @@ def journeys(lines):
             trip = dict(seed=seed, player=player, start_ms=int(ms), ship=f.get("ship"),
                         kind=f.get("kind"), patch=f.get("patch"), planned=f.get("n"),
                         retries=0, outcome="open", end_ms=None, arrived=None, assigned=None,
-                        aboard_on_abort=None, return_retries=0, return_ms=None, return_status=None)
+                        aboard_on_abort=None, return_retries=0, return_ms=None, return_status=None,
+                        returned=None)
             pending[player] = trip
             trips.append(trip)
         elif event in ("ferry.returned", "ferry.retry_home"):
             key = player, f["ship"]
             if key in returning:
                 if event == "ferry.returned":
-                    returning.pop(key).update(return_ms=int(ms), return_status=f["status"])
+                    returning.pop(key).update(return_ms=int(ms), return_status=f["status"],
+                                              returned=int(f["n"]) if "n" in f else None)
                 else:
                     returning[key]["return_retries"] += 1
         elif player in pending:

@@ -22,7 +22,8 @@ class Ferries(unittest.TestCase):
             START.replace("100 ", "160 ").replace("ship=11", "ship=12"),
             "170 p1 next next.print classic_lua ferry.retry_home ship=11 why=sail_timeout",
             "172 p2 next next.print classic_lua ferry.returned ship=11 status=landed",
-            LAND, "230 p1 next next.print classic_lua ferry.returned ship=11 status=no_ships"))
+            LAND, "230 p1 next next.print classic_lua ferry.returned ship=11 status=no_ships n=0"))
+        self.assertEqual(failed["returned"], 0)
         self.assertEqual((failed["outcome"], failed["end_ms"]), ("too_few_aboard", 150))
         self.assertEqual((failed["retries"], failed["aboard_on_abort"]), (1, 1))
         self.assertEqual((failed["return_retries"], failed["return_status"], failed["return_ms"]),

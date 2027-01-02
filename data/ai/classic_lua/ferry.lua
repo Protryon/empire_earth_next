@@ -255,7 +255,9 @@ local function recover(f)
         local status, reason = N.landing_step(L)
         if status then
             if #L.ships == 0 or L.aboard == 0 then
-                print(string.format("classic_lua ferry.returned ship=%d status=%s", ship, reason and status == "aborted" and reason or status))
+                local landed = status == "landed"
+                print(string.format("classic_lua ferry.returned ship=%d status=%s n=%d",
+                    ship, landed and status or reason, landed and #reason or 0))
                 table.remove(f.returning, i)
             else
                 -- A blocked shore can force a second attempt.
