@@ -134,16 +134,6 @@ function M.busy(memory, id)
     return f ~= nil and f.trip ~= nil and f.trip.busy[id] == true
 end
 
-local function free_transports(memory)
-    local out = {}
-    for _, t in ipairs(N.transports("sea")) do
-        if t.cargo == 0 and not (memory.cross_ships or {})[t.id] then
-            out[#out + 1] = t
-        end
-    end
-    return out
-end
-
 -- Use the same job limit as the overland resource finder. Other
 -- workers may get there while the ship is crossing.
 local function vacancies(memory, site)
@@ -166,7 +156,7 @@ function M.request(view, memory, stranded, far)
     end
     local jobs = vacancies(memory, far)
     if jobs == 0 then return false end
-    local free = free_transports(memory)
+    local free = D.free_transports(memory)
     if #free > 0 then
         local t, workers = free[1], {}
         for _, u in ipairs(stranded) do workers[#workers+1] = u.id end

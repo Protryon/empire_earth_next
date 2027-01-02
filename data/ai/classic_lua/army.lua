@@ -2500,28 +2500,6 @@ end
 -- crossing tried again for 10 minutes. The group's own orders wait while it crosses (lib.groups `manual`)
 local CROSS_WAIT_MS, CROSS_AGAIN_MS = 300000, 600000
 
-local function ships_in_use(memory)
-    local used = {}
-    local raid = memory.sea and memory.sea.raid
-    if raid and raid.L and raid.phase ~= "raid" then
-        for _, id in ipairs(raid.L.ships) do used[id] = true end
-    end
-    for _, g in ipairs(G.all(army(memory))) do
-        if g.crossing ~= nil and g.crossing.L ~= nil then
-            for _, id in ipairs(g.crossing.L.ships) do
-                used[id] = true
-            end
-        end
-    end
-    local f = memory.ferry
-    if f ~= nil and f.trip ~= nil then
-        for _, id in ipairs(f.trip.L.ships) do
-            used[id] = true
-        end
-    end
-    return used
-end
-
 local function group_centre(g)
     local sx, sy, n = 0, 0, 0
     for _, id in ipairs(g.units) do
@@ -2586,14 +2564,6 @@ function M.cover_landing(view, memory, L)
         M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover",
             water_x = L.water_x, water_y = L.water_y})
     end
-end
-
-function M.free_transports(memory)
-    local used, ships = ships_in_use(memory), {}
-    for _, t in ipairs(NAVY.transports("sea")) do
-        if not used[t.id] and t.cargo == 0 then ships[#ships+1] = t end
-    end
-    return ships
 end
 
 function M.cross_back(c, g, why)
@@ -2728,7 +2698,7 @@ local function cross_step(view, memory, g)
             print(string.format("classic_lua coast.resume id=%d", g.id))
         end
         if view.embark ~= nil and view.embark ~= g.id then return end
-        local ships = M.free_transports(memory)
+        local ships = M.dispatch.free_transports(memory)
         local foot, screen = FERRY.passengers(g.units)
         if #foot == 0 then
             end_crossing(view, memory, g)
@@ -2787,8 +2757,8 @@ local function cross_step(view, memory, g)
                 G.landed(g, keep)
             end
             if #screen > 0 then L.screen = screen end
-            print(string.format("classic_lua army.cross id=%d board ships=%d units=%d screen=%d islands=%d,%d beach=%d,%d",
-                g.id, #lift.ships, #lift.units, #screen, L.origin or 0, L.destination or 0, L.site_x or -1, L.site_y or -1))
+            print(string.format("classic_lua army.cross id=%d board ships=%d units=%d screen=%d islands=%d,%d beach=%d,%d ids=%s",
+                g.id, #lift.ships, #lift.units, #screen, L.origin or 0, L.destination or 0, L.site_x or -1, L.site_y or -1, table.concat(L.ships, ",")))
             return
         end
         local class = FERRY.transport_class(view)
@@ -3365,15 +3335,6 @@ end
 local function update_groups(view, memory, column_ready)
     local mem = army(memory)
     local returned
-    -- (the transports the crossings hold, for the ferries)
-    memory.cross_ships = {}
-    for _, g in ipairs(G.all(mem)) do
-        if g.crossing ~= nil and g.crossing.L ~= nil then
-            for _, id in ipairs(g.crossing.L.ships) do
-                memory.cross_ships[id] = true
-            end
-        end
-    end
     for _, g in ipairs(G.all(mem)) do
         if g.role == "army" and g.air then
             air_update(view, memory, g)

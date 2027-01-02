@@ -4,7 +4,7 @@ package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
 local N = require("lib.navy")
 local Ferry = require("classic_lua.ferry")
-local Sea = require("classic_lua.sea")
+local Dispatch = require("classic_lua.dispatch")
 local Army = require("classic_lua.army")
 
 local function get(f, name)
@@ -58,7 +58,7 @@ local function view()
     return {time=20000, era=ERA.atomic_modern, enemies={{player=2}}}
 end
 local function memory()
-    return {ferry={next_island=0}, cross_ships={[5]=true},
+    return {ferry={next_island=0}, army={groups={[12]={crossing={L={ships={5}}}}}},
         t={behavior={island_expansion_timer_medium=1},difficulty=1}}
 end
 
@@ -76,7 +76,7 @@ assert(#N.transports("air")==1 and N.transports("air")[1].id==1)
 assert(#N.transports("space")==1 and N.transports("space")[1].id==2)
 
 -- A raid cannot steal the ferry. A free ship can take the crossing.
-local free = get(Sea.land, "free_ships")
+local free = Dispatch.free_transports
 assert(#free(m)==0)
 local available = free(memory())
 assert(#available==1 and available[1].id==7)
@@ -94,6 +94,32 @@ local other = {sea={raid={phase="out",L={ships={5}}}}}
 ship=nil
 cross(view(),other,group())
 assert(ship==7)
+
+-- The army reserves its ship at the end of one step. The ferry
+-- can ask first next step, while the deck is still empty. Neither
+-- the ferry nor a naval raid may use that hull. No cached list of
+-- ships from the previous step is needed, including after a load.
+do
+    local state, army = memory(), group()
+    state.army.groups[25] = army
+    cross(view(),state,army)
+    assert(army.crossing.L.ships[1]==7)
+    assert(#free(state)==0)
+    assert(not Ferry.request(view(),state,citizens,patch))
+    army.crossing=nil
+    assert(Ferry.request(view(),state,citizens,patch) and ship==7)
+    assert(#free(state)==0)
+    state.ferry.trip=nil
+    state.sea={raid={phase="back",L={ships={7}}}}
+    assert(#free(state)==0)
+    state.sea.raid.phase="raid"
+    assert(#free(state)==1)
+    -- A remembered hull can have been replaced by an upgrade.
+    units[17]={id=7, type="ship"}
+    army.crossing={L={ships={17}}}
+    assert(#free(state)==0)
+    units[17]=nil
+end
 
 -- Eight tanks need two ships even though their head count fits in
 -- one. Keep the group together until all sixteen places are ready.
@@ -310,11 +336,11 @@ do
     local function crossing() return Ferry.request(view(),state,citizens,mine) end
     assert(not crossing() and not state.ferry.trip)
     assigned=5
-    state.cross_ships[7]=true
+    state.army.groups[13]={crossing={L={ships={7}}}}
     local request=view()
     assert(not Ferry.request(request,state,citizens,mine))
     assert(request.needs.stranded==1, "price the available job only")
-    state.cross_ships[7]=nil
+    state.army.groups[13]=nil
     assert(crossing() and #passengers==1 and passengers[1]==100)
     assert(not Ferry.busy(state,101))
     N.landing_step = function() return "landed", passengers end

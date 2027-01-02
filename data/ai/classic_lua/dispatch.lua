@@ -17,6 +17,33 @@ function D.needs(view)
     return view.needs
 end
 
+-- Cargo alone cannot tell us whether a ship is free. A new crossing
+-- has already chosen its hulls before the first passenger gets aboard.
+-- Consult the live voyages, including changes earlier in this step.
+function D.free_transports(memory)
+    local used = {}
+    local function reserve(plan)
+        if not plan then return end
+        for _, id in ipairs(plan.ships) do
+            local u = ai.unit(id)
+            used[u and u.id or id] = true
+        end
+    end
+    local trip = memory.ferry and memory.ferry.trip
+    local raid = memory.sea and memory.sea.raid
+    reserve(trip and trip.L)
+    -- Once the raiders are ashore they book a new ride for the return.
+    if raid and raid.phase ~= "raid" then reserve(raid.L) end
+    for _, g in pairs(memory.army and memory.army.groups or {}) do
+        reserve(g.crossing and g.crossing.L)
+    end
+    local free = {}
+    for _, ship in ipairs(require("lib.navy").transports("sea")) do
+        if ship.cargo == 0 and not used[ship.id] then free[#free+1] = ship end
+    end
+    return free
+end
+
 local function home(memory, x, y, radius)
     local tx = memory.town_x
     return tx and tx >= 0 and d2(tx, memory.town_y, x, y) <= radius * radius

@@ -22,7 +22,7 @@
 --   back   -> the soldiers hold until free transports carry them home; none in RAID.back_ms: they stay ashore (the
 --             engine's: they fight what comes)
 -- The next raid RAID.gap_ms after one ends. The transports a raid holds are left alone by the ferry and the army's
--- crossings (memory.cross_ships). Trace: `sea.raid ...` (`wait why=` once a minute while one is due and cannot go).
+-- crossings (dispatch.free_transports). Trace: `sea.raid ...` (`wait why=` once a minute while one is due and cannot go).
 -- THE FLEET and THE SEA TASK: below. Unit-level commands only (ai.load, ai.unload, ai.move, ai.attack, through lib.navy
 -- and lib.groups for the raid).
 -- Memory: memory.sea = {raid = {...} or nil, next_raid = ms, fleet = {...}}.
@@ -76,22 +76,6 @@ end
 
 local function FERRY()
     return require("classic_lua.ferry")
-end
-
--- the transports the ferry or an army crossing holds (memory.cross_ships: army.lua's crossings, refreshed each army
--- step; the ferry's trip)
-local function ships_used(memory)
-    local used = {}
-    for _, id in ipairs(ai.keys(memory.cross_ships or {})) do
-        used[id] = true
-    end
-    local f = memory.ferry
-    if f ~= nil and f.trip ~= nil and f.trip.L ~= nil then
-        for _, id in ipairs(f.trip.L.ships) do
-            used[id] = true
-        end
-    end
-    return used
 end
 
 -- the nearest enemy whose known town lies across the water (none on the own land: the land raid's case); an enemy
@@ -184,17 +168,6 @@ local function release(memory, r, why)
     print(string.format("classic_lua sea.raid end why=%s sent=%d back=%d", why, r.n or 0, n))
 end
 
-local function free_ships(memory)
-    local used = ships_used(memory)
-    local out = {}
-    for _, t in ipairs(N.transports("sea")) do
-        if not used[t.id] and t.cargo == 0 then
-            out[#out + 1] = t
-        end
-    end
-    return out
-end
-
 function M.land(view, memory, s)
     local o = M.RAID
     local a = army(memory)
@@ -229,7 +202,7 @@ function M.land(view, memory, s)
     local n = math.min(o.max, #pool.units - o.keep)
     -- the transports first: the raid leaves the pool only when the free ones hold it (one more ordered at a time,
     -- within the transport allowance, while they do not)
-    local free = free_ships(memory)
+    local free = D.free_transports(memory)
     local lift = N.manifest(pool.units, free, "sea", n)
     if lift.missing > 0 then D.needs(view).landing = lift.missing end
     local ids = lift.units
@@ -254,7 +227,7 @@ local function ships_step(view, memory, s, r, g)
         release(memory, r, "no_ships")
         return
     end
-    local lift = N.manifest(g.units, free_ships(memory), "sea")
+    local lift = N.manifest(g.units, D.free_transports(memory), "sea")
     if #lift.ships > 0 and #lift.units == #g.units then
         local ax, ay = r.ax, r.ay
         local L, why = N.plan({x = ax, y = ay, player = r.enemy}, lift.units, lift.ships, {site_x = r.bx, site_y = r.by})
@@ -266,8 +239,8 @@ local function ships_step(view, memory, s, r, g)
         end
         r.L, r.phase, r.t = L, "out", view.time
         r.ships = #L.ships
-        print(string.format("classic_lua sea.raid board ships=%d n=%d aim=%d,%d beach=%d,%d", #L.ships, #g.units, ax,
-            ay, L.site_x, L.site_y))
+        print(string.format("classic_lua sea.raid board ships=%d n=%d aim=%d,%d beach=%d,%d ids=%s", #L.ships, #g.units, ax,
+            ay, L.site_x, L.site_y, table.concat(L.ships, ",")))
         return
     end
     if lift.missing > 0 then D.needs(view).landing = lift.missing end
@@ -357,13 +330,13 @@ local function back_step(view, memory, s, r, g)
             release(memory, r, "stranded")
             return
         end
-        local lift = N.manifest(g.units, free_ships(memory), "sea")
+        local lift = N.manifest(g.units, D.free_transports(memory), "sea")
         if lift.missing > 0 then D.needs(view).landing = lift.missing end
         if #lift.ships > 0 and #lift.units == #g.units then
             local L, why = N.plan({x = view.town_x, y = view.town_y, player = ai.me()}, lift.units, lift.ships)
             if L ~= nil then
                 r.L = L
-                print(string.format("classic_lua sea.raid pickup ships=%d n=%d", #L.ships, #g.units))
+                print(string.format("classic_lua sea.raid pickup ships=%d n=%d ids=%s", #L.ships, #g.units, table.concat(L.ships, ",")))
             elseif (r.noplan or 0) == 0 then
                 r.noplan = 1
                 print(string.format("classic_lua sea.raid pickup_noplan why=%s", tostring(why)))
@@ -380,16 +353,6 @@ local function back_step(view, memory, s, r, g)
     elseif res == "aborted" then
         r.L = nil
         print(string.format("classic_lua sea.raid pickup_aborted why=%s", tostring(out)))
-    end
-end
-
--- the transports the sea raid holds (for the ferry and the army's crossings)
-local function hold_ships(memory, r)
-    if r ~= nil and r.L ~= nil and r.phase ~= "raid" then
-        memory.cross_ships = memory.cross_ships or {}
-        for _, id in ipairs(r.L.ships) do
-            memory.cross_ships[id] = true
-        end
     end
 end
 
@@ -433,7 +396,6 @@ function M.move(view, memory)
     elseif r.phase == "back" then
         back_step(view, memory, s, r, g)
     end
-    hold_ships(memory, s.raid)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------

@@ -1008,7 +1008,7 @@ function M.assemble_crossing(view, memory)
         -- An army too big for every available vessel must not
         -- strand another complete force behind it.
         local chosen, size = nil, 0
-        local ships, planes = ARMY.free_transports(memory), Navy.transports("air")
+        local ships, planes = Dispatch.free_transports(memory), Navy.transports("air")
         for _, entry in ipairs(pending) do
             if entry.n >= 8 and entry.n > size then
                 local sea, air = Lift.routes(entry.foot, ships, planes, {sea=true, air=true})
@@ -1104,7 +1104,7 @@ function M.choose_lift(view, memory, g, foot, pending)
         return
     end
     c.resurvey = view.time + 3000
-    local ships, planes = ARMY.free_transports(memory), N.transports("air")
+    local ships, planes = Dispatch.free_transports(memory), N.transports("air")
     local L, failure = c.approach
     if L then
         local same = false
