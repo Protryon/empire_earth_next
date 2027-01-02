@@ -239,3 +239,113 @@ Enable deposit tracing. Blank income means the record lacks a working
 tower or a delivery trace. Keep a separate row for each collector.
 Do not sum overlapping tower windows. The reader follows upgraded
 tower IDs and reproduces both collectors for all 21 first posts.
+
+## Second test with the newer opening
+
+Use `76fceeb7ea` against `c56977063b` on 66501–66516, again with
+one mirror and both seat substitutions. Nineteen of 32 order
+sequences changed. Keep the other 13 in the comparison. The score
+at 150, 210 and 300 minutes was 7–5, 9–11 and **14–13 with five at
+the limit**. Four maps improved, two worsened and ten tied. The
+paired sign test gives 0.69. Across the two blocks the count is
+31–25 with eight at the limit against their respective controls.
+There is still no clear win-rate result.
+
+All 20 early posts were built. Nineteen fired and six fell. All
+20 deposits produced repeat gold under cover. For the first post
+in each of 16 affected starts, hold the tile and time interval
+fixed in the mirror. Repeat receipts rose from **17,936 to 30,839**
+while rival receipts fell from 2,349 to zero. On the five first
+towers that fell, receipts before the loss rose from 3,251 to 8,706.
+These are selected locations and intervals. The economy of the
+whole town matters too.
+
+| Change in our lead, map mean / median | Minute 60 | Minute 90 |
+| --- | ---: | ---: |
+| Gold delivered | +227 / +195 | +359 / +390 |
+| Iron delivered | +10 / −2 | −352 / −326 |
+| Deposits less stock | −210 / +8 | +2,157 / +4,098 |
+| Land workers | +3.6 / +1.8 | +0.5 / +5.8 |
+| Land citizen deaths | 0.0 / −1.8 | +5.9 / +1.3 |
+| Army count | −6.3 / −6.3 | −5.2 / 0 |
+| Military losses at listed cost | +121 / +83 | +120 / −128 |
+
+At 90 minutes our towns deposited 5,795 more gold in total and
+the opponents 5,678 less. The gold lead improved on 12 maps again.
+Omit any map and the mean gain stays between 189 and 593.
+The loss of iron offset most of that gain in combined metal at
+this point. The median army deficit at minute 60 disappeared but
+the mean deficit persisted.
+
+At each pair's earlier finish our own metal rose by a mean 840 and
+median 1,243. Our army changed by −1.1 / +0.3, workers by −3.6 / −0.8
+and land citizen deaths by **+15.6 / +1.8**. Raw military exchange
+improved by +1,015 / +175 and exchange adjusted for income after
+stock growth by +1,558 / +883. The civilian risk is real. The
+decision to adopt the rule rests on repeatable gold control,
+including gold denied, and the gain in resources put to use.
+
+Keep the first Stone tower for home. With a spare tower, try a
+reachable known gold patch toward the center within dispatch
+distance. Retain route safety and threat checks. This uses the
+mainland job rules. It does not send a builder across water.
+
+[Games](results/classic_pace_posted_opening_games.csv),
+[orders](results/classic_pace_posted_opening_orders.csv),
+[seats](results/classic_pace_posted_opening_cases.csv),
+[summary](results/classic_pace_posted_opening_score.csv),
+[measures](results/classic_pace_posted_opening_measures.csv),
+[outcomes](results/classic_pace_posted_opening_outcomes.csv),
+[early ages](results/classic_pace_posted_opening_early.csv),
+[sites](results/classic_pace_posted_opening_sites.csv),
+[posts](results/classic_pace_posted_opening_posts.csv),
+[first posts](results/classic_pace_posted_opening_first.csv),
+[deliveries](results/classic_pace_posted_opening_mine.csv),
+[leads](results/classic_pace_posted_opening_balance.csv) and
+[seat changes](results/classic_pace_posted_opening_changes.csv).
+
+## Should a town stop at one forward tower?
+
+On the Game 8 map (1370106640), replace the human with Classic
+and retain the original civilizations and opponents. Blue has
+ordinary sight and needs real garrison occupants. In the first group only
+Red and Yellow keep the usual Classic permissions. In the second
+group all three have ordinary sight and need real garrison occupants. This
+exercises the same start. Human orders are absent.
+
+| Policy in Blue / opponents | Blue land workers / army at 135 with Classic opponents | All with ordinary sight |
+| --- | ---: | ---: |
+| Previous / previous | 165 / 63 | 222 / 57 |
+| Posted / previous | 0 / 0 | 225 / 174 |
+| Posted / posted | 155 / 38 | 0 / 0 |
+| One forward post / previous | 258 / 64 | 139 / 32 |
+| One forward post / one forward post | 258 / 64 | 209 / 95 |
+
+In the first collapse Blue posted both (91,93) and (56,95) and
+reached Copper 6m06s sooner. Both towers fell around minute 85.
+Of 161 land citizens killed from minutes 75 to 110, 105 died
+to trebuchets and 18 to catapults. The same expansion with the
+other opponents produced a very different result. Treat an army
+with siege approaching a mine as a defense problem as well as a
+staffing problem.
+
+Test `093306a87a`'s limit of one forward post on the five
+original starts that ordered a second. Apply just the limit to
+the first block's posted policy and keep its opponents. Thirty
+minutes after the first different command, the capped towns had
+26 more soldiers and 13 fewer citizen deaths combined. By minute
+90 they had 80 fewer workers, 72 fewer soldiers and four more
+citizen deaths. Keep the second post possible. Investigate home
+reserves during the Bronze advance.
+
+[Policy and permission key](results/classic_pace_posted_blue_test.csv),
+[town samples](results/classic_pace_posted_blue_samples.csv),
+[posts and deliveries](results/classic_pace_posted_blue_posts.csv),
+[Blue casualties](results/classic_pace_posted_blue_casualties.csv),
+[buildings lost](results/classic_pace_posted_blue_lost.csv),
+[checks on the selected five](results/classic_pace_posted_blue_single_proof.csv),
+[first different orders](results/classic_pace_posted_blue_single_orders.csv),
+[ages](results/classic_pace_posted_blue_single_phase.csv) and
+[follow-up](results/classic_pace_posted_blue_single_from.csv).
+The 300-minute request in this last table is clipped to the actual
+90-minute pilot end. Use the time in milliseconds.

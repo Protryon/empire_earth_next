@@ -1,0 +1,11 @@
+test,blue,opponents,opponents_classic_permissions
+base,c56977063b,c56977063b,1
+test,76fceeb7ea,c56977063b,1
+all,76fceeb7ea,76fceeb7ea,1
+one,093306a87a,c56977063b,1
+oneall,093306a87a,093306a87a,1
+oldblind,c56977063b,c56977063b,0
+newblind,76fceeb7ea,76fceeb7ea,0
+oneblind,093306a87a,c56977063b,0
+onlyblind,76fceeb7ea,c56977063b,0
+soloallblind,093306a87a,093306a87a,0
