@@ -96,11 +96,19 @@ local function replace_line(view, name)
     return view.gun_infantry and RETRAIN[R.class_of(name).family]
 end
 
+-- Count the places to work on a developed island without opting
+-- the town into mainland scouting, claims or military planning.
+local function island_jobs(view, memory)
+    local t = memory.t
+    return memory.spears and t.island and not t.deathmatch and not t.planets and view.era >= ERA.bronze
+end
+
 -- Jobs set the target. Use the same upper bound for hiring and
 -- retirement so a full town keeps the workers it has just trained.
 local function worker_share(view, memory)
     local base = T.b(memory, "citizen_percentage_k")
-    if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory) then return base end
+    if not memory.spears or view.era < ERA.copper
+            or not (U.hire_for_jobs(memory) or island_jobs(view, memory)) then return base end
     return math.max(base, math.min(600, memory.t.personality.max_citizen_share_k or 0))
 end
 
@@ -1034,10 +1042,13 @@ end
 function P.wanted_citizens_now(view, memory)
     local cap = view.population_cap
     local share_limit = cap * worker_share(view, memory) // 1000
-    if U.hire_for_jobs(memory) then
+    local mainland = U.hire_for_jobs(memory)
+    if mainland or island_jobs(view, memory) then
         local patches, fields, hunt, wood, sites, worked = R.land_jobs(view, memory)
-        view.working_outpost = worked and memory.spears and view.era >= ERA.copper
-        view.mine_claim = P.mine_to_claim(view, sites)
+        if mainland then
+            view.working_outpost = worked and memory.spears and view.era >= ERA.copper
+            view.mine_claim = P.mine_to_claim(view, sites)
+        end
         local jobs = patches + fields + hunt + wood
         -- workers() includes fishing boats. Losing one must not open a land job.
         local target = P.worker_target(share_limit, jobs, view.boats)
@@ -2458,7 +2469,7 @@ function P.train_units(view, memory)
     -- Remove only unpaid requests. Paid training always finishes.
     local pending = um.waiting[C.citizen] or 0
     local paid = U.production(view, C.citizen) + U.production(view, C.female_citizen)
-    if pending > 0 and U.hire_for_jobs(memory) then
+    if pending > 0 and (U.hire_for_jobs(memory) or island_jobs(view, memory)) then
         local openings = P.shortfall(P.wanted_citizens(view, memory), U.workers(view, memory), paid, 0)
         if pending > openings then
             local cut = P.cancel_units(memory, C.citizen, pending - openings)

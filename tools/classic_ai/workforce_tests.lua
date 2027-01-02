@@ -63,6 +63,23 @@ local spare = 12
 assert(target() == jobs + spare + 5)
 view.population_cap = 1080
 assert(target() == jobs + spare + 5, "raising the population cap created jobs")
+do
+    local capacity = E.gather_capacity
+    E.gather_capacity = function() return 900 end
+    memory.t.island, memory.spears = true, {}
+    assert(not U.hire_for_jobs(memory))
+    assert(target() == jobs + spare + 5, "island hiring counted remote capacity")
+    assert(view.mine_claim == nil and not view.working_outpost)
+    view.boats = 0
+    assert(target() == jobs + spare)
+    view.boats, view.era = 5, ERA.copper
+    assert(target() == 756, "preserve the existing island opening")
+    view.era, memory.t.deathmatch = ERA.bronze, true
+    assert(target() == 756, "preserve Deathmatch")
+    memory.spears, memory.t.deathmatch = nil, nil
+    assert(target() == 756, "preserve other starts")
+    memory.t.island, E.gather_capacity = nil, capacity
+end
 view.boats = 0
 assert(target() == jobs + spare, "losing boats triggered land hiring")
 workers[3] = 0
