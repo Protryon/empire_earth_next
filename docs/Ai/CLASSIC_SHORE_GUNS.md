@@ -189,6 +189,54 @@ The small net change in troops landed masks very different games.
 Keep the ability to clear defended beaches, track its fleet cost
 and test transport allocation separately.
 
+## One transport per job
+
+An empty deck can already be booked. A transport can also change
+unit ID between selection and pickup when the player upgrades it.
+In `35a12d7afc`, [dispatch](../../data/ai/classic_lua/dispatch.lua)
+checks the current voyages of worker ferries, raiders and every
+army group. It resolves their IDs through `ai.unit` before offering
+an empty ship to anyone. The reservations come from the plans
+themselves, so two requests in the same update see each other.
+A raiding party on land must request fresh ships to come home.
+
+The [transport tests](../../tools/classic_ai/naval_transport_tests.lua)
+exercise these cases. For a live example on 67026, seat one
+sent a miner to gold patch 45 at 4,212,188 ms. Ship 16777611
+upgraded to 16777861. The army selected the same ship during
+boarding, the worker trip failed and ten of 16 soldiers reached
+their destination. With dispatch tracking that booking, the worker
+arrived at 4,404,050 ms. The army used 16777862 and 16777887 and
+landed all 16 at 4,538,456 ms, 24.6 game seconds earlier.
+
+We compared `9a3be5c0e4` with `35a12d7afc` on the same four maps.
+[Worker trips](results/classic_pace_transport_trips.csv) join
+`ferry.start` with `ferry.landed` or `ferry.aborted`. The ship
+column tracks the original hull across upgrades. Check every
+accepted load against the size of the reserved party and the
+first passenger. The earlier logs only establish a lower bound
+on conflicts. The revised `army.cross` and `sea.raid` records also
+list transport IDs at boarding and pickup. Release the reservation
+on a landing, return, cancellation or loss of the group.
+
+| Through minute 200 | Before | Shared dispatch |
+| --- | ---: | ---: |
+| Worker trips | 127 | 118 |
+| Landed / failed / in progress | 79 / 45 / 3 | 73 / 44 / 1 |
+| Overlapping loads detected | 3 | 0 |
+| Workers ashore / sent to gather | 252 / 229 | 250 / 230 |
+| Army troops ashore | 445 | 443 |
+
+All three conflicts were on 67026. The other three maps had
+the same worker journeys on both sides. The new logs also showed
+17 worker departures with an army or raid already using ships.
+None reused a reserved ship. The [seat totals](results/classic_pace_transport_screen.csv)
+show a small decline in metal spent (503,281 to 501,625) and a
+drop in land worker losses (326 to 314). These are development
+games. Keep the allocation fix and investigate failed embarkation
+and actual deposits separately. An accepted gather order says
+nothing about a crew surviving its first trip to the store.
+
 ## Independent match plan
 
 Freeze `0d14565edd` and `613f26f4fa` on the same profile-guided
