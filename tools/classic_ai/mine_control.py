@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mine_deliveries
 import supply
+import tower_history
 
 # The game reports jobs about every 30 seconds. Require positive
 # observations from both players. A missing patch has unknown staffing.
@@ -205,6 +206,64 @@ def claims(lines, players=(1, 2), stop=None):
     return result
 
 
+POSTS = tower_history.FIELDS + ("collector", "first_repeat_ms", "last_repeat_ms",
+                               "before", "during", "after")
+
+
+def posts(lines, players=(1, 2), stop=None):
+    """Repeat deliveries at each claimed mine while its tower stood.
+
+    Each tower gets its own window. Rebuilds or overlapping claims at
+    the same patch must not be summed. Keep the miner's previous load
+    out of the total even if it happens to arrive after construction.
+    """
+    if len(players) != 2 or players[0] == players[1]:
+        raise ValueError("provide two different seats")
+    history, commands = [], []
+    for line in lines:
+        if "tower." in line or "combat hit " in line or "cp building.lost " in line:
+            history.append(line)
+        elif any(word in line for word in ("supply.mines ", "next.members ", "next.cmd ", " - deposit ")):
+            commands.append(line)
+    orders = [row for row in tower_history.towers(history, through_ms=stop)
+              if row["player"] in players and row["order"] == "claim" and row["kind"] in ("gold", "iron")]
+    sites = {}
+    for post in orders:
+        if post["mine"] is None or post["patch_xy"] is None:
+            raise ValueError(f"incomplete claim for tower {post['foundation']}")
+        patch = int(post["mine"])
+        x, y = map(int, post["patch_xy"].split(","))
+        point = post["kind"], x, y
+        if sites.setdefault(patch, point) != point:
+            raise ValueError(f"conflicting claims for deposit {patch}")
+    if not orders:
+        return []
+    records = {p: mine_deliveries.read(commands, p, through_ms=stop, known=sites) for p in players}
+    rows = []
+    for post in orders:
+        start, end = post["built_ms"], post["lost_ms"]
+        for collector, (mines, traced) in records.items():
+            row = dict(post, collector=collector, first_repeat_ms=None, last_repeat_ms=None,
+                       before=None, during=None, after=None)
+            rows.append(row)
+            if not traced or start is None:
+                continue
+            row.update(before=0, during=0, after=0)
+            for ms, _, amount, repeat in mines[int(post["mine"])].drops:
+                if not repeat:
+                    continue
+                if ms < start:
+                    row["before"] += amount
+                elif end is not None and ms > end:
+                    row["after"] += amount
+                else:
+                    row["during"] += amount
+                    if row["first_repeat_ms"] is None:
+                        row["first_repeat_ms"] = ms
+                    row["last_repeat_ms"] = ms
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
@@ -215,10 +274,14 @@ def main():
                       help="show vacancies, enemy influence and rival staffing from the first seat")
     mode.add_argument("--claims", action="store_true",
                       help="compare first orders and metal deliveries. Later reports can identify early jobs")
+    mode.add_argument("--posts", action="store_true",
+                      help="split repeat deliveries before, during and after each completed mine tower")
     args = parser.parse_args()
     read, fields = (access, ACCESS) if args.access else (switches, FIELDS)
     if args.claims:
         read, fields = claims, CLAIMS
+    if args.posts:
+        read, fields = posts, POSTS
     try:
         rows = read(supply.game_log.path_lines(args.log), args.players, args.through_ms)
     except ValueError as err:

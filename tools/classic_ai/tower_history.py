@@ -17,7 +17,7 @@ EVENT = re.compile(
 )
 FIELDS = ("player", "order_ms", "order", "foundation", "site", "mine", "covered", "builder",
           "built_ms", "upgrades", "last_id", "first_hit_ms", "hits", "later_id_hits",
-          "lost_ms", "built_at_loss")
+          "lost_ms", "built_at_loss", "kind", "patch_xy")
 
 
 class TowerUpgrades:
@@ -96,7 +96,8 @@ def towers(lines, *, player=None, through_ms=None):
         yield dict(player=seat, order_ms=start, order=name, foundation=uid, site=data["site"],
                    mine=data.get("mine"), covered=data.get("covered"), builder=data.get("builder"),
                    built_ms=completed, upgrades=swaps, last_id=key[1], first_hit_ms=first,
-                   hits=count, later_id_hits=later, lost_ms=loss, built_at_loss=was_built)
+                   hits=count, later_id_hits=later, lost_ms=loss, built_at_loss=was_built,
+                   kind=data.get("kind"), patch_xy=data.get("patch"))
 
 
 def main():

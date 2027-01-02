@@ -152,5 +152,37 @@ class ClaimTests(unittest.TestCase):
             control.claims(reports, (1, 1))
 
 
+class PostTests(unittest.TestCase):
+    def test_active_window_and_upgrade(self):
+        from mine_deliveries_tests import order, deposit
+        from tower_history_tests import event
+        trace = [order(1, 7), deposit(2, 7),
+                 event(3, "tower.claim id=10 mine=42 site=4,6 kind=gold patch=3,4 builder=20"),
+                 deposit(4, 7), event(5, "tower.built id=10"), deposit(5, 7),
+                 order(6, 9).replace("p1", "p2"), deposit(7, 9).replace("p1", "p2"),
+                 event(8, "tower.swap old=10 new=15"), event(9, "combat hit source=15"),
+                 event(10, "cp building.lost unit=b_guard_tower_copper id=15 built=1"),
+                 deposit(10, 7), deposit(11, 9).replace("p1", "p2")]
+        a, b = control.posts(iter(trace))
+        self.assertEqual(set(a), set(control.POSTS))
+        self.assertEqual((a["player"], a["collector"], a["hits"], a["last_id"]), (2, 1, 1, 15))
+        self.assertEqual((a["first_repeat_ms"], a["last_repeat_ms"]), (5, 10))
+        self.assertEqual((a["before"], a["during"], a["after"]), (19, 38, 0))
+        self.assertEqual((b["before"], b["during"], b["after"]), (0, 0, 19))
+        a, b = control.posts(trace, stop=5)
+        self.assertEqual((a["during"], a["lost_ms"], b["during"]), (19, None, None))
+        self.assertIsNone(control.posts(trace, stop=4)[0]["during"])
+        self.assertFalse(control.posts(trace, stop=2))
+
+    def test_ambiguous_or_incomplete_claim(self):
+        from tower_history_tests import event
+        order = "tower.claim id=10 mine=42 site=4,6 kind=gold"
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            control.posts([event(1, order)])
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            control.posts([event(1, order + " patch=3,4"),
+                           event(2, order.replace("id=10", "id=11") + " patch=4,3")])
+
+
 if __name__ == "__main__":
     unittest.main()
