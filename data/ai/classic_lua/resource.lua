@@ -1811,9 +1811,8 @@ local function docks()
     return out
 end
 
--- A clear school can still require sailing past a shore gun. The
--- projection has to lie inside the leg. Starting in range is fine if
--- the entire trip takes the boat farther from that gun.
+-- A clear school can still require sailing past a shore gun. Test
+-- both endpoints separately from the closest point inside the leg.
 local function crosses_fire(a, b, gun)
     local dx, dy = b.x - a.x, b.y - a.y
     local tx, ty = gun.x - a.x, gun.y - a.y
@@ -1835,12 +1834,38 @@ local function fishing_guns(boat)
     end)
 end
 
-local function fishing_risk(u, boat, dock, guns)
+local function in_range(boat, guns)
+    -- Escape the deeper firing arc first if two guns overlap.
+    local danger, exposure
     for _, gun in ipairs(guns) do
-        if d2(u.x, u.y, gun.x, gun.y) <= gun.r2
-                or (boat and crosses_fire(boat, u, gun))
-                or (dock and crosses_fire(dock, u, gun)) then return gun end
+        local here = gun.r2 - d2(boat.x, boat.y, gun.x, gun.y)
+        if here >= 0 and (not exposure or here > exposure) then
+            exposure, danger = here, gun
+        end
     end
+    return danger
+end
+
+local function crossing(a, b, guns)
+    for _, gun in ipairs(guns) do
+        if d2(b.x, b.y, gun.x, gun.y) <= gun.r2 or crosses_fire(a, b, gun) then return gun end
+    end
+end
+
+-- Several crews can share a dock. Check its return routes once per
+-- step. The leg from the boat itself always uses its current position.
+local function fishing_risk(boat, dock, school, guns)
+    if #guns == 0 then return end
+    guns.routes = guns.routes or {}
+    local routes = guns.routes[dock.id]
+    if not routes then
+        routes = {}
+        guns.routes[dock.id] = routes
+    end
+    if routes[school.id] == nil then
+        routes[school.id] = crossing(dock, school, guns) or false
+    end
+    return routes[school.id] or crossing(boat, school, guns)
 end
 
 local function exposed_fish(u)
@@ -1903,7 +1928,9 @@ function M.fishing_threat(boat)
     assignments()
     local id = sStep.jobs[boat.id]
     local site = id and M.unit(id)
-    if site then return fishing_risk(site, boat, nil, fishing_guns(boat)) end
+    if not id and boat.action ~= "idle" then return end
+    local guns = fishing_guns(boat)
+    return in_range(boat, guns) or (site and crossing(boat, site, guns))
 end
 
 -- With no alternative job, stop short of the gun. A boat already
@@ -1914,7 +1941,15 @@ local function escape_fishery(boat, gun)
     if start > gun.r2 then return end
     local sea = fishing_sea(boat)
     if sea == 0 then return end
-    local best, bx, by = start
+    -- Leave the worst firing arc without trading it for another.
+    -- Only guns within a six-tile diagonal can cover the escape.
+    local nearby = {}
+    for _, other in ipairs(fishing_guns(boat)) do
+        if other.id ~= gun.id and d2(boat.x, boat.y, other.x, other.y) <= (other.r + 9)^2 then
+            nearby[#nearby + 1] = other
+        end
+    end
+    local best, bx, by = start - gun.r2
     for dx = -1, 1 do
         for dy = -1, 1 do
             if dx ~= 0 or dy ~= 0 then
@@ -1923,8 +1958,13 @@ local function escape_fishery(boat, gun)
                     local gap = d2(x, y, gun.x, gun.y)
                     if gap <= start then break end
                     local tile = ai.tile(x, y)
-                    if not tile or tile.sea ~= sea or (tile.continent or 0) > 0 then break end
-                    if gap > best then best, bx, by = gap, x, y end
+                    -- Shallows can have both a continent and a sea.
+                    if not tile or tile.sea ~= sea then break end
+                    local clearance = gap - gun.r2
+                    for _, other in ipairs(nearby) do
+                        clearance = math.min(clearance, d2(x, y, other.x, other.y) - other.r2)
+                    end
+                    if clearance > best then best, bx, by = clearance, x, y end
                 end
             end
         end
@@ -1936,7 +1976,7 @@ function M.break_trip(boat, gun)
     local x, y = escape_fishery(boat, gun)
     local code
     if x then code = ai.move({boat.id}, x, y, {forced=true})
-    else code = ai.stop({boat.id}) end
+    elseif boat.action ~= "idle" then code = ai.stop({boat.id}) end
     if code == "ok" then
         assign(boat.id, nil)
         M.touch(boat.id)
@@ -1952,10 +1992,11 @@ function M.find_fish(memory, dock, boat, previous)
     local rm = M.state(memory)
     local list, danger = {}, false
     local guns = memory.spears and boat and fishing_guns(boat)
+    if guns and in_range(boat, guns) then return nil, true end
     for _, id in ipairs(rm.fish) do
         local u = M.unit(id)
         if u and (u.amount or 0) > 0 and same_sea(sea, u) then
-            local gun = guns and fishing_risk(u, boat, boat and dock, guns)
+            local gun = guns and fishing_risk(boat, dock, u, guns)
             if gun then
                 danger = true
                 if boat and sStep.time >= (rm.next_fish_log or 0) then

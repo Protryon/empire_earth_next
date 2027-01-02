@@ -340,7 +340,28 @@ fishery()
 gun.x, gun.y = 60, 49
 boat.x, boat.y, boat.action = 58, 49, "move"
 ai.gatherers = function() return {[10]=1},{[1]=10} end
-water = function(x,y) return y == 49 and x >= 55 and 1 or 0 end
+function ai.tile(x,y)
+    if y == 49 and x >= 55 then return {sea=1, continent=2} end
+    return {sea=0, continent=2}
+end
 step(10000)
-assert(#orders == 1 and orders[1].x == 55 and orders[1].y == 49, "pull clear along open water")
+assert(#orders == 1 and orders[1].x == 55 and orders[1].y == 49, "pull clear through shallows")
+fishery()
+boat.x, boat.y, boat.action = 58, 49, "idle"
+ai.gatherers = function() return {}, {} end
+step(10000)
+assert(#orders == 1 and orders[1].x == 55 and #sent == 0, "escape before the next job")
+fishery()
+ships = {{id=30,type="coast_gun",building=true,x=59,y=60}, gun}
+boat.x, boat.y, boat.action = 58, 49, "move"
+ai.gatherers = function() return {[10]=1},{[1]=10} end
+step(10000)
+assert(#orders == 1 and orders[1].x == 55 and stopped == 0, "clear immediate fire ahead of a distant gun")
+fishery()
+function ai.tile() return {sea=1, continent=2} end
+ships = {gun, {id=30,type="coast_gun",building=true,x=52,y=43}}
+boat.x, boat.y, boat.action = 58, 49, "idle"
+R.nearest_dock = function() return nil end
+step(10000)
+assert(#orders == 1 and orders[1].y > boat.y, "even after losing the dock, do not flee into a second gun")
 print("Classic boat withdrawal and fishing checks passed")

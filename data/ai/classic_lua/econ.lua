@@ -872,6 +872,8 @@ local function assign_gatherers(view, memory)
         if R.send_to_gather(memory, b.id, fish) and memory.spears then
             rm.fishing_orders = rm.fishing_orders or {}
             rm.fishing_orders[b.id] = {site=fish.id, left=fish.amount, x=b.x, y=b.y}
+        elseif b.gun then
+            R.break_trip(b, b.gun)
         end
     end
     for _, key in ipairs({"idle", "food", "wood", "stone", "gold", "iron"}) do
@@ -1107,6 +1109,8 @@ local function assign_gatherers(view, memory)
                 ai.explore({b.id})
                 R.touch(b.id)
             end
+        elseif b.gun then
+            R.break_trip(b, b.gun)
         end
     end
 end
