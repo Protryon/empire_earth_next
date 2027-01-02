@@ -730,6 +730,23 @@ function M.claim_site(view, memory, tower, ore)
     return guard_ring(view, memory, tower, ore, tx, ty, {x=2*ore.x-tx,y=2*ore.y-ty})
 end
 
+-- Use a spare Stone tower to claim a route while it is still clear.
+-- Keep the first tower for home.
+function M.forward_post(view, memory, tower)
+    if view.era ~= ERA.stone or #R.of_type(tower) == 0 then return end
+    local tx, ty = R.town(view)
+    local ore = R.forward_gold(view, memory, function(u)
+        return not R.enemy_near(u.x, u.y) and not R.danger_at(memory, u.x, u.y)
+            and not M.tower_near(view, u.x, u.y, 8^2)
+            and Dispatch.objective_ready(memory, u.x, u.y)
+            and not R.tower_risk(memory, {x=tx, y=ty}, u, true) and ai.reach(tx, ty, u.x, u.y)
+    end)
+    if ore then
+        local x, y = guard_ring(view, memory, tower, ore, tx, ty, {x=2*ore.x-tx,y=2*ore.y-ty})
+        if x then return x, y, ore end
+    end
+end
+
 local function covers_mine(towers, ore, offset)
     local count = 0
     for _, id in ipairs(towers) do

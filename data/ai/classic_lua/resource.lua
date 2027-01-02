@@ -992,12 +992,59 @@ function M.find_farm(view, memory, needs_drop, near, unit)
     return nil
 end
 
+-- Either a builder or a miner can make the first trip. Rank the same
+-- explored deposits for both. The map centre is a proxy for contested
+-- ground, so this never needs the other player's starting position.
+function M.forward_gold(view, memory, eligible)
+    if view.era ~= ERA.stone then return end
+    local dispatch = require("classic_lua.dispatch")
+    local tx, ty = town(view)
+    if not tx or dispatch.home_under_attack(memory) then return end
+    local map = ai.map()
+    local x, y = map.width // 2, map.height // 2
+    local best, distance = nil, d2(tx, ty, x, y)
+    for _, c in ipairs(M.state(memory).centres) do
+        if c.active then
+            for _, id in ipairs(c.u) do
+                local u = M.unit(id)
+                if u and u.kind == "gold" and (u.amount or 0) > 0 then
+                    local home, front = d2(tx, ty, u.x, u.y), d2(x, y, u.x, u.y)
+                    if home > 18^2 and home <= dispatch.MINE_RADIUS^2 and front < distance
+                            and eligible(u) then
+                        best, distance = u, front
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function available_job(dispatch, memory, u, unit)
+    return has_room(memory, u) and dispatch.mine_ready(memory, u)
+        and M.travel_clear(memory, unit, u, "gather")
+        and not dispatch.mining_risk(memory, u)
+        and not M.danger_at(memory, u.x, u.y)
+end
+
 -- FindResourceTarget(r, unit, backwards): the active centres' first unit of the resource with room (from the last
 -- centre with backwards), explored, not by enemies or in a danger zone, not within 10 tiles of another player's land
 -- (DEVIATION: the port skips the other players' area hull test; its enemy test is fog-honest), on the unit's land;
 -- with the claim range, a first pass inside it
 function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
     local rm = M.state(memory)
+    local dispatch = require("classic_lua.dispatch")
+    if unit and backwards and not claim_pass and r == "gold" and view.era == ERA.stone
+            and memory.spears and require("classic_lua.units").hire_for_jobs(memory) then
+        -- The foundation commits us to the site. It does not count as
+        -- cover for a dangerous trip. Use the ordinary dispatch checks.
+        local build = require("classic_lua.build")
+        local forward = M.forward_gold(view, memory, function(u)
+            return build.tower_near(view, u.x, u.y, 4^2)
+                and available_job(dispatch, memory, u, unit) and ai.reach(unit.x, unit.y, u.x, u.y)
+        end)
+        if forward then return forward end
+    end
     if not claim_pass and memory.t.personality.claim_range then
         local near = M.find_resource_target(view, memory, r, unit, backwards, true)
         if near ~= nil then
@@ -1007,7 +1054,6 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
     -- During the spear opening keep the first miners near a working drop
     -- site. Prefer the shortest delivery trip among safe, claimed mines.
     local prefer_drop = memory.spears and view.era <= ERA.stone and r == "iron" and unit and claim_pass
-    local dispatch = require("classic_lua.dispatch")
     local closest, distance
     local n = #rm.centres
     for k = 1, n do
@@ -1019,11 +1065,7 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             -- claim or danger zone. Test each job before choosing it.
             for _, id in ipairs(c.u) do
                 local u = M.unit(id)
-                if u and u.kind == r and (u.amount or 0) > 0 and has_room(memory, u)
-                        and dispatch.mine_ready(memory, u)
-                        and M.travel_clear(memory, unit, u, "gather")
-                        and not dispatch.mining_risk(memory, u)
-                        and not M.danger_at(memory, u.x, u.y)
+                if u and u.kind == r and (u.amount or 0) > 0 and available_job(dispatch, memory, u, unit)
                         and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
                         and (not unit or ai.reach(unit.x, unit.y, u.x, u.y)) then
                     if not prefer_drop then return u end

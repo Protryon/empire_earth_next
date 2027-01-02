@@ -68,4 +68,81 @@ v.income_total.food = 2100
 assert(not buy(T.C.citizen))
 v.stock.food = bill.food + 50
 assert(buy(T.C.citizen), "surplus can still pay for an actual job")
+-- A patch can be reachable for dispatch before the town claim has
+-- grown that far. Do not borrow a closer gold job without a post.
+local function upvalue(fn, name)
+    for i = 1, math.huge do
+        local key, value = debug.getupvalue(fn, i)
+        assert(key, name)
+        if key == name then return value end
+    end
+end
+local activate = upvalue(upvalue(upvalue(M.update, "update_wanted"), "split_by_demand"), "activate_needed")
+local D = require("classic_lua.dispatch")
+local B = require("classic_lua.build")
+local worker = {id=70, x=20, y=50}
+local town = {era=ERA.stone, town_x=20, town_y=50, opening_mines=true}
+local state = {spears={}, t={behavior={mining_limit=6}, personality={claim_range=true, demand_split=true}}}
+local sites, centres = {}, {}
+local function ore(id, x, y, kind)
+    sites[id] = {id=id, x=x, y=y, kind=kind or "gold", amount=1000}
+    centres[id] = {u={id}}
+end
+ore(1, 25, 50)
+ore(2, 52, 50)
+ore(3, 60, 50, "iron")
+ore(4, 61, 50)
+ore(5, 1, 50)
+ore(6, 50, 50)
+state.rm = {centres=centres}
+local alert, hazard, full, blocked, threatened, post
+ai = {map=function() return {width=100, height=100} end,
+    reach=function(_, _, x) return x ~= blocked end}
+function R.unit(id) return sites[id] end
+function R.in_claim(_, _, x, y) return R.d2(x, y, 20, 50) <= 30^2 end
+function R.enemy_near(x) return x == threatened end
+function R.tower_risk(_, _, u) return u.x == hazard end
+function R.danger_at() return false end
+function R.gatherers(id) return id == full and 6 or 0 end
+function R.travel_clear(_, w, u) return w == worker and u.x ~= hazard end
+function D.home_under_attack() return alert end
+function D.mine_ready() return true end
+function D.mining_risk(_, u) return u.x == threatened end
+function B.tower_near(_, x, _, dist) return x == post and dist == 4^2 end
+local function job()
+    return R.find_resource_target(town, state, "gold", worker, true).id
+end
+local function open()
+    for _, c in ipairs(centres) do c.active = false end
+    activate(town, state)
+end
+hazard, threatened, blocked = 52, 60, 50
+open()
+assert(centres[1].active and not (centres[2].active or centres[3].active or centres[6].active))
+hazard, threatened, blocked = nil, nil, nil
+open()
+assert(centres[2].active and centres[3].active and not centres[4].active)
+centres[6].active = false
+post = 1
+assert(not R.forward_gold(town, state, function(u) return u.x == post end), "skip a rear mine")
+centres[5].active, post = false, nil
+assert(job() == 1)
+post = 52
+assert(job() == 2)
+alert = true
+assert(job() == 1)
+alert, full = false, 2
+assert(job() == 1)
+full, blocked = nil, 52
+assert(job() == 1)
+blocked, hazard = nil, 52
+assert(job() == 1)
+hazard, threatened = nil, 52
+assert(job() == 1)
+threatened, centres[4].active, post = nil, true, 61
+assert(job() == 1, "avoid a longer walk even if another job opened this centre")
+centres[6].active = true
+assert(R.forward_gold(town, state, function() return true end).id == 6)
+post, town.era = 52, ERA.copper
+assert(job() == 6)
 print("Opening mine allocation and Copper reserve checks passed")

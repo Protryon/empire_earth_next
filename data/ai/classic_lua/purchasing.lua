@@ -3661,7 +3661,12 @@ local function start_building(view, memory, req, epoch_queue)
         if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
             local extra = view.era >= ERA.copper and view.stock and view.stock.stone >= 2 * (U.cost(class).stone or 0)
             explore = not req.guard and view.mine_claim and copper_guards(view, class) and not D.home_under_attack(memory)
-            x, y, post, covered = B.outpost_site(view, memory, class, extra)
+            if not req.guard and view.era == ERA.stone then
+                local sx, sy, ore = B.forward_post(view, memory, class)
+                builder = outpost_builder(view, memory, class, sx, sy)
+                if builder then x, y, claim = sx, sy, ore end
+            end
+            if not builder then x, y, post, covered = B.outpost_site(view, memory, class, extra) end
             -- A gate and an explicit crew request keep priority.
             if covered == 1 then
                 fallback = {x, y, post}

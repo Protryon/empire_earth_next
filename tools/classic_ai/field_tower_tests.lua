@@ -226,6 +226,17 @@ do
     check(7,9)
     blocked,stall=false,true
     check(7,9)
+    local post = B.forward_post
+    B.forward_post = function() return 56,26,view.mine_claim end
+    tower, view.era = T.tower_class(ERA.stone), ERA.stone
+    check(7,9)
+    stall = false
+    check(56,26)
+    check(7,9,17)
+    check(4,7,nil,4,7)
+    blocked = true
+    check(7,9)
+    B.forward_post = post
     memory.spears, memory.t.personality.demand_split = nil, nil
     tower, ai.units, G.over_share, D.home_under_attack = current, units, budget, ready
     B.claim_site, B.find_builder, B.outpost_site = claim, builder, outpost

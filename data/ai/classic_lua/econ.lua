@@ -361,7 +361,8 @@ local function activate_needed(view, memory)
             end
         end
     end
-    -- Take a safe second or third site even with a working mine.
+    -- The scout can reach a contested mine before the town claim
+    -- grows that far. Open jobs out to the normal dispatch limit.
     -- Dispatch still checks the individual walk before assigning it.
     if view.opening_mines then
         for _, centre in ipairs(rm.centres) do
@@ -369,7 +370,9 @@ local function activate_needed(view, memory)
                 for _, id in ipairs(centre.u) do
                     local ore = R.unit(id)
                     if ore and (ore.kind == "iron" or ore.kind == "gold") and (ore.amount or 0) > 0
-                            and R.in_claim(view, memory, ore.x, ore.y) and not R.enemy_near(ore.x, ore.y)
+                            and (R.in_claim(view, memory, ore.x, ore.y)
+                                or R.d2(tx, ty, ore.x, ore.y) <= D.MINE_RADIUS^2)
+                            and not R.enemy_near(ore.x, ore.y)
                             and not R.danger_at(memory, ore.x, ore.y) and ai.reach(tx, ty, ore.x, ore.y)
                             and not R.tower_risk(memory, {x=tx, y=ty}, ore, true) then
                         centre.active = true
