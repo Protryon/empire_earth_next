@@ -674,4 +674,27 @@ end
 view.time = 61000
 P.step(view, memory)
 assert(#orders == 1 and #um.req[1] == 0)
+
+-- A fleet battle, resource scan and the construction interval can
+-- coincide. Defer site searches with the queue still due. Don't skip
+-- upgrades, emergency production, or maintenance on a busy turn.
+do
+    local used, calls, site_cost
+    ai.used = function() return used, 2000000 end
+    local function mark(name) calls[#calls+1]=name end
+    function P.emergency() mark("defense") end
+    function P.upgrade_lines() mark("upgrades") end
+    function P.construct() mark("sites") used=used+site_cost end
+    function P.walls() mark("walls") end
+    function P.research() mark("tech") end
+    function P.upkeep() mark("maintenance") end
+    local function run(cost, sites)
+        used, calls, site_cost = cost, {}, sites
+        P.step(view, memory)
+        return table.concat(calls," ")
+    end
+    assert(run(1765000,227000)=="defense upgrades tech maintenance")
+    assert(run(1590000,227000)=="defense upgrades sites tech maintenance")
+    assert(run(400000,227000)=="defense upgrades sites walls tech maintenance")
+end
 output("Classic purchasing rules, single payments, priorities, old queues and deferrals passed")

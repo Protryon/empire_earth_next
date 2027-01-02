@@ -45,8 +45,11 @@ function P.step(view, memory)
     -- Baseline workforce, standing force and orders for active objectives.
     P.train_units(view, memory)
     P.food_and_mines(view, memory, needs)
-    P.construct(view, memory)
-    P.walls(view, memory)
+    -- A full site search can consume another 200–300k instructions
+    -- when many towns are checking approaches. Leave the queues and
+    -- due times intact for the next update after a costly combat turn.
+    if not G.over_share(800) then P.construct(view, memory) end
+    if not G.over_share(850) then P.walls(view, memory) end
     P.research(view, memory)
     P.upkeep(view, memory)
 
