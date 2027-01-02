@@ -23,6 +23,30 @@ SAMPLE = "EE-GAME 300230 p2 sample epoch=11"
 
 
 class Crossings(unittest.TestCase):
+    def test_repeat_arrivals(self):
+        first, second, third, other, failed = report(
+            START, ROSTER, END, "240 army.swap id=7 old=30 new=40 type=cannon",
+            "250 army.cross id=7 start units=2 to=4,5",
+            "260 embark.roster id=7 at=1 ids=40,31",
+            "260 army.cross id=7 landed n=2",
+            "270 army.cross id=7 start units=2 to=4,5",
+            "280 embark.roster id=7 at=1 ids=40,32",
+            "280 army.cross id=7 landed n=2",
+            "290 army.cross id=7 start units=2 to=9,9",
+            "300 army.cross id=7 landed n=2",
+            "310 army.cross id=7 start units=2 to=9,9", SAMPLE)
+        self.assertEqual([r["visit"] for r in (first, second, third, other, failed)], [1, 2, 3, 1, ""])
+        self.assertEqual([r["new_arrivals"] for r in (first, second, third, other, failed)], [2, 0, 1, "", ""])
+        self.assertEqual(second["landed"], 2)
+
+    def test_visit_follows_arrival_order_for_reinforcements(self):
+        one, two = report(
+            START, "160 army.cross id=8 start units=1 to=4,5",
+            "190 embark.roster id=8 at=1 ids=31", "190 army.cross id=8 landed n=1",
+            ROSTER, END, SAMPLE)
+        self.assertEqual([one["visit"], two["visit"]], [1, 1])
+        self.assertEqual([one["new_arrivals"], two["new_arrivals"]], [1, 1])
+
     def test_equipment_when_the_wave_landed(self):
         row, = report(
             "110 army.march id=7 at=1 ids=30:inf04_phalanx,31:gun_spear06_balistae,32:gun_siege04_catapult",

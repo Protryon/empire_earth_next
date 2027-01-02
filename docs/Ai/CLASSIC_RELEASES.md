@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [First island rematches](CLASSIC_ISLAND_REMATCHES.md) | `e01b328c62` → `e19bc70823` | Across 16 maps, three wins on two maps, 29 open. Metal +12.8%. Of 422 crossings, 226 stopped at guarded shores. Count repeat arrivals separately. | Retrospective and reporting fix. No policy change. |
 | [Fishing under shore fire](CLASSIC_ISLAND_FISHING.md) | `767808bf69`, `5a1baf0ba8` | Recheck live jobs and escape shore guns through shallows. Four island lobbies at 120 minutes, 182 → 151 boat losses and −1.6% catch. Most of the change comes from 67026. | Default for spear openings. Moving ships remain a risk. |
 | [Island spending after game 9](CLASSIC_GAME_9.md) | `9c54189fa6`, `bc69ea95a7` | Pay for crew research and let a broken home guard replace losses while saving. Metal +5.7% at 120 across four maps. The emergency has a budget regression. | Default on Standard Prehistoric island starts. |
 | [Boarding shore](CLASSIC_ISLAND_CROSSINGS.md#when-the-pickup-is-on-the-wrong-island) | `197ea0beb4` | Retry near a known soldier if the first shore is on another island. Four problem maps went from 20 to 32 landings, with higher losses to buildings. | Default for land armies crossing between islands. |
