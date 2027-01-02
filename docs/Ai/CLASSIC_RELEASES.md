@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Naval counters](CLASSIC_NAVAL_COUNTERS.md) | `c1a146e744` | 75 classes and 912 matched encounters. One battleship with two fire galleys beat pure heavies 55 times in 56, tied once and lost every fight against pure fire galleys. | Measurement only. Check live combat stats before comparing hulls. |
 | [Island advancement rematches](CLASSIC_ISLAND_PACE.md#independent-results-on-all-sixteen-maps) | `98a277bb90` → `6c87d45b73` | Bronze 4m21s earlier at the median. 32 open games. First landings held at 74 but High starts put 339 troops ashore against 793. | Keep the opening. Investigate fleet losses and smaller landings. |
 | [Earlier Continental trials](CLASSIC_CONTINENTAL_TESTS.md) | `759a0247f7` | Six tests on 144 fresh maps. First withdrawals lost 25 miners to enemy fire in five minutes, down from 75. Separate enemy kills from other deaths. | Keep targeted withdrawals and granary funding. No gameplay change. |
 | [Island economy and advancement](CLASSIC_ISLAND_PACE.md) | `eafd22c34e`, `6c87d45b73` | Paid crew, earlier mines and state-based saving. Median Bronze 4:57 earlier, 22 of 27 players at Middle or higher by 120 against 16. | Standard island spear opening. Fewer troops landed. Independent matches pending. |
