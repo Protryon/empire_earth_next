@@ -217,3 +217,53 @@ prints absolute timestamps in milliseconds.
 [Trip totals](results/classic_pace_island_ferries_runs.csv) ·
 [Whole games](results/classic_pace_island_ferries_result.csv) ·
 [Civilizations and epochs](results/classic_pace_island_ferries_stops.csv)
+
+## Joint test and decision
+
+Run the complete policy on those same six paid starts, with every
+town changed. The original games are shared with the test above.
+The last three starts extend the three ferry cases to longer games.
+Some of these maps were also used in the separate hiring trial.
+They are not independent confirmation of strategic strength.
+
+| Whole game | Before | Joint | Maps with improvement |
+| --- | ---: | ---: | ---: |
+| Worker combat deaths | 476 | 168 | 6 / 6 |
+| Metal delivered | 419,306 | 439,282 | 5 / 6 |
+| Army at end | 1,912 | 2,205 | 4 / 6 |
+| Current HP × attack | 37,837,411 | 42,064,085 | 4 / 6 |
+| Priced combat losses | 157,170 | 134,675 | 4 / 6 |
+
+The mean and median changes per map were **−51 and −42.5**
+worker deaths and **+3,329 and +1,095** metal. Spending fell
+70,145, of which 77,860 was fewer citizens. That leaves +7,715
+for everything else. Soldier spending rose 1,439. Most of the
+lower combat loss bill came from the three-player map 67026.
+
+The smaller workforce also sends fewer replacements overseas.
+Of 316 arrivals observed for ten minutes, 222 deposited resources,
+42 died and none received an explore order. Receipts of the
+requested kind fell to 8,850. Total metal from those passengers
+fell to 6,810 despite the whole economy delivering more metal.
+There is room to recruit for an actual safe, vacant overseas job.
+
+Main armies delivered 326 troops compared with 401. Raid arrivals
+rose from 281 to 345. At five minutes 72 of 326 observed main
+passengers survived compared with 119 of 362 before. They killed
+103 versus 112 units and 20 versus 24 buildings. We identified
+every landed unit on both arms. **Neither landed ranged siege.**
+
+Keep both hiring and ferry rules. They fix specific assignment
+errors and leave enough resources for other purchases in these
+games. The field army and the safety of the beach remain separate
+questions. Check larger waves, guns and escorts in the losing
+67022 seat and test strength with opposing policies in both seats.
+
+[Setup](results/classic_pace_island_workers_options.csv) ·
+[Control verification](results/classic_pace_island_workers_same.csv) ·
+[Policy divergence](results/classic_pace_island_workers_first.csv) ·
+[Trips](results/classic_pace_island_workers_trips.csv) ·
+[Passengers](results/classic_pace_island_workers_actors.csv) ·
+[Trip totals](results/classic_pace_island_workers_runs.csv) ·
+[Whole games](results/classic_pace_island_workers_result.csv) ·
+[Civilizations and epochs](results/classic_pace_island_workers_stops.csv)
