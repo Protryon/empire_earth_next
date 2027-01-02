@@ -111,3 +111,71 @@ different tick. The crossing reader follows equipment changes
 and excludes accompanying helicopters from passenger counts.
 For a new log, run
 `python3 tools/classic_ai/crossings.py game.log`.
+
+## What landed with the first wave
+
+The 22 main-army arrivals above carried **zero ranged siege weapons**
+among 329 passengers. In the five-minute windows, towers killed
+72 of the 221 casualties. On 67013 alone they killed 33. A count
+of purchases would have missed this. Six successful ranged siege
+train orders were recorded across all nine starts. The town can
+produce a weapon and never put it on a ship.
+
+Use `python3 tools/classic_ai/crossings.py game.log` from the
+project root. `guns_landed` counts known arrivals in the
+[gun list](../../tools/classic_ai/artillery.py) shared with the
+battle tests. Follow the class changes up to arrival. Do not
+credit the whole marching roster to a partial trip. Check
+`untyped` before treating zero as definitive. Without a roster
+or exact full-party match both counts stay blank. A known partial
+window still has an arrival count, but `tower_losses_300` requires
+five minutes. It counts the recorded guard tower killers of the
+passengers. Ships, ordinary ballistae, rams and hand-to-hand
+specialists do not count as ranged siege.
+
+In `b0b6f55d4f` the parser gained these fields. Reprocessing all
+89 attempts above plus 47 in the gun test preserved every old
+column and matched an independent count from the roster, class
+and death reports. There were no untyped arrivals in these runs.
+
+### Four small probes
+
+Start each probe from the same crossing code, `82ca71afd1`.
+Change every town, replay just the indicated maps and compare
+the same end clocks. The controls overlap. Each row shows control
+then experiment. Only main-army arrivals contribute here.
+
+| Probe | Starts | Landed | Observed for 5 min | Still alive | Unit kills | Buildings destroyed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mixed seats | 3 | 192 → 158 | 182 → 141 | 33 → 19 | 57 → 65 | 9 → 0 |
+| Wait for room | 3 | 223 → 159 | 187 → 151 | 52 → 31 | 54 → 35 | 10 → 6 |
+| Warships at the beach | 4 | 214 → 183 | 178 → 183 | 41 → 74 | 97 → 58 | 9 → 16 |
+| Request siege | 4 | 260 → 129 | 224 → 115 | 54 → 13 | 82 → 51 | 11 → 3 |
+
+* On 67001, 67003 and 67013, reserve places for siege, heavy units,
+  ranged troops and a line before filling the remaining seats.
+  This also changed when a group could meet the 16-person cutoff.
+* On 67003, 67013 and 67014, allow the original five-minute wait
+  to fill up to 36 places if another hull is being built or looks
+  affordable. Transport losses more than doubled from six to 13.
+* On 67001, 67003, 67014 and 67004, assign the patrol fleet on
+  the same sea to the largest crossing of at least eight soldiers
+  when the home alarm is quiet. Engage ships first, then troops
+  in reach near the beach. The main improvements came on 67014
+  and 67004. The landed party's kills exclude supporting warships.
+* On 67001, 67003, 67013 and 67014, enable the mainland siege
+  mix, matching of available siege and priority payments for an
+  island attack. There were 26 train orders. **Eight guns
+  reached shore in four waves**, six on 67003 and two on 67014.
+  Only one of those four waves had any survivors at five minutes.
+  The full table includes the other armies that never boarded.
+
+Keep these as experiments. The next question is whether a town
+can have both the necessary lift and fire support ready when the
+field force is ready. A repeat should also measure the traffic
+diverted from other raids and defense at the docks.
+
+[Run totals](results/classic_pace_island_waves_pilots.csv) ·
+[Gun orders and arrivals](results/classic_pace_island_waves_siege.csv) ·
+[Attempts and casualties](results/classic_pace_island_waves_trips.csv) ·
+[Matched prefixes](results/classic_pace_island_waves_prefix.csv)

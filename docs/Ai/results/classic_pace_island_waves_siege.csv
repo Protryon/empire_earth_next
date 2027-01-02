@@ -1,0 +1,14 @@
+test,run,orders,arrivals,landed,waves,unknown,tower_losses
+stock,full0342,1,37,0,0,0,1
+stock,edge0342,0,64,0,0,0,5
+stock,dock0342,0,45,0,0,0,9
+stock,mouth0342,0,0,0,0,0,0
+stock,flat0342,0,12,0,0,0,2
+stock,trial67011,5,12,0,0,0,7
+stock,trial67012,0,0,0,0,0,0
+stock,trial67013,0,91,0,0,0,33
+stock,trial67014,0,68,0,0,0,15
+armed,armed0404,3,21,0,0,0,2
+armed,shore0404,11,56,6,3,0,5
+armed,guns0404,5,29,0,0,0,10
+armed,batt0404,7,23,2,1,0,8
