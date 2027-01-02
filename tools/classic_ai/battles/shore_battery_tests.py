@@ -33,7 +33,9 @@ EE-AI 487000 p2 next next.print salvo.row p=2 ms=487000 hp=0 count=0 crew=0
             self.assertEqual(a.settings() | {"policy": "interrupt"}, b.settings())
         scripts = shore.controllers()
         self.assertEqual(scripts["focus.lua"], scripts["interrupt.lua"].replace(
-            b"local tasked = interrupt(wing, gun)", b"local tasked = nil"))
+            b"local tasked = interrupt(wing, gun, away)", b"local tasked = nil"))
+        self.assertEqual(scripts["stay.lua"], scripts["interrupt.lua"].replace(
+            b"local away = withdraw(wing, gun, ai.time())", b"local away = {}"))
 
     def test_only_visible_repairs_with_accepted_orders_count(self):
         row = shore.score(self.case, self.trace)
@@ -48,13 +50,26 @@ EE-AI 487000 p2 next next.print salvo.row p=2 ms=487000 hp=0 count=0 crew=0
                 shore.score(self.case, self.trace.replace(original, changed))
 
     def test_keep_an_existing_target_separately(self):
-        event = self.trace.replace("coast.crew", "coast.keep").replace("next.cmd attack", "next.cmd move")
+        event = self.trace.replace("coast.crew", "coast.keep").replace("next.cmd attack", "next.cmd stop")
         row = shore.score(self.case, event)
         self.assertEqual((row["picked"], row["kept"]), (0, 1))
         with self.assertRaisesRegex(ValueError, "visible repair"):
             shore.score(self.case, event.replace("ids=31", "ids="))
         with self.assertRaisesRegex(ValueError, "visible repair"):
             shore.score(replace(self.case, policy="focus"), event)
+
+    def test_individual_withdrawal_requires_an_accepted_move(self):
+        withdrawal = ("EE-AI 215000 p1 next next.cmd move n=1 a=9 b=2 first=8 result=ok\n"
+                      "EE-AI 215000 p1 next next.print classic_lua coast.pull id=1 ship=8 at=9,2\n")
+        event = self.trace.replace("EE-AI 220000", withdrawal + "EE-AI 220000")
+        trial = shore.score(self.case, event)
+        stay = replace(self.case, policy="stay")
+        self.assertEqual(trial["pulled"], 1)
+        shore.check_pair(shore.score(stay, self.trace), trial)
+        with self.assertRaisesRegex(ValueError, "unconfirmed withdrawal"):
+            shore.score(stay, event)
+        with self.assertRaisesRegex(ValueError, "unconfirmed withdrawal"):
+            shore.score(self.case, event.replace("b=2", "b=3"))
 
     def test_no_intervention_must_repeat(self):
         trial = shore.score(self.case, self.trace.replace("coast.crew", "coast.volley"))

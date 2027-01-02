@@ -1,4 +1,4 @@
-"""Compare tower fire with and without a single ship interrupting visible repairs."""
+"""Isolate the effects of interrupting visible repairs or withdrawing a damaged ship."""
 import argparse
 import csv
 from dataclasses import dataclass, replace
@@ -45,13 +45,13 @@ class Case:
                     guard=int(self.stale), stale=int(self.stale), policy=self.policy, launch=LAUNCH, finish=FINISH)
 
 
-def panel(seeds):
+def panel(seeds, control="focus"):
     for seed in seeds:
         for line in LINES:
             for depth in (2, 5):
                 for crew in (0, 1, 2):
                     for stale in (False, True):
-                        case = Case(seed, line, depth, crew, stale, "focus")
+                        case = Case(seed, line, depth, crew, stale, control)
                         yield case
                         yield replace(case, policy="interrupt")
 
@@ -65,12 +65,14 @@ def controllers():
 
     policy = read("classic_lua/shore_guns.lua")
     # Vary exactly one decision, without a gameplay flag or extra vision.
-    call = b"local tasked = interrupt(wing, gun)"
-    if policy.count(call) != 1:
-        raise ValueError("repair decision changed, check the control")
+    call = b"local tasked = interrupt(wing, gun, away)"
+    pull = b"local away = withdraw(wing, gun, ai.time())"
+    if policy.count(call) != 1 or policy.count(pull) != 1:
+        raise ValueError("fire control changed, check the comparison")
     return {"engagement.lua": (HERE / "shore_battery.lua").read_bytes(),
             "landing_groups.lua": read("lib/groups.lua"), "landing_navy.lua": read("lib/navy.lua"),
             "landing_sites.lua": read("classic_lua/coast.lua"), "interrupt.lua": policy,
+            "stay.lua": policy.replace(pull, b"local away = {}"),
             "focus.lua": policy.replace(call, b"local tasked = nil")}
 
 
@@ -79,8 +81,8 @@ def score(case, trace):
     stats = {}
     started = watched = False
     crew = set()
-    shot = tower = None
-    picked = kept = 0
+    shot = tower = move = None
+    picked = kept = pulled = 0
     for line in trace.splitlines():
         event = line.partition("EE-AI ")[2].partition(" |")[0].split()
         if len(event) < 5 or event[1] not in ("p1", "p2"):
@@ -93,6 +95,9 @@ def score(case, trace):
         if command == "next.cmd" and seat == 1 and tag == "attack":
             if data["result"] == "ok" and data["n"] == "1":
                 shot = ms, data["first"], data["a"]
+        if command == "next.cmd" and seat == 1 and tag == "move":
+            if data["result"] == "ok" and data["n"] == "1":
+                move = ms, data["first"], data["a"] + "," + data["b"]
         if command != "next.print":
             continue
         if tag == "salvo.watch" and seat == 1:
@@ -106,6 +111,11 @@ def score(case, trace):
             if seat in stats or int(data["seat"]) != seat or ms < LAUNCH:
                 raise ValueError("unexpected starting force")
             stats[seat] = int(data["range"]), int(data["hp"])
+        elif tag == "classic_lua" and event[5:6] == ["coast.pull"]:
+            if seat != 1 or case.policy == "stay" or move != (ms, data["ship"], data["at"]):
+                raise ValueError("unconfirmed withdrawal")
+            pulled += 1
+            move = None
         elif tag == "classic_lua" and event[5:6] in (["coast.crew"], ["coast.keep"]):
             expected = ms, data["ship"], data["citizen"]
             if (seat != 1 or case.policy == "focus" or data["gun"] != tower
@@ -131,24 +141,25 @@ def score(case, trace):
         raise ValueError("damage before launch")
     end = next((ms for ms, _, n, _ in target if n == 0), target[-1][0])
     return dict(vars(case), ship_range=stats[1][0], tower_range=stats[2][0], ship_start=stats[1][1],
-                tower_start=stats[2][1], watched=int(watched), picked=picked, kept=kept,
+                tower_start=stats[2][1], watched=int(watched), picked=picked, kept=kept, pulled=pulled,
                 cleared=int(target[-1][2] == 0), ms=end-LAUNCH, tower_hp=target[-1][1],
                 lost=4-ships[-1][2], ship_hp=ships[-1][1], crew_lost=case.crew-target[-1][3],
                 healed=sum(max(0, y[1]-x[1]) for x, y in zip(target, target[1:])))
 
 
 def check_pair(focus, interrupt):
-    if focus["policy"] != "focus" or interrupt["policy"] != "interrupt":
+    if focus["policy"] not in ("focus", "stay") or interrupt["policy"] != "interrupt":
         raise ValueError("unexpected policy order")
     for key in ("seed", "roster", "depth", "crew", "stale", "ship_range", "tower_range", "ship_start", "tower_start"):
         if focus[key] != interrupt[key]:
             raise ValueError(f"unequal {key}")
-    if not (interrupt["picked"] or interrupt["kept"]) and (focus | {"policy": "interrupt"}) != interrupt:
+    changed = interrupt["pulled"] if focus["policy"] == "stay" else interrupt["picked"] or interrupt["kept"]
+    if not changed and (focus | {"policy": "interrupt"}) != interrupt:
         raise ValueError("outcome changed without an intervention")
 
 
-def run(out, data, exe, seeds):
-    cases = list(panel(seeds))
+def run(out, data, exe, seeds, control="focus"):
+    cases = list(panel(seeds, control))
     if len(set(cases)) != len(cases):
         raise ValueError("duplicate seed")
     out.mkdir(parents=True)
@@ -171,5 +182,7 @@ if __name__ == "__main__":
     for field in ("out", "exe", "data"):
         parser.add_argument("--" + field, type=Path, required=True)
     parser.add_argument("--seeds", type=int, nargs="+", default=[3534, 3535, 3537, 3538])
+    parser.add_argument("--control", choices=("focus", "stay"), default="focus",
+                        help="focus disables repair shots, stay disables individual withdrawals")
     args = parser.parse_args()
-    run(args.out.resolve(), args.data, args.exe, args.seeds)
+    run(args.out.resolve(), args.data, args.exe, args.seeds, args.control)

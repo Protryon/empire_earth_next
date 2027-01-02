@@ -228,13 +228,13 @@ C++ summary if its cost says so (§8, L4).
 | `hp`, `hp_max` | yes | yes | a human sees an enemy's health bar |
 | `power`, `power_max` | own | no | Current and maximum power in game points. Both are absent on units with no positive maximum. An accepted `ai.cast` order can still fail to spend power. |
 | `built` (buildings), `progress_pct` (going up) | yes | `built` only | |
-| `action` (`idle`, `move`, `attack`, `gather`, `build`, `repair`, `garrisoned`, `carried`, `produce`, `heal`, `convert`, `flee`) | yes | `move`, `attack`, `idle` only (what the animation shows) | |
-| `goal` (the goal kind), `target` (id), `tx`, `ty` (its place) | yes | no | an enemy's target is what Age of AI's counterfire read (counterfire.c:71-75), and a human cannot see it |
+| `action` | yes | `idle`, `move`, `attack`, `busy` or `repair` | Owners still see active repairs as `build`. |
+| `target` (id), `tx`, `ty` (its place) | yes | Only the visible building ID during an active repair | The worker must be hammering a finished building. Queued orders and destinations stay private. |
 | `carrying` (resource, amount) | yes | no | |
 | `inside` (the container id), `cargo` (count), `room` | yes | no | |
 | `stance` | yes | no | |
 | `held` (`lua` / `engine`), `group` (the engine's active group, if any) | own | no | |
-| `attacked` (ms), `attacker` (id) | own | | `attacker` only while that unit is seen |
+| `attacker` (id) | own | | Last attacker while visible. Use damage events or compare health samples to detect new hits. |
 | `queue_len`, `rally_x`, `rally_y` | own buildings | | |
 | `speed`, `range`, `sight` (with the upgrades) | yes | yes | from the class and the player's improvements, which a human can read off the unit |
 
@@ -753,8 +753,10 @@ A script that does what the original managers do (AI_RESEARCH §2):
 1. **The reserve.** Primitives spend from the plain stock (`EEPlayer::CanAfford`). The lib checks the reserve
    before it orders, as a human keeps one in their head. Today's verbs keep `EECPNextCanAfford` until they are
    ported.
-2. **What a seen enemy shows:** hp, position, type and a coarse action, never its goal or target. Resource amounts
-   are live on explored tiles: a human can click any explored resource and read it.
+2. **What a seen enemy shows** includes health, position, type and a coarse action.
+   [Active repairs](CLASSIC_NAVAL_COUNTERS.md#spotting-repairs) also show the finished building
+   being repaired if both units pass the player's visibility checks. A player can read resource
+   amounts on explored tiles.
 3. **The micro step** is built in stage 1 (L3), every 250 game ms, so the kiting test can use it. A script without
    `micro` pays nothing.
 4. **Danger-aware paths:** waypoints from `ai.route` first. An engine pathfinder overlay (§4.3, step 2) comes only

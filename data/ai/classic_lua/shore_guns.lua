@@ -89,33 +89,71 @@ local function gather(wing, gun, now)
         end
         wing.meet = now
     end
-    local n, moves = 0, {}
+    local n, moves, remaining = 0, {}, 0
     for _, id in ipairs(wing.units) do
         local u = ai.unit(id)
         if u and (u.x-wing.sx)^2 + (u.y-wing.sy)^2 <= 25 then
             n = n + 1
-        elseif u and (wing.meet == now or u.action ~= "move") then
-            moves[#moves+1] = id
+        elseif u then
+            remaining = remaining + (u.x-wing.sx)^2 + (u.y-wing.sy)^2
+            if wing.meet == now or u.action ~= "move" then moves[#moves+1] = id end
         end
     end
     local elapsed = now - wing.meet
-    if n == #wing.units or n*4 >= 3*#wing.units and elapsed >= 60000 then
+    if not wing.distance or remaining < wing.distance then
+        wing.distance, wing.closing = remaining, now
+    end
+    if n == #wing.units or n*4 >= 3*#wing.units and elapsed >= 60000
+            or n >= 2 and n*3 >= 2*#wing.units and elapsed >= 100000 then
         wing.committed = true
         print(string.format("classic_lua coast.ready id=%d n=%d total=%d ms=%d",
             wing.objective, n, #wing.units, elapsed))
         return true
     end
-    if elapsed >= 100000 then return false end
+    if elapsed >= 100000 and now - wing.closing >= 35000 then
+        print(string.format("classic_lua coast.stall id=%d n=%d total=%d ms=%d", wing.objective, n, #wing.units, elapsed))
+        return false
+    end
     if #moves > 0 and ai.move(moves, wing.sx, wing.sy, {forced=true, formation=true}) ~= "ok" then
         return false
     end
     -- Still assembling.
 end
 
+-- The last attacker can stay recorded for a long time. Only
+-- a fresh HP loss to this tower warrants moving a gun. Pull
+-- the threatened ship to the next firing position while others
+-- stay on target. Finish a nearly destroyed tower together.
+local function withdraw(wing, gun, now)
+    local tower, away = ai.unit(gun.id), {}
+    if not tower or tower.hp*5 < tower.hp_max or #wing.units < 2 then return away end
+    wing.health, wing.rest = wing.health or {}, wing.rest or {}
+    for _, id in ipairs(wing.units) do
+        local u = ai.unit(id)
+        if u and u.player == ai.me() then
+            local hit = u.hp < (wing.health[id] or u.hp)
+            wing.health[id] = u.hp
+            if (wing.rest[id] or 0) > now then
+                away[id] = true
+            elseif hit and u.attacker == gun.id and u.hp*2 <= u.hp_max and u.range >= tower.range + 100 then
+                local radius = (tower.range + 99)//100 + 2
+                local x, y = Coast.station(u, gun, radius, radius)
+                if x and (x-gun.x)^2 + (y-gun.y)^2 > distance2(u, gun)
+                        and ai.move({id}, x, y, {forced=true}) == "ok" then
+                    wing.rest[id], away[id] = now + 6000, true
+                    print(string.format("classic_lua coast.pull id=%d ship=%d from=%d,%d at=%d,%d",
+                        wing.objective, id, u.x, u.y, x, y))
+                end
+            end
+        end
+    end
+    return away
+end
+
 -- Interrupt one actual repair on our current target. Prefer a ship
 -- already shooting that worker, then the quickest kill. Never order a
 -- chase towards the tower or peel the last ship away from it.
-local function interrupt(wing, gun)
+local function interrupt(wing, gun, away)
     local t = ai.unit(gun.id)
     if not t or t.hp <= 0 or t.hp >= t.hp_max or #wing.units < 2 then return end
     local worker, best, value
@@ -124,7 +162,7 @@ local function interrupt(wing, gun)
         if v and v.action == "repair" and v.target == gun.id then
             for _, ship in ipairs(wing.units) do
                 local u = ai.unit(ship)
-                if u and not u.inside and u.player == ai.me() and ai.can_hurt(u.type, v.type)
+                if u and not away[ship] and not u.inside and u.player == ai.me() and ai.can_hurt(u.type, v.type)
                         and distance2(u, v)*10000 <= (u.range or 0)^2 then
                     if u.target == id then
                         if wing.cover ~= ship then
@@ -150,7 +188,8 @@ end
 -- upgrade under fog can retire its ID. In that case sail to the
 -- last sighting and let the coast planner identify the new tower.
 local function orders(wing, gun, L)
-    local tasked = interrupt(wing, gun)
+    local away = withdraw(wing, gun, ai.time())
+    local tasked = interrupt(wing, gun, away)
     local ready, active = {}, false
     local visible = ai.unit(gun.id)
     local scout = wing.gun == gun.id and wing.scout and not visible
@@ -159,7 +198,7 @@ local function orders(wing, gun, L)
         if u and u.player == ai.me() and not u.inside and ai.can_hurt(u.type, gun.type) then
             active = true
             local following = wing.gun == gun.id and u.action == "move" and wing.cover ~= id
-            if id ~= tasked and not following and u.target ~= gun.id then
+            if not away[id] and id ~= tasked and not following and u.target ~= gun.id then
                 ready[#ready+1] = id
             end
         end

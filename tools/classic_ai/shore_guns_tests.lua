@@ -33,7 +33,7 @@ ai = {
         return "ok"
     end,
     move=function(ids,x,y,opts)
-        assert(opts.forced and opts.formation)
+        assert(opts.forced and (opts.formation or #ids==1))
         moves[#moves+1]={n=#ids,x=x,y=y}
         for _,id in ipairs(ids) do units[id].action="move" end
         return "ok"
@@ -120,6 +120,44 @@ units[2].x=1
 assert(step())
 units[2].x=9
 assert(step() and attacks[1]==20 and attacks[2]==20)
+
+-- Record the actual loss. A remembered attacker on its own is
+-- insufficient. Move only the ship that just crossed half health.
+start()
+assert(step())
+local lead=units[1]
+lead.attacker, lead.hp_max, lead.hp, lead.x=20,1200,610,14
+assert(step() and #moves==0)
+lead.hp=600
+assert(step() and #moves==1 and moves[1].n==1 and moves[1].x==13)
+assert(not attacks[1] and units[2].target==20)
+lead.target=nil
+assert(step() and not attacks[1])
+lead.action=nil
+assert(step() and attacks[1]==20)
+assert(step() and #moves==1)
+lead.hp, lead.attacker=550,21
+assert(step() and #moves==1)
+lead.hp, lead.attacker, lead.range=520,20,500
+assert(step() and #moves==1)
+lead.hp, lead.range, units[20].hp=490,800,300
+assert(step() and #moves==1)
+
+-- A long voyage with real progress may continue. Stopping short
+-- of the meeting point cannot keep the column waiting indefinitely.
+start()
+units[2].x=1
+assert(step())
+units[2].x=2
+assert(step(101000) and not next(attacks))
+assert(not step(36000) and not next(attacks))
+
+-- Two ships out of three can start after a long wait. A single
+-- vessel still cannot make that decision on behalf of the rest.
+start()
+units[4].y, units[4].x, units[20].hp=10,1,2100
+assert(step() and not next(attacks))
+assert(step(101000) and attacks[1]==20 and attacks[2]==20)
 
 -- Seeing the same damage after a repair must not buy more time.
 start()
