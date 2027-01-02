@@ -249,11 +249,13 @@ end
 local function recover(f)
     for i = #f.returning, 1, -1 do
         local L = f.returning[i]
+        -- landing_step removes lost or captured hulls from the plan.
+        local ship = L.ships[1]
         D.claim_crew(L.soldiers, "ferry")
         local status, reason = N.landing_step(L)
         if status then
             if #L.ships == 0 or L.aboard == 0 then
-                print(string.format("classic_lua ferry.returned ship=%d status=%s", L.ships[1] or -1, status))
+                print(string.format("classic_lua ferry.returned ship=%d status=%s", ship, reason and status == "aborted" and reason or status))
                 table.remove(f.returning, i)
             else
                 -- A blocked shore can force a second attempt.

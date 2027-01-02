@@ -14,6 +14,30 @@ END = "600200 p1 sample epoch=3"
 
 
 class Ferries(unittest.TestCase):
+    def test_return_and_departure_overlap(self):
+        failed, landed = ferries.journeys(replay(
+            START, "110 p1 next next.print classic_lua ferry.retry ship=11 aboard=0",
+            "150 p1 next next.print classic_lua ferry.back ship=11 n=1",
+            "150 p1 next next.print classic_lua ferry.aborted why=too_few_aboard",
+            START.replace("100 ", "160 ").replace("ship=11", "ship=12"),
+            "170 p1 next next.print classic_lua ferry.retry_home ship=11 why=sail_timeout",
+            "172 p2 next next.print classic_lua ferry.returned ship=11 status=landed",
+            LAND, "230 p1 next next.print classic_lua ferry.returned ship=11 status=no_ships"))
+        self.assertEqual((failed["outcome"], failed["end_ms"]), ("too_few_aboard", 150))
+        self.assertEqual((failed["retries"], failed["aboard_on_abort"]), (1, 1))
+        self.assertEqual((failed["return_retries"], failed["return_status"], failed["return_ms"]),
+                         (1, "no_ships", 230))
+        self.assertEqual((landed["outcome"], landed["arrived"], landed["return_ms"]),
+                         ("landed", 2, None))
+
+    def test_censored_departure_and_exact_three_minute_window(self):
+        trip, = ferries.journeys(replay(START))
+        self.assertEqual((trip["outcome"], trip["end_ms"]), ("open", None))
+        a, b = ferries.rows(replay(
+            START, LAND, "180200 p1 - deposit unit=7 amount=15 res=3",
+            "180201 p1 - deposit unit=8 amount=15 res=3", "180201 p1 sample epoch=3"))
+        self.assertEqual((a["credited_3"], b["credited_3"], b["credited_5"]), (15, 0, None))
+
     def test_receipts_by_worker_and_window(self):
         a, b = ferries.rows(replay(
             START, "150 p1 - deposit unit=7 amount=8 res=2", LAND,
