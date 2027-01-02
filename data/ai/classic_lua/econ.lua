@@ -844,6 +844,64 @@ local function hunt(view, memory, idle, wanted, near)
     return wanted
 end
 
+-- A crew on a second island cannot walk to the trees by the
+-- capital. Look for wood near its own completed drop sites once
+-- higher priority jobs have been offered.
+local function wood_at_outpost(memory, worker)
+    if R.danger_at(memory, worker.x, worker.y) then return end
+    local drops = {}
+    for _, d in ipairs(R.drops(false)) do
+        if d.built and R.d2(worker.x, worker.y, d.x, d.y) <= 18^2
+                and ai.reach(worker.x, worker.y, d.x, d.y)
+                and not R.danger_at(memory, d.x, d.y) then
+            drops[#drops+1] = d
+        end
+    end
+    if #drops == 0 then return end
+    local best, score
+    for _, id in ipairs(ai.resources{kind="wood", near={worker.x,worker.y,16}, limit=15}) do
+        local tree = R.unit(id)
+        local crew = R.gatherers(id)
+        if tree and (tree.amount or 0) > 0 and crew < 3 and ai.reach(worker.x, worker.y, tree.x, tree.y)
+                and not R.danger_at(memory, tree.x, tree.y) then
+            local walk = R.d2(worker.x, worker.y, tree.x, tree.y)
+            for _, d in ipairs(drops) do
+                local haul = R.d2(tree.x, tree.y, d.x, d.y)
+                local cost = walk + haul + crew*12
+                if haul <= 16^2 and (not score or cost < score)
+                        and R.travel_clear(memory, worker, tree, "gather", true) then
+                    best, score = tree, cost
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function staff_outposts(view, memory, idle)
+    if not memory.t.island or memory.t.deathmatch or memory.t.planets or view.era < ERA.copper
+            or not view.income or (view.income.wood or 0) > 150 or view.stock.wood > 5000 then return end
+    local tx, ty = R.town(view)
+    if not tx then return end
+    local groups = require("lib.groups")
+    local attempts, sent = 0, 0
+    for i = #idle, 1, -1 do
+        if attempts >= 10 or sent >= 6 or groups.over_share(550) then break end
+        local w = idle[i]
+        if w.action == "idle" and D.can_join(w.id, "gather") and not ai.reach(tx, ty, w.x, w.y) then
+            attempts = attempts + 1
+            local tree = wood_at_outpost(memory, w)
+            if tree and R.send_to_gather(memory, w.id, tree) then
+                sent = sent + 1
+                D.claim_crew({w.id}, "gather", tree.id)
+                table.remove(idle, i)
+                print(string.format("classic_lua timber.job worker=%d tree=%d from=%d,%d to=%d,%d",
+                    w.id, tree.id, w.x, w.y, tree.x, tree.y))
+            end
+        end
+    end
+end
+
 -- AssignGatherers: every 10 s
 local function assign_gatherers(view, memory)
     release_boats(view, memory)
@@ -1093,6 +1151,7 @@ local function assign_gatherers(view, memory)
                 if idle[i].cutting then table.remove(idle, i) end
             end
         end
+        if #idle > 0 then staff_outposts(view, memory, idle) end
         if #idle > 0 then assign_idle_gatherers(view, memory, idle) end
     end
     -- AssignIdleBoats
