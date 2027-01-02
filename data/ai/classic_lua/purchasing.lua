@@ -424,7 +424,8 @@ end
 -- In the land opening the town itself decides when to commission
 -- prerequisites. It does not need a second place in the manager lottery.
 local function advances_on_state(memory)
-    return memory.spears and U.hire_for_jobs(memory) and not T.cheat(memory, "epochs")
+    return memory.spears and (U.hire_for_jobs(memory) or P.island_opening(memory))
+        and not T.cheat(memory, "epochs")
 end
 
 function P.priorities(view, memory)
@@ -893,7 +894,9 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
             -- Keep the crew that can still reach farms. Once Copper is
             -- ordered, higher staffing must use the one-payment allowance
             -- below or leave enough food for the transition.
-            if memory.spears.save_at and memory.civ and memory.civ.advancing then
+            -- Island crews still need hands for the docks and mines.
+            if memory.spears.save_at and memory.civ and memory.civ.advancing
+                    and not P.island_opening(memory) then
                 threshold = 32 + view.boats
             else
                 threshold = 75
@@ -2899,7 +2902,7 @@ function P.forecast(view, memory)
     if rm.init and view.time >= rm.next_wanted then
         if p.demand_split then
             view.opening_mines = memory.spears and view.era >= ERA.stone and view.era <= ERA.bronze
-                and U.hire_for_jobs(memory)
+                and (U.hire_for_jobs(memory) or P.island_opening(memory))
             view.demand = P.demand(view, memory)
             local next_age = p.claim_needed and ai.epoch(view.epoch + 1)
             if next_age then
@@ -5420,6 +5423,17 @@ function P.town_ready(view, memory, cost)
     local land = U.workers(view, memory) - view.boats
     if view.era >= ERA.bronze then
         if D.home_under_attack(memory) then return false end
+        -- An island can save while the last outposts are still hiring.
+        -- Require two crews per metal, three on food and half the guard.
+        if P.island_opening(memory) and view.era <= ERA.industrial then
+            local crew = R.state(memory).lists
+            local limit = T.b(memory, "mining_limit")
+            if limit > 0 and #crew.gold >= 2 * limit and #crew.iron >= 2 * limit
+                    and #crew.food >= 3 * limit
+                    and view.army_count >= P.army_limit(view.population_cap, view.era) // 2 then
+                return true, "island_mines"
+            end
+        end
         -- Staff productive jobs before banking the price. Leave room
         -- to hire spare builders while saving. With enough troops for
         -- a second force the town can save even when a mine goes quiet.
@@ -5441,6 +5455,16 @@ function P.town_ready(view, memory, cost)
     end
     local miners = (view.stock.gold >= (cost.gold or 0) or #crew.gold >= 6)
         and (view.stock.iron >= (cost.iron or 0) or #crew.iron >= 6)
+    -- Fishing supports a smaller land crew. Keep the ordinary
+    -- escape conditions for a town that cannot fill its mines.
+    if P.island_opening(memory) and not D.home_under_attack(memory) then
+        if view.era == ERA.stone and land >= 32 and (view.boats >= 6 or land >= 44) then
+            return true, "fish"
+        end
+        if view.era == ERA.copper and miners and land >= 54 and view.army_count >= 12 then
+            return true, "island_guard"
+        end
+    end
     if view.era == ERA.stone then
         if land >= 32 and #crew.food <= R.OPENING_FOOD_WORKERS then return true, "food" end
         if land >= 72 then return true, "workers" end
@@ -5893,7 +5917,7 @@ local function local_crew(memory, u, id, room)
     local need = math.min(3, room)
     for _, worker in ipairs(ai.units{category="citizen", near={u.x, u.y, 16}}) do
         local c = R.unit(worker)
-        if c and not c.inside and (c.action == "idle" or c.action == "gather" and c.waiting)
+        if c and not c.inside and (c.action == "idle" or c.action == "gather" and (c.waiting or P.island_opening(memory)))
                 and garrison_route(memory, c, u, id) then
             need = need - 1
             if need == 0 then return true end
@@ -6084,9 +6108,13 @@ local function choose_garrison(view, memory)
     -- Count workers on land. The normal routing checks still apply
     -- and only citizens who arrive contribute to a paid promotion.
     local grant = grants and ai.garrison_fill
+    -- Don't empty the first island food crews for mining bonuses.
+    -- The larger workforce also has to cover fishing losses and repairs.
+    local islands = P.island_opening(memory)
     local ready = (hiring or not grants) and memory.spears and not no_town
-        and view.era >= ERA.stone and view.era <= ERA.bronze and U.hire_for_jobs(memory)
-        and not D.home_under_attack(memory) and U.workers(view, memory) - view.boats >= 44
+        and view.era >= (islands and ERA.copper or ERA.stone) and view.era <= ERA.bronze
+        and (islands or U.hire_for_jobs(memory)) and not D.home_under_attack(memory)
+        and U.workers(view, memory) - view.boats >= (islands and 85 or 44)
     local paid = not grants and ready
     if hiring and not (ready and (paid or grant)) then return end
     local early = memory.t.personality.early_town_centers or 0
@@ -6096,7 +6124,7 @@ local function choose_garrison(view, memory)
         if count >= early then
             -- In this opening each full mining crew can earn its own
             -- drop-off. Other starts can still earn one extra in Copper.
-            local opening = memory.spears and U.hire_for_jobs(memory)
+            local opening = memory.spears and (islands or U.hire_for_jobs(memory))
             if (count > early and not opening) or (view.era ~= ERA.copper and not (opening and view.era == ERA.stone))
                     or memory.t.deathmatch or D.home_under_attack(memory) then return end
             if not (paid or grant) then return end

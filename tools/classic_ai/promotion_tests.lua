@@ -190,6 +190,14 @@ do
     assert(extra{opening=true, paid=true, era=ERA.stone} == 1)
     assert(#orders == 2 and orders[2] == "21,22", "only two seats left")
     units[1].garrisoned = nil
+    local small = U.workers
+    U.workers = function() return 90 end
+    assert(not extra{opening=true, island=true, boats=6}, "84 land workers still need the crew")
+    assert(not extra{opening=true, island=true, era=ERA.stone})
+    assert(not extra{opening=true, island=true, alert=80001})
+    assert(extra{opening=true, island=true, boats=5} == 1)
+    assert(#orders == 3 and orders[3] == "21,22,23,24", "on an island active gatherers can join the crew")
+    U.workers = small
     ai.units, R.travel_clear, ai.seen, ai.garrison = previous, travel, seen, nil
 end
 assert(not extra{opening=true, alert=80001} and scans==0, "do not compete with defense")

@@ -40,7 +40,8 @@ local function check(due, opts)
     view.population_cap = opts.cap or 600
     view.income = opts.income or {}
     local memory = {t={personality={demand_split=true, standing_army_k=250, epoch_pressure_start_k=900},
-                       epoch_end=12, behavior={}, cheats={}, deathmatch=opts.dm}}
+                       epoch_end=12, behavior={mining_limit=opts.limit or 6}, cheats={}, deathmatch=opts.dm,
+                       island=opts.island}}
     if not opts.direct then memory.spears = {} end
     if opts.alert then memory.dispatch = {time=view.time, alert=view.time+1} end
     memory.t.difficulty = opts.difficulty or 1
@@ -155,6 +156,30 @@ check(true, {era=ERA.bronze, cap=68})
 workers, army = 40, 2
 check(true, {era=ERA.bronze, enemy=ERA.dark, alert=true})
 check(true, {era=ERA.bronze, stock={food=1584,wood=0,stone=0,gold=844,iron=844}})
+-- A distant timer cannot hold a ready island back. An expired one
+-- can't buy the advance in place of working crews or a guard either.
+workers, army = 38, 3
+check(true, {island=true, boats=6, timer=9900000})
+check(false, {island=true, boats=7, timer=0})
+check(false, {island=true, boats=5, timer=0})
+check(false, {island=true, boats=6, alert=true, timer=0})
+workers = 44
+check(true, {island=true, timer=9900000})
+workers, army = 60, 12
+check(true, {island=true, era=ERA.copper, boats=6, gold=6, iron=6})
+check(false, {island=true, era=ERA.copper, boats=7, gold=6, iron=6, timer=0})
+check(false, {island=true, era=ERA.copper, boats=6, gold=5, iron=6})
+army = 11
+check(false, {island=true, era=ERA.copper, boats=6, gold=6, iron=6})
+workers, army = 102, 18
+check(true, {island=true, era=ERA.bronze, gold=12, iron=12, food=18})
+check(false, {island=true, era=ERA.bronze, gold=12, iron=11, food=18})
+check(false, {island=true, era=ERA.bronze, gold=12, iron=12, food=17})
+check(false, {island=true, era=ERA.bronze, gold=12, iron=12, food=18, limit=7})
+check(false, {island=true, era=ERA.bronze, gold=12, iron=12, food=18, alert=true})
+army = 17
+check(false, {island=true, era=ERA.bronze, gold=12, iron=12, food=18})
+workers, army = 40, 2
 function B.has_later_requests() return true end
 home = false
 check(false, {now=2400000})
