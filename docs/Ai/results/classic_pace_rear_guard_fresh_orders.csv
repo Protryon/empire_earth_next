@@ -1,0 +1,11 @@
+seed,seat,policy,group,ms,time,event,detail
+66004,2,previous,33,6309845,24624,army.recall,"id=33 n=16 hit=33560661 by=16779958 at=50,67"
+66004,2,previous,33,6363197,77976,army.returned,id=33 n=13 ms=53352 home=1
+66004,2,current,33,6285221,0,army.recall,"id=33 n=24 hit=33560662 by=16779958 at=50,67"
+66004,2,current,33,6285221,0,army.last_gun,id=33 gun=33560536 tower=16779958 elapsed=34884
+66004,2,current,33,6364223,79002,army.returned,id=33 n=16 ms=79002 home=1
+66014,1,previous,49,8667080,3078,army.recall,"id=49 n=16 hit=16780391 by=33557884 at=70,55"
+66014,1,previous,49,8708120,44118,army.returned,id=49 n=8 ms=41040 home=1
+66014,1,current,49,8664002,0,army.recall,"id=49 n=17 hit=16780292 by=33557884 at=70,54"
+66014,1,current,49,8664002,0,army.last_gun,id=49 gun=16780008 tower=33557882 elapsed=88236
+66014,1,current,49,8705042,41040,army.returned,id=49 n=12 ms=41040 home=1

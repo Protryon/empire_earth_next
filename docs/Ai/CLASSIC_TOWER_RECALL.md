@@ -264,3 +264,105 @@ and ten-minute losses and raw exchange for its escort, return
 counts, later raids, whole-army exchange, exchange adjusted for
 income after stores, citizen deaths and production. Flag any
 case where the roster cannot be reconciled with the order.
+
+## Three independent comparisons
+
+**Keep the short recall.** There was no opportunity to exercise it
+on the new 24-map set. Saving an assignment beyond 25 seconds gave
+mixed results. An assault that has already reached the enemy's farms
+can do considerable damage even after losing the guns.
+
+Each map uses one previous-against-previous game and two substitutions,
+one per side. Play Classic from Prehistoric with paid technology,
+alternating pairs of Low and High resource starts, on the fixed PGO
+runner through defeat or minute 300. The three rows test different
+changes on independent maps. The two sides share a map. Count both
+when measuring the change in outcome per map.
+
+| Test | Compared versions | Seeds | Different orders | Wins | Losses | Open | Maps better / tied / worse |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Finish the current target](CLASSIC_TOWER_FOCUS.md#independent-games-with-overlapping-fire) | `9808cbdb9a` against `ebd7415ea5` | 62501–62524 | 17 / 48 | 20 | 16 | 12 | 5 / 18 / 1 |
+| Recall after a recent volley | `06fedef598` against `d7bb822e04` | 62601–62624 | 0 / 48 | 23 | 23 | 2 | 0 / 24 / 0 |
+| Keep the position of the last battery | `f83224f08f` against `3cbaa00e23` | 66001–66016 | 2 / 32 | 13 | 13 | 6 | 0 / 16 / 0 |
+
+The scores include unchanged seats. A pair without a different order
+provides no observation on the success of a retreat. Two earlier
+experiments can produce different activation rates because the rules
+used in their controls differ. In the first set the control also
+lacks the recent-volley recall.
+
+[192 games](results/classic_pace_rear_guard_games.csv) ·
+[First changes](results/classic_pace_rear_guard_orders.csv) ·
+[Last common samples](results/classic_pace_rear_guard_cases.csv) ·
+[Map measures](results/classic_pace_rear_guard_measures.csv) ·
+[Scores](results/classic_pace_rear_guard_score.csv)
+
+## When the firing assignment has expired
+
+The extended rule remembers the tower position after the battery
+stops firing. It still requires the same attack and objective, the
+group centre within 14 tiles of the tower, loss of the last breach
+unit and a fresh hit on a soldier in the group. A wall assignment
+does not qualify.
+
+In the [two affected seats](results/classic_pace_rear_guard_fresh.csv)
+the firing assignments were 34.9 and 88.2 seconds old. Both groups
+would have come home anyway, once reduced to 16. On 66004 seat two
+the [earlier order](results/classic_pace_rear_guard_fresh_orders.csv)
+brought 16 home instead of 13. On 66014 seat one it brought 12 home
+instead of eight. The first seat still won and the second still lost.
+
+| Minutes from the change | Deaths before / after | Killed by towers | Enemy workers killed | Military exchange |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 22 / 21 | 6 / 5 | 0 / 0 | −590 / −900 |
+| 5 | 25 / 21 | 6 / 5 | 2 / 0 | −110 / +540 |
+| 10 | 35 / 35 | 8 / 5 | 3 / 0 | +150 / +710 |
+
+Follow the [original soldiers](results/classic_pace_rear_guard_fresh_roster.csv)
+even if they rejoin another group. The [two towns](results/classic_pace_rear_guard_fresh_towns.csv)
+also have very different outcomes. The losing seat fell about 74
+minutes earlier. At the last common sample it had lost 114 additional
+workers, despite improving its military exchange by 7,305. That
+explains much of the difference in the long comparison. It cannot
+identify which earlier decision lost the economy.
+
+## Does the group still have useful targets?
+
+Select ten historical assaults for losses around the time the guns
+fell. Reuse each original opponent. Nine games changed with the
+extended rule. Compare those nine again, this time cancelling the
+extended recall while anyone is attacking a visible enemy citizen
+or at least one quarter of the group is attacking enemy soldiers.
+Check the group again on the next hit. Keep the short recall and
+the existing rule for small groups.
+
+| Policy at two minutes | Own losses | Killed by towers | Enemy workers killed | Enemy buildings down | Military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original on each map | 135 | 82 | 69 | 10 | −5,115 |
+| Recall on the next hit | 11 | 3 | 1 | 0 | −805 |
+| Stay while engaged | 96 | 58 | 64 | 4 | −2,455 |
+
+The selected controls use `9808cbdb9a` on 62522, `06fedef598` on
+62601, 62603 and 62609, `8b98ac7243` on 65402, 65403 and 65408,
+and `4bce5c817c` on 65609, 65613 and 65616. On 65402 the extension
+never changed play. The engagement check changed three of the other
+nine games. It bought enough time on 62522 to kill the same 20 workers
+and save five soldiers. On 62609 it saved 11 without giving up a
+worker or building kill. On 65408 it saved 23 but gave up five workers
+and six farms. That last trade is why both target value and formation
+survival belong in a test of this decision.
+
+[Selection](results/classic_pace_rear_guard_selected.csv) ·
+[Orders](results/classic_pace_rear_guard_orders_at_recall.csv) ·
+[Original and extended rosters](results/classic_pace_rear_guard_roster.csv) ·
+[Individual losses](results/classic_pace_rear_guard_attackers.csv) ·
+[Conditional replays](results/classic_pace_rear_guard_contact.csv) ·
+[Live targets](results/classic_pace_rear_guard_targets.csv) ·
+[Decisions](results/classic_pace_rear_guard_decisions.csv) ·
+[Conditional rosters](results/classic_pace_rear_guard_engaged.csv)
+
+Time in roster files is seconds since the first change of the
+extended version. Time in the town windows is in minutes, with
+300 marking the earlier endpoint. Complete the window on both
+sides to include it. In the conditional test nine pairs reach two
+minutes, eight reach five and seven reach ten.

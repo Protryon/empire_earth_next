@@ -154,3 +154,74 @@ switches between live targets.
 [Starting positions and outcomes](results/classic_pace_focus_posts.csv)
 
 [Results on 24 fresh maps](CLASSIC_THREE_RECHECKS.md#tower-focus)
+
+## Independent games with overlapping fire
+
+Finishing the current target helped in the first two minutes. Ten
+minutes later the same formations had given up their lead in
+survivors. They were still ahead in military exchange and damage to
+the town. Keep `9808cbdb9a`.
+
+On 62501–62524 against `ebd7415ea5`, the two substitutions per
+map gave 20 wins, 16 losses and 12 time limits. Five maps favored
+the change, one favored the previous version and 18 tied. The mean
+margin per map was +0.083, the median zero and the two-sided sign
+test gave 0.219. The result supports the tactical finding without
+settling the win rate.
+
+Seventeen of 48 substituted seats changed play across 15 maps.
+Match the first different order and follow the departing roster.
+Sixteen groups kept firing at a guard tower. On 62506 seat two
+the battery stayed with an 88 mm anti-aircraft gun instead of
+turning to a guard tower. Include all 17 engagements here.
+That last group accounts for 3,645 of the 10,140 gain in military
+exchange at two minutes. Excluding it would leave the same
+45-soldier improvement.
+
+| Minutes from the first change | Own losses | Killed by towers | Towers destroyed | Enemy workers killed | Exchange before / after | Mean / median gain |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 215 / 170 | 105 / 75 | 7 / 11 | 25 / 30 | −10,485 / −345 | +596 / +390 |
+| 5 | 303 / 271 | 133 / 116 | 10 / 17 | 65 / 120 | −12,845 / −2,265 | +622 / +390 |
+| 10 | 325 / 334 | 145 / 149 | 14 / 18 | 113 / 179 | −9,960 / −830 | +537 / +390 |
+
+Exchange subtracts own military cost lost from the opposing cost
+destroyed by these soldiers. Count a finished building or a worker
+when the last hit came from the departing roster. A soldier can
+change groups later. For broader strategy include both fronts.
+By ten minutes **all** own units had killed 389 workers against 402
+before, and the home towns had lost 53 workers against 77. Whole-army
+exchange improved by 4,815 in total. Adjusting for relative production
+gave +3,330 with gross deposits and −1,118 after inventory growth.
+At the last common sample the map mean and median were +1,255 and
+zero for raw exchange, +2,049 and zero for exchange adjusted for
+production after inventory growth.
+
+[Matched orders](results/classic_pace_rear_guard_focus.csv) ·
+[Combat by roster](results/classic_pace_rear_guard_focus_roster.csv) ·
+[Both fronts](results/classic_pace_rear_guard_focus_towns.csv) ·
+[Complete games and measures](CLASSIC_TOWER_RECALL.md#three-independent-comparisons)
+
+## Can the escort find a safer place to wait?
+
+Use the same three layouts with an upgraded tower line described
+above. Each alternative has 72 pairs with six minutes of follow-up.
+Check whether a point behind the gun is still under fire from a
+different tower. The first version changed individual withdrawals
+as well as the group rally. The second kept the individual escape
+order intact.
+
+| Choice | Different orders | Force deaths | By towers | Guns lost | Towers down | Barracks destroyed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | — | 318 | 172 | 23 | 209 | 58 |
+| Also change the individual withdrawal | 32 | 328 | 179 | 23 | 208 | 59 |
+| Rally only | 16 | 318 | 172 | 23 | 208 | 59 |
+
+All three cleared 65 positions, lost one and reached the limit in
+six. In two selected full-game attacks on 62511 and 62522 the rally
+alone saved four soldiers by two minutes but none by five. The
+formations then had the same eight worker kills and their combined
+exchange fell from −715 to −1,560. Keep the existing rally.
+
+[All battles](results/classic_pace_rear_guard_battles.csv) ·
+[Field checks](results/classic_pace_rear_guard_rally.csv) ·
+[Both formations](results/classic_pace_rear_guard_rally_roster.csv)

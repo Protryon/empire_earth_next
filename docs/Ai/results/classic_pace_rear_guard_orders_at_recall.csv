@@ -1,0 +1,46 @@
+seed,seat,policy,group,ms,time,event,detail
+62522,2,previous,38,8278739,58482,army.recall,"id=38 n=16 hit=33558239 by=16777949 at=56,22"
+62522,2,previous,38,8392625,172368,army.returned,id=38 n=12 ms=113886 home=1
+62522,2,current,38,8220257,0,army.recall,"id=38 n=31 hit=33557727 by=16777949 at=61,27"
+62522,2,current,38,8220257,0,army.last_gun,id=38 gun=33556660 tower=16777956 elapsed=32832
+62522,2,current,38,8327987,107730,army.returned,id=38 n=29 ms=107730 home=1
+62601,2,previous,51,8815337,60534,army.recall,"id=51 n=13 hit=33561170 by=16779249 at=69,47"
+62601,2,previous,51,8878949,124146,army.returned,id=51 n=7 ms=63612 home=1
+62601,2,current,51,8754803,0,army.recall,"id=51 n=32 hit=33561230 by=16779249 at=66,49"
+62601,2,current,51,8754803,0,army.last_gun,id=51 gun=33561048 tower=16779249 elapsed=53352
+62601,2,current,51,8821493,66690,army.returned,id=51 n=32 ms=66690 home=1
+62603,2,previous,15,4764689,11286,army.recall,"id=15 n=15 hit=33556473 by=16778250 at=54,74"
+62603,2,previous,15,4826249,72846,army.returned,id=15 n=12 ms=61560 home=1
+62603,2,current,15,4753403,0,army.recall,"id=15 n=17 hit=33557446 by=16778250 at=56,74"
+62603,2,current,15,4753403,0,army.last_gun,id=15 gun=33557588 tower=16778250 elapsed=58482
+62603,2,current,15,4814963,61560,army.returned,id=15 n=14 ms=61560 home=1
+62609,1,previous,48,9190340,49248,army.recall,"id=48 n=15 hit=16782023 by=33557991 at=54,49"
+62609,1,previous,48,9256004,114912,army.returned,id=48 n=15 ms=65664 home=1
+62609,1,current,48,9141092,0,army.recall,"id=48 n=26 hit=16782032 by=33557991 at=53,50"
+62609,1,current,48,9141092,0,army.last_gun,id=48 gun=16781881 tower=33557983 elapsed=29754
+62609,1,current,48,9197522,56430,army.returned,id=48 n=26 ms=56430 home=1
+65403,1,previous,34,8134586,22572,army.recall,"id=34 n=15 hit=16781124 by=33558549 at=44,61"
+65403,1,previous,34,8195120,83106,army.returned,id=34 n=14 ms=60534 home=1
+65403,1,current,34,8112014,0,army.recall,"id=34 n=25 hit=16781101 by=33558549 at=44,60"
+65403,1,current,34,8112014,0,army.last_gun,id=34 gun=16781134 tower=33558549 elapsed=45144
+65403,1,current,34,8172548,60534,army.returned,id=34 n=19 ms=60534 home=1
+65408,1,previous,63,11210534,64638,army.recall,"id=63 n=16 hit=16781738 by=33562573 at=70,74"
+65408,1,previous,63,11290562,144666,army.returned,id=63 n=7 ms=80028 home=1
+65408,1,current,63,11145896,0,army.recall,"id=63 n=30 hit=16781528 by=33562573 at=66,74"
+65408,1,current,63,11145896,0,army.last_gun,id=63 gun=16781803 tower=33562573 elapsed=35910
+65408,1,current,63,11227976,82080,army.returned,id=63 n=30 ms=82080 home=1
+65609,2,previous,23,6711011,69768,army.recall,"id=23 n=16 hit=33555859 by=16779043 at=57,31"
+65609,2,previous,23,6784883,143640,army.returned,id=23 n=11 ms=73872 home=1
+65609,2,current,23,6641243,0,army.recall,"id=23 n=32 hit=33555844 by=16779044 at=58,40"
+65609,2,current,23,6641243,0,army.last_gun,id=23 gun=33556377 tower=16780613 elapsed=62586
+65609,2,current,23,6711011,69768,army.returned,id=23 n=31 ms=69768 home=1
+65613,1,previous,25,5105834,27702,army.recall,"id=25 n=15 hit=16778080 by=33554997 at=37,62"
+65613,1,previous,25,5196122,117990,army.returned,id=25 n=12 ms=90288 home=1
+65613,1,current,25,5078132,0,army.recall,"id=25 n=19 hit=16778087 by=33554996 at=43,64"
+65613,1,current,25,5078132,0,army.last_gun,id=25 gun=16778102 tower=33554996 elapsed=19494
+65613,1,current,25,5131484,53352,army.returned,id=25 n=19 ms=53352 home=1
+65616,2,previous,54,7935029,53352,army.recall,"id=54 n=14 hit=33559736 by=16780803 at=35,53"
+65616,2,previous,54,8003771,122094,army.returned,id=54 n=12 ms=68742 home=1
+65616,2,current,54,7881677,0,army.recall,"id=54 n=26 hit=33559386 by=16780803 at=36,55"
+65616,2,current,54,7881677,0,army.last_gun,id=54 gun=33558641 tower=16780803 elapsed=29754
+65616,2,current,54,7950419,68742,army.returned,id=54 n=26 ms=68742 home=1
