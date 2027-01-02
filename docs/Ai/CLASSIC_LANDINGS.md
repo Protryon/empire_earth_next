@@ -727,3 +727,5 @@ for seed in (48516, 48517, 48520, 48521, 48524, 48525, 48528, 48529, 48532, 4853
     if cc.run(opt, seed, "prior", False):
         raise RuntimeError(seed)
 ```
+
+See [fighter withdrawals, ground air defense and 16 paired island starts](CLASSIC_BEACH_SCREEN.md) for losses in the first five minutes ashore.

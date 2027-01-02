@@ -1,0 +1,27 @@
+seed,seat,policy,t,detail
+65506,2,current,2393328,relief.train class=inf01_clubman tech=1073 army=11 age=1 slow=second draw=food cost=30 income=165
+65506,2,current,2602736,relief.train class=inf02_spearman tech=2024 army=11 age=1 slow=second draw=food cost=30 income=145
+65506,2,current,2635424,relief.train class=inf02_spearman tech=2024 army=9 age=1 slow=second draw=food cost=30 income=209
+65413,2,current,4197311,relief.train class=inf02_spearman tech=2024 army=10 age=2 slow=second draw=food cost=30 income=440
+65413,2,current,4210649,relief.train class=inf02_spearman tech=2024 army=9 age=2 slow=second draw=food cost=30 income=465
+65413,2,current,4239377,relief.train class=inf02_spearman tech=2024 army=9 age=2 slow=second draw=food cost=30 income=391
+65413,2,current,4386095,relief.train class=cav03_horseman tech=3020 army=10 age=2 slow=second draw=food cost=60 income=330
+65413,2,current,4407641,relief.train class=arch03_simple_bowman tech=3018 army=9 age=2 slow=second draw=gold cost=30 income=38
+65413,2,current,4515371,relief.train class=cav03_horseman tech=3020 army=6 age=2 slow=second draw=food cost=60 income=350
+65413,2,current,4689791,relief.train class=cav03_horseman tech=3020 army=5 age=2 slow=second draw=food cost=60 income=290
+65413,2,current,4732883,relief.train class=cav03_horseman tech=3020 army=6 age=2 slow=second draw=food cost=60 income=240
+65413,2,current,4878575,relief.train class=cav03_horseman tech=3020 army=6 age=2 slow=second draw=gold cost=60 income=34
+65413,2,current,5078645,relief.train class=cav03_horseman tech=3020 army=5 age=2 slow=second draw=gold cost=60 income=113
+65413,2,current,5167907,relief.train class=cav03_horseman tech=3020 army=8 age=2 slow=second draw=gold cost=60 income=38
+65413,2,current,5193557,relief.train class=arch03_simple_bowman tech=3018 army=5 age=2 slow=second draw=gold cost=30 income=38
+65413,2,current,5216129,relief.train class=cav03_horseman tech=3020 army=6 age=2 slow=second draw=gold cost=60 income=19
+65413,2,current,5232545,relief.train class=arch03_simple_bowman tech=3018 army=7 age=2 slow=second draw=gold cost=30 income=38
+65413,2,current,5303339,relief.train class=cav03_horseman tech=3020 army=9 age=2 slow=second draw=gold cost=60 income=57
+65413,2,current,5304365,relief.train class=arch03_simple_bowman tech=3018 army=8 age=2 slow=second draw=gold cost=30 income=57
+65413,2,current,5384393,relief.train class=arch03_simple_bowman tech=3018 army=4 age=2 slow=second draw=gold cost=30 income=19
+65413,2,current,5389523,relief.train class=cav03_horseman tech=3020 army=4 age=2 slow=second draw=gold cost=60 income=38
+65413,2,current,5423381,relief.train class=arch03_simple_bowman tech=3018 army=6 age=2 slow=second draw=gold cost=30 income=19
+65413,2,current,5432615,relief.train class=cav03_horseman tech=3020 army=5 age=2 slow=second draw=gold cost=60 income=19
+65413,2,current,5475707,relief.train class=cav03_horseman tech=3020 army=3 age=2 slow=second draw=gold cost=60 income=0
+65413,2,current,5501357,relief.train class=arch03_simple_bowman tech=3018 army=3 age=2 slow=second draw=gold cost=30 income=0
+65413,2,current,5540345,relief.train class=arch03_simple_bowman tech=3018 army=3 age=2 slow=second draw=gold cost=30 income=0

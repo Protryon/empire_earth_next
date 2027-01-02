@@ -1,0 +1,33 @@
+test,seed,seat,changed,before,after,common_ms,complete2,complete10,matched,early,workers,army,used,metal,land_combat_deaths,military_exchange,civilians_10,enemy_civilians_10,delivered_no_wood_10,exchange_10
+return_fire,65601,1,6314462,,attack n=1 a=33557993 b=0 ids=e8fa3474 first=16781305 result=ok reason=none,9766211,1,1,9750023,1,13,48,8876,686,1,2720,0,2,55,-1600
+return_fire,65601,2,,,,10268951,0,0,10260002,0,0,0,0,0,0,0,,,,
+return_fire,65602,1,,,,5956331,0,0,5940029,0,0,0,0,0,0,0,,,,
+return_fire,65602,2,4689791,,attack n=2 a=16778078 b=0 ids=c7bdb08c first=33555013 result=ok reason=none,5767376,1,1,5760023,1,6,-6,-2651,106,0,320,0,7,195,-180
+return_fire,65603,1,5282306,move n=6 a=61 b=57 ids=cc9baf2c first=16778449 result=ok reason=none,attack n=1 a=33556004 b=0 ids=a404ccd5 first=16778546 result=ok reason=none,18000252,1,1,18000028,1,-4,-14,-5182,7201,38,23030,9,12,-436,4845
+return_fire,65603,2,5135075,move n=8 a=67 b=53 ids=47593d81 first=33555884 result=ok reason=none,attack n=1 a=16778520 b=0 ids=1509147d first=33556074 result=ok reason=none,18000252,1,1,18000028,1,1,88,-7198,-1667,-73,25230,6,-1,105,-965
+return_fire,65604,1,8129456,attack n=1 a=33560595 b=0 ids=ed06d2c0 first=16779141 result=ok reason=none,attack n=1 a=33560479 b=0 ids=f506df58 first=16779149 result=ok reason=none,17363532,1,1,17340012,1,23,-32,40603,6261,45,17465,-1,3,-45,-1380
+return_fire,65604,2,5393627,,attack n=1 a=16778176 b=0 ids=640990da first=33556027 result=ok reason=none,18000252,1,1,18000028,1,109,86,14919,24111,-509,5560,0,-2,288,490
+return_fire,65605,1,4643108,,attack n=2 a=33555209 b=0 ids=29a18c9f first=16777931 result=ok reason=none,7907441,1,1,7890056,1,-14,10,-12619,-450,1,2040,1,3,-533,-90
+return_fire,65605,2,,,,7907441,0,0,7890056,0,0,0,0,0,0,0,,,,
+return_fire,65606,1,,,,12173891,0,0,12150008,0,0,0,0,0,0,0,,,,
+return_fire,65606,2,4819067,,attack n=2 a=16778084 b=0 ids=64838a22 first=33555294 result=ok reason=none,12084116,1,1,12060005,1,3,-112,4850,-1193,-24,15835,0,6,144,200
+return_fire,65607,1,13148648,attack n=3 a=33562020 b=0 ids=1a42769d first=16782947 result=ok reason=none,attack n=4 a=33562020 b=0 ids=d87e983d first=16782947 result=ok reason=none,18000252,1,1,18000028,1,-70,-4,11819,-8470,517,12130,20,0,-267,-2745
+return_fire,65607,2,6481187,attack n=15 a=16778189 b=0 ids=ffd9a61e first=33556165 result=ok reason=none,attack n=16 a=16778189 b=0 ids=129e7081 first=33556165 result=ok reason=none,18000252,1,1,18000028,1,2,41,-27209,2786,-2,-24175,0,3,-75,-210
+return_fire,65608,1,,,,8168216,0,0,8160008,0,0,0,0,0,0,0,,,,
+return_fire,65608,2,4141115,attack n=1 a=16778571 b=0 ids=380e0496 first=33555223 result=ok reason=none,attack n=6 a=16778100 b=0 ids=647a7f2b first=33555219 result=ok reason=none,6393236,1,1,6390044,1,-2,36,3082,829,0,2045,0,-12,141,2295
+return_fire,65609,1,8314136,,attack n=5 a=33558817 b=0 ids=60fa5941 first=16782654 result=ok reason=none,15587906,1,1,15570008,1,-30,-95,13192,5454,9,2325,0,6,-446,2255
+return_fire,65609,2,5158673,attack n=2 a=16778320 b=0 ids=e4beeaca first=33555318 result=ok reason=none,attack n=2 a=16778261 b=0 ids=f89bb9d6 first=33555145 result=ok reason=none,13328141,1,1,13320047,1,107,94,22797,8265,-84,36005,0,-5,137,130
+return_fire,65610,1,5691680,,attack n=1 a=33555391 b=0 ids=f706e27e first=16779151 result=ok reason=none,18000252,1,1,18000028,1,2,11,-10459,-5137,28,-17410,6,0,-185,1165
+return_fire,65610,2,5834807,,attack n=1 a=16780219 b=0 ids=9d0d1095 first=33555442 result=ok reason=none,14171171,1,1,14160056,1,38,44,2611,3917,-14,17090,0,13,-117,-1315
+return_fire,65611,1,6661250,attack n=2 a=33558246 b=0 ids=c699ba87 first=16783809 result=ok reason=none,attack n=4 a=33558246 b=0 ids=8172d7e5 first=16779401 result=ok reason=none,10878566,1,1,10860041,1,42,-29,6345,2581,-11,3015,0,6,11,2660
+return_fire,65611,2,9806453,,attack n=2 a=16787751 b=0 ids=c50b72f2 first=33560287 result=ok reason=none,11861816,1,1,11850017,1,14,0,1375,247,-17,-1490,0,0,27,-2230
+return_fire,65612,1,5357204,,attack n=1 a=33557477 b=0 ids=2808c2a1 first=16778942 result=ok reason=none,15335681,1,1,15330038,1,-3,0,5416,5102,-53,-13095,-2,2,115,-190
+return_fire,65612,2,6891587,,attack n=2 a=16779367 b=0 ids=f52a8497 first=33558438 result=ok reason=none,13764191,1,1,13740023,1,8,75,-10901,-2821,68,-4315,-8,-3,-998,-960
+return_fire,65613,1,4786748,build n=1 a=64 b=16778345 ids=900c8c59 first=16777254 result=ok reason=none,attack n=8 a=33554887 b=0 ids=a903fb93 first=16778067 result=ok reason=none,8865896,1,1,8850050,1,26,-3,-5354,630,-3,6510,0,-11,45,3750
+return_fire,65613,2,,,,9594356,0,0,9570017,0,0,0,0,0,0,0,,,,
+return_fire,65614,1,5344892,move n=3 a=54 b=88 ids=6ef8533f first=16778106 result=ok reason=none,attack n=1 a=33556039 b=0 ids=c8050581 first=16778462 result=ok reason=none,10604966,1,1,10590032,1,19,-26,748,1336,6,-5205,0,1,-104,460
+return_fire,65614,2,5852249,attack n=1 a=16779420 b=0 ids=6c035172 first=33555907 result=ok reason=none,attack n=2 a=16779420 b=0 ids=f341968c first=33555907 result=ok reason=none,11164136,1,1,11160032,1,79,5,6168,4261,-145,8360,6,3,135,330
+return_fire,65615,1,5115068,move n=5 a=54 b=43 ids=4b1eb053 first=16778195 result=ok reason=none,attack n=1 a=33555587 b=0 ids=4805cf01 first=16778334 result=ok reason=none,14484956,1,1,14460047,1,65,81,22338,16597,-147,6305,0,-2,-68,115
+return_fire,65615,2,7462043,,attack n=1 a=16781355 b=0 ids=5a03351c first=33557041 result=ok reason=none,18000252,1,1,18000028,1,-11,-27,-23080,-23686,155,13760,-2,0,-107,1055
+return_fire,65616,1,7350722,move n=9 a=43 b=58 ids=43bba01e first=16781634 result=ok reason=none,attack n=1 a=33558907 b=0 ids=9afcdfaa first=16780843 result=ok reason=none,18000252,1,1,18000028,1,5,13,-7578,-959,-30,-17220,-2,-5,462,2390
+return_fire,65616,2,5996915,attack n=1 a=16779729 b=0 ids=8b01ef3f first=33557216 result=ok reason=none,attack n=1 a=16778292 b=0 ids=8b01ef3f first=33557216 result=ok reason=none,16841892,1,1,16830020,1,-88,-6,8604,-4327,138,4495,8,6,-407,2460

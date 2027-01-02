@@ -3010,6 +3010,9 @@ local function air_task_valid(view, memory, g)
     if view.time < (g.task_check or 0) then
         return true
     end
+    -- If the entire wing had to stand down, try another objective
+    -- at the ordinary review even if the original target is still alive.
+    if g.air_blocked and g.air_blocked >= #g.units then return false end
     local ok
     if g.task == "attack" then
         ok = #ai.memory{player = g.enemy, near = {g.x, g.y, REGION * 2}, limit = 1} > 0
@@ -3069,11 +3072,45 @@ local function air_choose(u, k, bits, targets, hurts)
     return best
 end
 
+-- A fighter chases past its waypoint. Leave room for the turn in
+-- addition to the hull and upgrade allowance used by ships. Check
+-- the destination, a moving contact and the plane on its way out.
+local function break_off(view, g, u, pick, key)
+    local guns = R.memo("fighter.aa." .. u.type, function()
+        if not ai.can_hurt(u.type, "a_fighter12_f_15") then return {} end
+        return M.coast.batteries(u.type, 9)
+    end)
+    if #guns == 0 then
+        if g.recovering then g.recovering[key] = nil end
+        return false
+    end
+    -- A turn back toward base can take the jet out of range by the
+    -- next step. Finish withdrawing before attempting another pass.
+    local review = g.task_check or 0
+    local recalled = g.recovering and g.recovering[key] == review
+    if not recalled and not (G.defended(guns, g.x, g.y)
+            or pick and G.defended(guns, pick.x, pick.y)
+            or not u.inside and G.defended(guns, u.x, u.y)) then return false end
+    g.recovering = g.recovering or {}
+    g.recovering[key] = review
+    if not u.inside and (not recalled or view.time >= (g.sent[key] or 0)) then
+        local base = u.base and R.unit(u.base)
+        local x, y = view.town_x, view.town_y
+        if base and base.player == ai.me() then x, y = base.x, base.y end
+        if x and x >= 0 and not G.defended(guns, x, y) then
+            g.sent[key] = view.time + AIR_RESEND_MS
+            ai.move({u.id}, x, y, {forced=true})
+        end
+    end
+    return true
+end
+
 -- the planes' orders (EECPASGUAirBomber / EECPASGUAirFighter::Update, AttackWith, SendUnitTo)
 local function air_step(view, memory, g)
     local targets = air_targets(g)
     local hurts = {}
     local fighting = 0
+    local screened = 0
     local attacks, moves, sends = {}, {}, {}
     g.sent = g.sent or {}
     g.prej = g.prej or {}
@@ -3093,7 +3130,11 @@ local function air_step(view, memory, g)
             elseif #targets > 0 then
                 pick = air_choose(u, k, g.prej[key] or 0, targets, hurts)
             end
-            if pick ~= nil then
+            if fighter and not g.space and g.task == "attack" and (k.flight_time or 0) > 0
+                    and break_off(view, g, u, pick, key) then
+                screened = screened + 1
+                g.aims[id] = nil
+            elseif pick ~= nil then
                 fighting = fighting + 1
                 if aim ~= pick.id or u.action == "idle" or u.action == "inside" then
                     g.aims[id] = pick.id
@@ -3124,6 +3165,10 @@ local function air_step(view, memory, g)
     if #sends > 0 and g.x >= 0 then
         ai.move(sends, g.x, g.y, {forced = g.mission ~= 1})
     end
+    if screened > 0 and not g.air_blocked then
+        print(string.format("classic_lua air.screen group=%d fighters=%d goal=%d,%d", g.id, screened, g.x, g.y))
+    end
+    g.air_blocked = screened > 0 and screened or nil
     g.state = fighting > 0 and "fighting" or "air"
 end
 

@@ -152,3 +152,5 @@ effect in the campaign came from fights selected for repeated
 switches between live targets.
 
 [Starting positions and outcomes](results/classic_pace_focus_posts.csv)
+
+[Results on 24 fresh maps](CLASSIC_THREE_RECHECKS.md#tower-focus)

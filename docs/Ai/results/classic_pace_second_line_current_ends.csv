@@ -1,0 +1,7 @@
+seed,seat,policy,ms,result
+65412,1,previous,7800566,cap
+65412,1,current,7800566,cap
+65506,2,previous,7800566,cap
+65506,2,current,7800566,cap
+65413,2,previous,5906741,loss
+65413,2,current,6067481,loss

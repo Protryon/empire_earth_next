@@ -130,3 +130,69 @@ as the game eight comparisons. Run a mirror of `df04a8631a` and
 both challenge seats of `4bce5c817c` per map through defeat or
 300 minutes. Keep unchanged games, report the two resource levels
 and check military exchange alongside worker survival and spending.
+
+## Sixteen fresh maps
+
+All 48 games finished without exclusions. In the two challenge
+seats combined, the release won 14, lost 10 and left 8 open.
+Low was 9/6/1. High was 5/4/7. At minute 210 the tally was 8/8/16.
+Compared with its own mirror, 65609 P2 went from loss to victory,
+65604 P1, 65610 P2 and 65615 P1 went from open to win, and 65616
+P2 went from open to loss. The other 11 maps tied on outcome.
+The two-sided sign test gives 0.375. This is stronger evidence
+for better exchanges than for a change in win rate.
+
+Compare with the previous version in the same seat at the last
+common sample. Average both deltas per map before computing means
+and medians. Signs count maps. The last row measures the advantage
+over the opponent in production less growth in stockpiles, including
+the opponent's change from its own reference. The adjusted exchange
+uses that measure of production on each side to weight losses.
+
+| Change per map | Mean | Median | Up / same / down |
+| --- | ---: | ---: | ---: |
+| Land workers | +10.62 | +4.75 | 11 / 0 / 5 |
+| Army | +8.69 | +11.50 | 10 / 0 / 6 |
+| Workers killed in combat | −3.31 | 0 | 7 / 2 / 7 |
+| Metal delivered | +1,302 | +329 | 10 / 0 / 6 |
+| Own deliveries less store growth | +1,922 | +71 | 8 / 0 / 8 |
+| Military exchange | +3,792 | +1,191 | 12 / 0 / 4 |
+| Adjusted exchange | +6,255 | +2,384 | 12 / 0 / 4 |
+| Production advantage | +16,363 | +8,664 | 13 / 0 / 3 |
+
+Exchange still gained 2,436 on average after omitting its best
+map. Both exchange measures have a two-sided sign probability
+of 0.077. These are descriptive checks across several outcomes.
+
+The targeting diagnostic flagged 259 of 12,218 eligible deaths
+before and 189 of 11,070 after, a decline from 2.12% to 1.71%.
+The subset still hitting a store went from 131 to 89. Orders or
+samples changed on 26 of 32 challenge seats. In 25 the first
+`attack.turn` was on that exact step. On 65616 P2 the first
+proposed change preceded an actual difference by 10.26 seconds.
+Time the comparison from the actual change.
+
+| Minutes since change | Seats | Exchange | Adjusted exchange with both incomes | Own worker deaths | Workers left | Army left |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 26 | −605 | −8 on 23 | +1 | −7 | +9 |
+| 5 | 26 | −8,035 | −7,336 on 24 | +15 | +5 | −5 |
+| 10 | 26 | +12,735 | +15,550 on 26 | +41 | −49 | +73 |
+| 20 | 25 | −1,870 | +3,313 on 25 | +26 | −22 | −44 |
+
+These are totals over the indicated seats. Short windows are
+uneven. At twenty minutes raw exchange improved on 15 of 25,
+with a median gain of 825 despite the negative total. Keep the
+default and track the worker cost alongside battlefield results.
+The [air defense experiments](CLASSIC_BEACH_SCREEN.md) show a
+case where a better targeting rule cannot solve the matchup.
+
+[Games](results/classic_pace_relief_check_games.csv),
+[activation](results/classic_pace_relief_check_orders.csv),
+[paired seats](results/classic_pace_relief_check_cases.csv),
+[outcomes](results/classic_pace_relief_check_score.csv),
+[map statistics](results/classic_pace_relief_check_measures.csv),
+[shared prefixes](results/classic_pace_relief_check_prefix.csv),
+[turns](results/classic_pace_relief_check_orders_turn.csv),
+[first windows](results/classic_pace_relief_check_windows.csv),
+[flagged losses](results/classic_pace_relief_check_incidents.csv)
+and [eligible losses](results/classic_pace_relief_check_locked.csv)
