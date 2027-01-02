@@ -2317,7 +2317,7 @@ local function pay_priority_unit(view, memory, name, tech, purpose)
     else
         P.add_costs(memory, U.ledger_cost(name), 1)
     end
-    return true
+    return true, order ~= nil
 end
 
 -- An exploration order can wait behind the army until the fishery
@@ -2359,10 +2359,11 @@ local function first_raft(view, memory, room)
         end
         return
     end
-    if pay_priority_unit(view, memory, WAR_RAFT, tech, "fishery") then
+    local paid, requested = pay_priority_unit(view, memory, WAR_RAFT, tech, "fishery")
+    if paid then
         plan.paid_raft = view.time
-        print(string.format("classic_lua raft.train army=%d boats=%d iron=%d wood=%d raider=%d",
-            view.army_count, view.boats, view.stock.iron, view.stock.wood, attacker or 0))
+        print(string.format("classic_lua raft.train army=%d boats=%d iron=%d wood=%d raider=%d requested=%d",
+            view.army_count, view.boats, view.stock.iron, view.stock.wood, attacker or 0, requested and 1 or 0))
         return true
     end
 end
