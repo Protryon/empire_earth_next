@@ -5860,6 +5860,12 @@ local function release_settlement(civ)
     civ.garrison, civ.garrison_t, civ.settlement_crew = nil, nil, nil
 end
 
+-- Standard island openings must send real workers for every seat.
+-- The legacy manifest permission is separate from difficulty cheats.
+function P.garrison_grants(memory)
+    return memory.t.fills_garrison and not P.island_opening(memory)
+end
+
 -- A grant can leave just one vacancy. Count accepted orders still
 -- walking to this settlement before sending replacements. The goal
 -- reports "garrison" without a target id, so keep the selected ids.
@@ -5951,7 +5957,8 @@ local function fill_garrison(view, memory, id)
     -- New (AI_RESEARCH 8.78): with the garrison cheat and no idle citizen, the nearest gatherer goes in, so the rest is
     -- topped up and the settlement becomes a town centre now. The C++'s gatherers often stand idle (its resource
     -- manager's free citizens), the port's seldom: it waited 5 more minutes for its second centre at late starts
-    if #ids == 0 and memory.t.fills_garrison and ai.garrison_fill ~= nil then
+    local grant_allowed = P.garrison_grants(memory) and ai.garrison_fill ~= nil
+    if #ids == 0 and grant_allowed then
         for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}, limit = 8}) do
             local c = R.unit(cid)
             if c ~= nil and c.action == "gather" and c.inside == nil and can_enter(c) then
@@ -5995,7 +6002,7 @@ local function fill_garrison(view, memory, id)
     -- "fills_garrison"); a settlement filled becomes a town centre
     -- (only with citizens on their way: their arrival fills the garrison and starts the upgrade; with none the
     -- garrison would stand full with no one to finish it)
-    if #ids > 0 and room > #ids and memory.t.fills_garrison and ai.garrison_fill ~= nil then
+    if #ids > 0 and room > #ids and grant_allowed then
         -- The grant adds the existing count again. Leave space for
         -- the approaching citizens to trigger the upgrade.
         if (u.garrisoned or 0) > 0 and u.type == C.town_center and view.era >= ERA.bronze
@@ -6068,18 +6075,19 @@ local function choose_garrison(view, memory)
     local no_town = #ai.units{type = C.town_center, built = true} + #ai.units{type = C.capitol, built = true} == 0
     -- A paid promotion takes five workers off food just as we start
     -- saving for Stone. Never delay a townless player's only center.
-    if memory.spears and not no_town and not memory.t.fills_garrison and view.era == ERA.prehistoric then return end
+    local grants = P.garrison_grants(memory)
+    if memory.spears and not no_town and not grants and view.era == ERA.prehistoric then return end
     -- Requests include future ages. A job in that list can otherwise
     -- postpone every mine promotion while the town is growing.
     local hiring = not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen))
     -- A working mine can take a real crew even with new hires due.
     -- Count workers on land. The normal routing checks still apply
     -- and only citizens who arrive contribute to a paid promotion.
-    local grant = memory.t.fills_garrison and ai.garrison_fill
-    local ready = (hiring or not memory.t.fills_garrison) and memory.spears and not no_town
+    local grant = grants and ai.garrison_fill
+    local ready = (hiring or not grants) and memory.spears and not no_town
         and view.era >= ERA.stone and view.era <= ERA.bronze and U.hire_for_jobs(memory)
         and not D.home_under_attack(memory) and U.workers(view, memory) - view.boats >= 44
-    local paid = not memory.t.fills_garrison and ready
+    local paid = not grants and ready
     if hiring and not (ready and (paid or grant)) then return end
     local early = memory.t.personality.early_town_centers or 0
     local extra

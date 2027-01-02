@@ -60,6 +60,25 @@ local function route()
     fill(view, memory, 1)
 end
 
+-- The Standard island spear opening pays with real workers even
+-- when the manifest allows a free top-up. Other starts are unchanged.
+for _, mode in ipairs({"opening", "planet", "deathmatch", "legacy"}) do
+    reset()
+    memory.t.island = true
+    memory.t.planets = mode == "planet"
+    memory.t.deathmatch = mode == "deathmatch"
+    if mode ~= "legacy" then memory.spears = {} end
+    route()
+    assert(#orders == 1 and orders[1] == "2,3,4", mode)
+    assert(#grants == (mode == "opening" and 0 or 1), mode)
+    if mode == "opening" then
+        assert(units[1].garrisoned == 0)
+        for _, id in ipairs(available) do units[id].action = "garrison" end
+        route()
+        assert(#orders == 1 and #grants == 0, "a walking crew cannot fill the empty seats")
+    end
+end
+
 -- One citizen can take many routing passes to arrive. The other
 -- gatherers stay at work even when an idle replacement appears.
 reset()

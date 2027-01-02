@@ -105,7 +105,7 @@ local function extra(args)
     scans, random = 0, 0
     local v={era=args.era or ERA.copper, time=80000, boats=args.boats or 0}
     local m={t={personality={early_town_centers=2, demand_split=true}, behavior={mining_limit=args.limit or 6},
-                deathmatch=args.dm, fills_garrison=not args.paid},
+                deathmatch=args.dm, island=args.island, fills_garrison=not args.paid},
              dispatch={time=v.time, alert=args.alert}, civ={}}
     if args.opening then m.spears = {} end
     R.begin_step(v)
@@ -113,6 +113,10 @@ local function extra(args)
     assert(random==0, "no new random draw when asking for a busy mine")
     return m.civ.garrison
 end
+towns = {4}
+assert(not extra{opening=true,island=true,era=ERA.prehistoric}, "keep the forage crew until Stone")
+towns = {4,5}
+assert(not extra{opening=true,island=true}, "the manifest alone cannot pay for an extra mine center")
 assert(not extra{}, "the grant needs the engine hook")
 ai.garrison_fill = function() error("no orders without a crew") end
 assert(extra{}==2, "rank active gold and iron together")
