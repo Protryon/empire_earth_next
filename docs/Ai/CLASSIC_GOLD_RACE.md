@@ -126,3 +126,116 @@ Take Posted to both seats on fresh 66101–66116 against `8de01719e9`.
 Compare it with the simpler Jobs option if the first crews sacrifice
 military readiness. The pilot deliberately chose seats that lost a
 race. Only three changed. Treat a claim advantage as a local effect.
+
+## First independent test of posted mines
+
+On maps 66101–66116, Classic with the Stone post won 17 games, lost
+12 and reached the five-hour limit in three. The strongest result
+was control of the mine. The win count alone is inconclusive.
+
+Use one `8de01719e9` mirror and play both seats with `6291d541e9`
+against the unchanged policy. Alternate Low and High initial
+resources. All 48 games passed the checks for starting state, commands
+and simulation agreement before the first different order. Use the
+placement reader in `c56977063b`. The old runner missed cases where
+the same builder placed the same foundation ID on a different tile.
+Match the time, player and foundation ID to both tower receipts before
+comparing coordinates. Keep all 32 seat comparisons. Orders changed
+in 23 seats across 14 maps.
+
+### Did the towers secure gold?
+
+In 21 starts the player put at least one tower at forward gold before
+Copper. Five placed two. All 26 towers finished. Twenty-four hit an
+enemy and ten fell by minute 90. Every one of the 26 mines paid out
+repeat deliveries while its tower stood. Opponents made no repeat
+delivery from any of them in those windows.
+
+For a matched comparison, use only the **first** such order per seat.
+Take the same deposit in the mirror. Count subsequent deliveries
+during each worker's assignment. The first may include metal carried
+from an earlier job. All 21 deposits were identifiable on both sides
+of both games. Fourteen were within 40 tiles of both town origins.
+
+| Repeat gold credited at the first site | Earlier policy | Posted |
+| --- | ---: | ---: |
+| Our income through minute 60 | 8,375 | 16,657 |
+| Rival income through minute 60 | 1,577 | 0 |
+| Our income while the tower stood | 22,923 | 35,417 |
+| Rival income while the tower stood | 4,806 | 0 |
+| Our income after the tower fell | 2,846 | 858 |
+| Rival income after the tower fell | 1,282 | 915 |
+
+Use the candidate's completion and loss times for both sides, stopping
+at minute 90. Of the first 21, nine towers fell. Even these nine
+lasted a median 45 minutes after completion. Their mines delivered
+10,854 repeat gold while covered against 5,976 over the same intervals
+in the mirrors. One original builder died before completion and
+another worker finished the job. Windows after destruction are shorter
+where the tower lasted longer. These measurements describe control of
+a site rather than the isolated value of its tower.
+
+### Economy and military readiness
+
+Each cell shows the mean change in our lead over the other player,
+followed by its median. Take the difference between games for each
+seat, then average both seats on the map before comparing maps.
+Positive casualty numbers mean we lost more relative to the opponent.
+
+| Lead | Minute 60 | Minute 90 |
+| --- | ---: | ---: |
+| Gold deposited | +386 / +438 | +946 / +1,069 |
+| Iron deposited | +85 / 0 | +309 / 0 |
+| Deposits less stock on hand | +526 / +124 | +3,312 / +3,829 |
+| Land workers | +7.8 / +7.3 | +11.0 / +6.5 |
+| Land citizen deaths | −3.3 / −2.5 | −5.8 / 0 |
+| Army count | +0.1 / +0.3 | +4.5 / −2.3 |
+| Military losses at listed cost | −57 / −108 | −533 / −411 |
+
+By minute 90 the gold lead had grown on 12 maps and shrunk on two.
+Omit any one map and the mean gain ranges from 858 to 1,026.
+The balance of military losses improved on ten maps and worsened on
+four. Army size is a concern. At 60 minutes we had 100 fewer soldiers
+in total, while our opponents had 102 fewer. Spending on our soldiers
+was up 416 in total, with an extra 10,560 spent on ages. At 90 our
+army lead was worse on nine maps, although the lead in current hit
+points times attack improved on nine. Review towns that stopped at six
+defenders while waiting for Bronze.
+
+At the earlier finish in each pair, mean and median changes were
++7.6 and +3.3 soldiers, −7.5 and −4 citizen deaths, +3,517 and
++664 raw military exchange. Adjusting exchange for income after
+stock growth gave +4,721 and +1,588. The win record moved from 5–5
+at minute 150 to 13–11 at 210 and 17–12 at 300. At the limit five
+maps favored the change, two went against it and nine tied. The
+two-sided sign test gives 0.45. Check the interaction with the newer
+opening and woodcutter rules over 66501–66516. Test the Game 8
+three-player map separately.
+
+### Records
+
+* [Games](results/classic_pace_posted_gold_games.csv),
+  [first orders](results/classic_pace_posted_gold_orders.csv),
+  [score](results/classic_pace_posted_gold_score.csv) and
+  [time limits](results/classic_pace_posted_gold_outcomes.csv)
+* [Matched positions](results/classic_pace_posted_gold_cases.csv),
+  [endpoint measures](results/classic_pace_posted_gold_measures.csv),
+  [timings](results/classic_pace_posted_gold_early.csv) and
+  [deposits](results/classic_pace_posted_gold_sites.csv)
+* [All posts](results/classic_pace_posted_gold_posts.csv),
+  [first towers](results/classic_pace_posted_gold_first.csv) and
+  [same deposit in both games](results/classic_pace_posted_gold_mine.csv)
+* [Map results](results/classic_pace_posted_gold_balance.csv) and
+  [changes by seat](results/classic_pace_posted_gold_changes.csv).
+  `lost` counts land citizens killed by the enemy. `dead` counts
+  military losses with a listed cost. `paid` counts orders from
+  barracks, archery ranges, stables and siege factories. It excludes
+  ships and cannot be used as a count of every military unit produced.
+
+To check one game, run
+`python3 tools/classic_ai/mine_control.py game.log --posts --through-ms 5400000`.
+Use `--players 1 3` to compare two particular seats in a larger match.
+Enable deposit tracing. Blank income means the record lacks a working
+tower or a delivery trace. Keep a separate row for each collector.
+Do not sum overlapping tower windows. The reader follows upgraded
+tower IDs and reproduces both collectors for all 21 first posts.
