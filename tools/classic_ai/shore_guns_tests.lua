@@ -101,6 +101,22 @@ start()
 units[20]=nil
 assert(not step() and #moves==0)
 
+-- A last shot can remove the tower just before the coast list
+-- updates. Give the beach planner one review, including the case
+-- where the next tower, rather than empty ground, comes into view.
+local function last_shot()
+    start()
+    assert(step())
+    units[20], units[1].target, units[2].target = nil, nil, nil
+    assert(step() and not next(attacks) and #moves==0)
+end
+last_shot()
+assert(not step() and #moves==0)
+last_shot()
+units[21]={id=21, type="tower", hp=1750, hp_max=1750, range=500}
+shore.blocker.id=21
+assert(step() and attacks[1]==21 and attacks[2]==21)
+
 -- Insufficient damage, a different sea and military aid never start a sortie.
 start()
 units[1].hp, units[2].hp, units[1].range, units[2].range=100,100,400,400

@@ -237,7 +237,18 @@ local function orders(wing, gun, L)
         print(string.format("classic_lua coast.volley id=%d gun=%d n=%d scout=%d code=%s",
             wing.objective, gun.id, #ready, scout and 1 or 0, code))
     end
-    if code ~= "ok" then return false end
+    if code ~= "ok" then
+        -- The latest shot can destroy the target between a coast
+        -- sighting and the next attack. Recheck the beach once before
+        -- giving up. Never treat a refused order as a clear route.
+        if code == "refused" and not scout and wing.gun == gun.id and wing.recheck ~= gun.id then
+            wing.recheck = gun.id
+            print(string.format("classic_lua coast.verify id=%d gun=%d hp=%d", wing.objective, gun.id, visible and visible.hp or -1))
+            return true
+        end
+        return false
+    end
+    wing.recheck = nil
     wing.gun, wing.scout = gun.id, scout
     return true
 end
