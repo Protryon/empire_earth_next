@@ -26,3 +26,151 @@ stores, spending, combat losses, raw military exchange, exchange
 relative to income, and landings. Look for changes on both rich
 and poor starts, mean and median gains and how concentrated they are.
 Avoid calling an unresolved game a win on the strength of the score.
+
+## What ships
+
+[Purchasing](../../data/ai/classic_lua/purchasing.lua) owns the
+decision to bank an advance. In a Standard island spear opening,
+`6c87d45b73` uses town readiness in place of the personal epoch
+countdown. A fully funded advance or an opponent already ahead can
+still trigger the old catch-up decision. Prerequisite buildings,
+prices, eligible producers and the chosen end epoch still apply.
+Deathmatch, planets, starts in Stone or later and explicit epoch
+cheats retain their own rules.
+
+* Keep the initial forage crew. `eafd22c34e` requires a real
+  garrison for every promotion seat in this opening, even with
+  `fills_garrison` enabled. Keep the exception for founding the
+  only town. In the game 9 log Red received two places at 70:09.
+  This permission is separate from the lobby's `cheats=none`.
+  Neither side of the final 27-start comparison received any such
+  credit. The old rule could still take five real workers out of
+  production in Prehistoric. Other openings and map knowledge
+  settings have not changed.
+* In Stone, 32 land workers with six boats or 44 land workers can
+  start saving for Copper. Keep hiring up to the normal opening
+  allowance of 75 including boats. Open nearby mines earlier.
+* In Copper, 54 on land, twelve troops and one working crew per
+  metal can start saving for Bronze. Having a metal's full payment
+  on hand also qualifies for that resource. For a further town
+  center at a busy mine during hiring, require Copper or Bronze,
+  at least 85 land workers, a full mine, a safe site and nearby
+  residents who can reach it. Active island gatherers can join
+  the crew. Boats do not fill the 85 places.
+* From Bronze through Industrial, two crews per metal, three on
+  food and half the guard can bank an advance while other jobs
+  remain vacant. Crew size follows the mining limit. These island
+  conditions defer to home defense. The existing worker, guard and
+  income alternatives still apply when the extra conditions fail.
+
+The [timing tests](../../tools/classic_ai/copper_timing_tests.lua)
+exercise early and expired timers, staffing, alerts and the guard.
+The [promotion](../../tools/classic_ai/promotion_tests.lua) and
+[garrison](../../tools/classic_ai/garrison_tests.lua) tests cover
+real workers, the land threshold, a walking crew and legacy starts.
+
+## Twelve development maps
+
+Use the [same lobbies](CLASSIC_ISLAND_ROUTES.md#twelve-island-maps)
+and the simulator with linked boat IDs. Run Classic in every seat,
+changing the policy in all seats together. Keep the map and
+civilization upgrades fixed. Each player on each map counts once
+in the 120-minute totals. The 27 seats share twelve games per
+policy. These are development comparisons, including opponents'
+reactions. They cannot measure a win rate.
+
+The [starts](results/classic_pace_island_pace_starts.csv) compare
+`port9` (the dock rule, before the extra resume trace) with
+`tall9` (the release). Dates are in game milliseconds. Epoch dates
+are actual arrivals. The sample is within a second of the cutoff.
+A blank date means the player had not arrived at the cutoff.
+
+| Arrived by 120 | Before | After | Both | Mean minutes gained | Median | Earlier / later |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stone | 27 | 27 | 27 | 1.43 | 1.99 | 20 / 5 |
+| Copper | 27 | 27 | 27 | 2.71 | 1.97 | 23 / 4 |
+| Bronze | 27 | 27 | 27 | 3.69 | 4.95 | 19 / 8 |
+| Dark | 26 | 27 | 26 | 5.05 | 5.48 | 16 / 10 |
+| Middle | 16 | 22 | 13 | 3.52 | 3.25 | 11 / 2 |
+| Renaissance | 4 | 3 | 3 | 2.92 | 3.61 | 2 / 1 |
+
+The timing columns use only players that arrived in both games.
+The gain depends on the lobby. Across the first four maps with
+eleven players, Bronze was 0.22 minutes later at the median. On the
+eight additional two-player maps it came 5.87 minutes earlier,
+with 14 of 16 players improving. The number reaching Renaissance by
+the cutoff fell by one. Watch later ages separately.
+
+| At 120 | Before | After | Mean change per seat | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Land workers | 3,930 | 3,914 | −0.6 | +4 |
+| Miners | 938 | 927 | −0.4 | 0 |
+| Carried metal | 502,822 | 519,627 | +622 | +390 |
+| Metal bonus | 62,278 | 76,606 | +531 | +447 |
+| Total metal delivered | 565,100 | 596,233 | +1,153 | +1,084 |
+| Metal used | 526,373 | 540,192 | +512 | +275 |
+| Food delivered | 996,666 | 959,838 | −1,364 | +876 |
+| Deposits less current stores | 1,758,603 | 1,753,872 | −175 | +1,252 |
+| Same measure excluding wood | 1,273,884 | 1,300,390 | +982 | −484 |
+| Army count | 2,716 | 2,443 | −10.1 | −7 |
+| Reported military strength | 20,887,718 | 22,251,260 | +50,502 | +50,067 |
+| Land workers killed in combat | 87 | 67 | −0.7 | 0 |
+| Fishing boats lost in combat | 266 | 235 | −1.1 | −1 |
+| Raiders landed | 380 | 303 | −2.9 | 0 |
+| Army troops reported ashore | 260 | 218 | −1.6 | 0 |
+
+The [stock table](results/classic_pace_island_pace_stock.csv)
+separates accumulated deliveries and reserves. Gold plus iron
+deliveries rose on nine maps and fell on three. Of the 110,010
+drop in wood delivered, 78,773 came out of unused stocks. Removing
+wood altogether gives a higher total use and a lower median, with
+six maps better and six worse. The spending proxy subtracts final
+stock from receipts. Initial resources cancel across paired seats.
+Metal used includes starting metal. The landing counts are sums of
+arrival reports and can include a second trip by the same soldier.
+
+**Keep the faster development and paid promotions.** Army count
+includes ships. The force was smaller on nine maps while reported
+strength rose on seven. The clearest cost is reduced offensive
+delivery. The extra two-player games alone went from 258 to 193
+raiders and from 144 to 86 army arrivals. Follow the transport
+orders and landings before raising the replacement queue again.
+
+### Purple
+
+On the game 9 map, Purple reached Bronze at 65:06 instead of
+73:15, Dark at 80:28 instead of 95:07 and Middle at 104:46
+instead of 118:33. At minute 120, metal went from 19,458 to
+23,030 and food from 36,217 to 43,103. Purple had 95 military
+units instead of 92, with 7% less reported strength. In the
+extended run it reached Renaissance at 120:49. The [human
+playtest](CLASSIC_GAME_9.md) had Purple reaching it at 146:48.
+Here another Classic player controls Blue. The playtest is a
+description of the problem and cannot serve as the control.
+
+## Trials before the final combination
+
+The [pilot rows](results/classic_pace_island_pace_pilots.csv) cover
+the first eleven players. The eight additional maps are in the
+starts table above. Use the same cutoff for both policies.
+`brine` is `4d82d81150`, before the dock purchase check. The
+controls for these trials differ from the final comparison.
+An opening change can alter everything after the first different
+order, including the opponent's behavior.
+
+| Question | Trials | Observation on the first four maps |
+| --- | --- | --- |
+| Can we cap automatic replacements? | `hull` stopped at one guard in quiet towns from Copper through Industrial. `lean9` used eight troops in Stone and twenty in Copper. | By 120 the first cut 8,360 metal spent on soldiers but put only 87 raiders ashore against 125. The second reached Bronze in nine of eleven starts by 80, down from eleven. |
+| Can we just reuse mainland readiness? | `state9` used it throughout. `store9` started in Copper. | The first lost 14,382 metal by 120 with the same total advances. The second gained three advances and lost 74 raid arrivals. |
+| What changes the opening? | `crew9` added island readiness. `grow9` kept the normal hiring allowance. `vein9` tried early mine allocation alone. `ore9` combined allocation and `grow9`. | At 80 `vein9` delivered 107,962 metal against 105,433 but delayed Bronze. In combination nine of eleven reached Bronze sooner. By 120 `ore9` had 825 military units against 1,212. |
+| Would a different saving threshold fix it? | `flow9` raised workforce requirements. `basis9` protected 75 land workers in Stone and 85 in Copper. `subs9` allowed a hire that could refill the reserve ahead of its bottleneck. `sink9` restored mainland conditions from Bronze. | The larger threshold lost metal by 80. The next two gained four advances by 120 but sent only 21 and 35 raiders. The last sent 16. |
+| How early should mines get a paid center? | `paid9` let a mine promote with 44 land workers. `staff9` raised that floor for each extra center. `spare9` required all vacancies to have local spare or wood workers. | All three increased bonus credit but cut metal carried at 110. Together with `ore9`, the 44-worker rule (`cash9`) cut Purple's food to 23,875 from 36,288 by 120. |
+| Does the island need a free garrison? | `clear9` removed the grant and protected the Prehistoric crew. `rent9` added early mining, island readiness and extra promotions with 85 land workers from Copper. | The first kept 50 advances. The second delivered 243,785 metal against 227,606 and reached 57 advances. Across all 27 players, 18,811 of its 32,670 extra metal came from carrying more and 13,859 from the bonus. |
+
+Read `carried`, `bonus`, `credited` and `quarter` from delivery
+receipts through the cutoff. The last column named here sums the
+credited metal on deliveries paying at least 25% bonus. A worker
+order or a settlement foundation earns no credit. The nearest
+regular sample supplies `metal` and can differ by one delivery.
+`granted` counts successful free garrison places. These tests do
+not measure what a player with normal sight could have discovered.
