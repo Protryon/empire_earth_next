@@ -1,0 +1,8 @@
+trial,seed,seat,minute,ticks,other_ticks,first_tick_difference,measures,resumed,wait_ms,longest_ms,still_waiting_ms,zero,lost,delivered
+open967201p1,67201,1,120,8438,8438,7690,army/boats/boat_minutes/trips/catch/loss/tower/fishing/same_tile/peels/war_lost/fish_sunk/fleet_trade/food/wood/metal/metal_used/median,1,30645,30645,0,0,4,9146
+open967204p1,67204,1,120,8438,8438,0,,2,219892,158332,0,1,30,7009
+open967210p2,67210,2,120,8438,8438,0,,4,444258,214434,0,2,15,6950
+open967211p1,67211,1,120,8438,8438,0,,5,294615,153225,0,12,29,1500
+audit967201,67201,1,120,8438,8438,0,,1,30645,30645,0,0,8,9199
+audit967209,67209,2,120,8438,8438,0,,2,70767,64638,0,3,31,5560
+audit967211,67211,1,120,8438,8438,0,,5,294615,153225,0,12,29,1500

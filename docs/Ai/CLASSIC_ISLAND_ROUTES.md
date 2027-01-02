@@ -90,3 +90,83 @@ extended the existing safer-dock preference beyond Bronze and
 checked whether all docks were under fire. No purchase was held
 for that reason across the four games. The next question is
 whether the existing boats have safe work before buying more.
+
+## Replacing a sunk boat
+
+On seed 67211 one player launched 42 hulls by minute 120 and lost
+39. Twenty-six sank before bringing back anything. A first trial
+required a vacant school only after the first pair of boats. The
+dock still replaced that pair in a blockade. Twenty-eight sank
+before making a delivery.
+
+In `48c5d40eca` the [purchase](../../data/ai/classic_lua/purchasing.lua)
+itself checks the dock from Copper onward in the Standard island
+spear opening. A dock in known firing range or within ten tiles of
+an armed ship contact must wait. Two boats can scout for schools
+from a clear dock. Further purchases need a known school with fish,
+room for another boat and a clear route within 30 tiles. Where
+both sea IDs are known they must match. The school also has to
+clear the normal ten-tile buffer around ship contacts.
+
+The order stays unpaid. The next attempt considers every dock
+again. `fishing.pause` marks the transition into a hold.
+`fishing.resume` means a dock became eligible again. A hull can
+still wait in the production queue. A ship can move between the
+purchase and the launch. No manual orders or gather goals changed.
+
+### Twelve island maps
+
+The [launch and receipt rows](results/classic_pace_island_routes_jobs.csv)
+compare `brine` at `4d82d81150`, `work` with the pair exempted
+and `port9` with the dock check for every boat. The final code
+also logs resumption. Use the four earlier lobbies and add
+67201–67204 and 67209–67212. These are two-player Medium difficulty
+maps, Small then Medium size. Each set runs Large Islands Low,
+Small Islands High, Large Islands High and Small Islands Low.
+Keep the same profile-guided simulator with linked hull IDs. The
+civilization upgrades matched in each lobby. Change both sides
+together and stop counting at 120 minutes. Each row is one start,
+including players that never waited. Times are in game milliseconds
+except for `minute` and `boat_minutes`. The `zero` column counts
+losses before the first delivery, including upgrades of a live hull.
+
+| 27 starts | Before | Pair exempt | All launches | Mean change per start | Median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| New hulls | 635 | 646 | 643 | +0.3 | 0 |
+| Fish delivered | 213,834 | 218,093 | 217,420 | +133 | 0 |
+| Fishing boats lost | 282 | 268 | 266 | −0.6 | 0 |
+| Lost before delivering | 43 | 44 | 26 | −0.6 | 0 |
+| Warships lost | 381 | 394 | 379 | −0.1 | 0 |
+| Total food delivered | 988,491 | 1,005,345 | 996,666 | +303 | 0 |
+| Metal delivered | 563,547 | 569,589 | 565,100 | +58 | 0 |
+| Land workers | 3,941 | 4,047 | 3,930 | −0.4 | 0 |
+| Army | 3,017 | 2,761 | 2,716 | −11.1 | 0 |
+| Completed advances | 120 | 123 | 127 | +0.3 | 0 |
+
+Seven players on seven maps waited. The change in first-delivery
+losses comes mostly from 67211 (26 to 12) and Red on the game 9
+map (10 to two). At map level that measure improved on three,
+held on six and worsened on three. The seven players who waited
+delivered 1,002 extra fish altogether but the median **fell** by
+90. The first player on 67201 gained 3,467 and the second on 67209
+lost 1,720. Their opponents could also respond differently.
+Army count fell on six maps and rose on one. Use the launch check
+to avoid spending on a blocked dock. These trials leave the
+effect on whole-game strength open.
+
+### Checking the release
+
+The [replays](results/classic_pace_island_routes_reopen.csv) use
+the committed code. The three `audit9` mirrors matched every
+recorded tick through minute 120 on 67201, 67209 and 67211, including
+the large catch gain and loss. The four `open9` runs updated only
+the player that had waited, holding the opponent on `4d82d81150`.
+All twelve holds in those four games reopened. The longest wait was
+214 seconds of game time. These are checks on selected games.
+
+Three one-sided repeats matched the mirror exactly. On 67201 the
+unchanged opponent bought a boat at a different dock at 108:52.
+The first differing tick sample is 7,690. The changed player still
+delivered 9,146 fish (9,199 in the mirror and 5,732 before).
+An alternative dock can get the order even when no player logs a
+pause. A pause counts a purchasing decision, not all changed orders.
