@@ -29,6 +29,7 @@ ai = {
         return "ok"
     end,
     stop=function(ids) stops[#stops+1]=table.concat(ids,",") end,
+    area=function(x) if x<=10 then return {category=1,id=7} end end,
     tile=function(x) return {continent=x<=10 and 1 or 0,sea=1,terrain=x<=10 and 0 or 1} end,
     route=function() return nil end,
     unload=function(id,x) assert(id==9 and x<=10) cargo=cargo+1 end,
