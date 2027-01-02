@@ -114,6 +114,7 @@ assert(not step() and not memory.army.shore_guns)
 start()
 units[2].x=1
 assert(step() and #moves==1 and moves[1].n==1 and not next(attacks))
+assert(math.type(G.get(memory.army,memory.army.shore_guns).distance)=="integer")
 assert(not step(101000) and not next(attacks))
 start()
 units[2].x=1
@@ -128,9 +129,10 @@ assert(step())
 local lead=units[1]
 lead.attacker, lead.hp_max, lead.hp, lead.x=20,1200,610,14
 assert(step() and #moves==0)
-lead.hp=600
+lead.hp, units[20].hp, units[2].x=600,1500,13
 assert(step() and #moves==1 and moves[1].n==1 and moves[1].x==13)
 assert(not attacks[1] and units[2].target==20)
+units[29].action="busy"
 lead.target=nil
 assert(step() and not attacks[1])
 lead.action=nil

@@ -7,7 +7,8 @@ local Coast = require("classic_lua.coast")
 local M = {}
 
 local function distance2(a, b)
-    return (a.x - b.x)^2 + (a.y - b.y)^2
+    local dx, dy = a.x - b.x, a.y - b.y
+    return dx*dx + dy*dy
 end
 
 -- Hundredths of a hit point per second, before armor and misses.
@@ -90,12 +91,15 @@ local function gather(wing, gun, now)
         wing.meet = now
     end
     local n, moves, remaining = 0, {}, 0
+    local station = {x=wing.sx, y=wing.sy}
     for _, id in ipairs(wing.units) do
         local u = ai.unit(id)
-        if u and (u.x-wing.sx)^2 + (u.y-wing.sy)^2 <= 25 then
+        local dist = u and distance2(u, station)
+        if u and dist <= 25 then
             n = n + 1
         elseif u then
-            remaining = remaining + (u.x-wing.sx)^2 + (u.y-wing.sy)^2
+            -- This value persists in Lua memory, which only accepts integers.
+            remaining = remaining + dist
             if wing.meet == now or u.action ~= "move" then moves[#moves+1] = id end
         end
     end
@@ -156,6 +160,13 @@ end
 local function interrupt(wing, gun, away)
     local t = ai.unit(gun.id)
     if not t or t.hp <= 0 or t.hp >= t.hp_max or #wing.units < 2 then return end
+    if next(away) then
+        local firing = 0
+        for _, ship in ipairs(wing.units) do
+            if not away[ship] then firing = firing + 1 end
+        end
+        if firing < 2 then return end
+    end
     local worker, best, value
     for _, id in ipairs(ai.seen{enemy=true, category="citizen", near={gun.x,gun.y,4}}) do
         local v = ai.unit(id)
