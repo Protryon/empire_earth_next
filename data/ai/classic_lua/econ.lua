@@ -898,12 +898,13 @@ local function assign_gatherers(view, memory)
                     -- Give the first boat time to clear the launch.
                     local launch = memory.spears and memory.spears.launch
                     local leaving = launch and launch.boat == id and view.time < (launch.resume or 0)
-                    if key == "idle" and not leaving and not (memory.boat_escape and memory.boat_escape[id]) then
+                    if not leaving and not (memory.boat_escape and memory.boat_escape[id]) then
                         local trip = fishing and fishing[id]
-                        if trip and R.continue_fishing(u, trip) then
+                        u.gun = memory.spears and R.fishing_threat(u)
+                        if not u.gun and trip and key == "idle" and R.continue_fishing(u, trip) then
                             rm.fishing_orders = rm.fishing_orders or {}
                             rm.fishing_orders[id] = trip
-                        else
+                        elseif key == "idle" or u.gun then
                             boats[#boats + 1] = u
                         end
                     end
@@ -1096,10 +1097,12 @@ local function assign_gatherers(view, memory)
     for _, b in ipairs(boats) do
         local dock = R.nearest_dock(b)
         if dock ~= nil then
-            local fish = R.find_fish(memory, dock, b, fishing and fishing[b.id])
+            local fish, danger = R.find_fish(memory, dock, b, fishing and fishing[b.id])
             if fish ~= nil then
                 send_boat(b, fish)
-            elseif b.action == "idle" then
+            elseif b.gun then
+                R.break_trip(b, b.gun)
+            elseif b.action == "idle" and not danger then
                 -- New (AI_RESEARCH 8.89; DEVIATION, fog): no fish known, the boat explores the water (the scout)
                 ai.explore({b.id})
                 R.touch(b.id)

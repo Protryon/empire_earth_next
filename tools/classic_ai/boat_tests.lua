@@ -264,4 +264,83 @@ for _,change in ipairs({
     update()
     assert(sent[2] == 10, "a stale or unsafe approach must release the boat")
 end
+-- A dock on one side of a defensive line can see intact fish on
+-- the other. Check the outbound and repeated legs separately.
+local gun = {type="coast_gun", id=23, building=true, x=47, y=54}
+local stopped, fires, looks
+function ai.class(name)
+    if name=="coast_gun" then return {category="building",attack=30,range=500} end
+    return {category="ship"}
+end
+function ai.can_hurt(name, target)
+    assert(name == gun.type and target == boat.type)
+    looks = looks + 1
+    return fires
+end
+function ai.memory(q)
+    assert(q.enemy and q.armed)
+    return ships
+end
+function ai.stop(ids)
+    assert(#ids == 1 and ids[1] == boat.id)
+    stopped = stopped + 1
+    return status
+end
+function ai.explore() error("do not explore through known fire") end
+local function fishery()
+    reset()
+    stopped, fires, looks = 0, true, 0
+    ships = {gun}
+    boat.type, boat.x, boat.y = "s04_fishing_boat_bronze", 57, 36
+    boat.action = "idle"
+    units[10] = {id=10,x=59,y=54,amount=234}
+    units[11] = {id=11,x=60,y=40,amount=450}
+    memory.spears, memory.t.behavior = {}, {mining_limit=6}
+    R.state(memory).fish = {10}
+    ai.gatherers = function() return {}, {} end
+    R.begin_step{time=10000}
+end
+fishery()
+step(10000)
+assert(#sent == 0 and looks == 1, "a clear first leg still crosses fire on the return")
+ships = {}
+update()
+assert(sent[1] == 10, "reopen the job when the gun is gone")
+fishery()
+fires = false
+step(10000)
+assert(sent[1] == 10, "ignore buildings that cannot hit a boat")
+fishery()
+gun.x, gun.y = 58, 45
+step(10000)
+assert(#sent == 0, "the boat will cross fire before it reaches the fish")
+fishery()
+gun.x, gun.y = 64, 40
+R.state(memory).fish = {10,11}
+boat.action, boat.target, boat.gathers = "gather", 11, "food"
+units[10].x = 32
+ai.gatherers = function() return {[11]=1},{[1]=11} end
+step(10000)
+assert(#sent == 1 and sent[1] == 10 and #orders == 0, "redirect the working crew to safe fish")
+fishery()
+gun.x, gun.y = 58, 45
+boat.action = "move"
+ai.gatherers = function() return {[10]=1},{[1]=10} end
+step(10000)
+assert(stopped == 1 and R.gatherers(10) == 0, "stop short and release the threatened job")
+fishery()
+status = "refused"
+boat.action = "move"
+step(10000)
+assert(stopped == 0, "do not interrupt an unrelated move")
+ai.gatherers = function() return {[10]=1},{[1]=10} end
+update()
+assert(stopped == 1 and R.gatherers(10) == 1, "failed stops cannot release a place")
+fishery()
+gun.x, gun.y = 60, 49
+boat.x, boat.y, boat.action = 58, 49, "move"
+ai.gatherers = function() return {[10]=1},{[1]=10} end
+water = function(x,y) return y == 49 and x >= 55 and 1 or 0 end
+step(10000)
+assert(#orders == 1 and orders[1].x == 55 and orders[1].y == 49, "pull clear along open water")
 print("Classic boat withdrawal and fishing checks passed")
