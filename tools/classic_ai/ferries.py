@@ -81,7 +81,7 @@ def rows(lines):
         row["traced"] = int(recorded)
         row["first_ms"] = receipts[0][0] if receipts else None
         cap = min(end, row["next_ms"] or end)
-        for minutes in (5, 10):
+        for minutes in (5, 10, 3):
             stop = row["landed_ms"] + minutes * 60000
             full = stop <= cap
             row[f"observed_{minutes}"] = int(full)
@@ -99,13 +99,66 @@ def rows(lines):
         yield row
 
 
+def journeys(lines):
+    """Keep trips that failed to board. A return can overlap another departure."""
+    seed = ""
+    pending, returning, trips = {}, {}, []
+    for raw in lines:
+        if not raw.startswith(("EE-AI ", "EE-GAME ")):
+            continue
+        _, ms, player, msg = raw.split(None, 3)
+        msg = msg.partition(" |")[0].strip().removeprefix("next next.print classic_lua ")
+        if not msg.startswith(("start ", "ferry.")):
+            continue
+        f = dict(item.split("=", 1) for item in msg.split() if "=" in item)
+        if msg.startswith("start "):
+            if trips:
+                raise ValueError("pass each game as a separate log")
+            seed = f.get("seed", "")
+            continue
+        event = msg.split()[0]
+        if event == "ferry.start":
+            trip = dict(seed=seed, player=player, start_ms=int(ms), ship=f.get("ship"),
+                        kind=f.get("kind"), patch=f.get("patch"), planned=f.get("n"),
+                        retries=0, outcome="open", end_ms=None, arrived=None, assigned=None,
+                        aboard_on_abort=None, return_retries=0, return_ms=None, return_status=None,
+                        returned=None)
+            pending[player] = trip
+            trips.append(trip)
+        elif event in ("ferry.returned", "ferry.retry_home"):
+            key = player, f["ship"]
+            if key in returning:
+                if event == "ferry.returned":
+                    returning.pop(key).update(return_ms=int(ms), return_status=f["status"],
+                                              returned=int(f["n"]) if "n" in f else None)
+                else:
+                    returning[key]["return_retries"] += 1
+        elif player in pending:
+            trip = pending[player]
+            if event == "ferry.retry":
+                trip["retries"] += 1
+            elif event == "ferry.back":
+                trip["aboard_on_abort"] = int(f["n"])
+                returning[player, f["ship"]] = trip
+            elif event == "ferry.aborted":
+                pending.pop(player).update(outcome=f["why"], end_ms=int(ms))
+            elif event == "ferry.landed":
+                pending.pop(player).update(outcome="landed", end_ms=int(ms),
+                                           arrived=int(f["n"]), assigned=f.get("working"))
+    yield from trips
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--journeys", action="store_true",
+                        help="one row per departure, including aborted trips and passenger returns")
     parser.add_argument("logs", nargs="+", type=Path)
     writer = None
-    for log in parser.parse_args().logs:
+    args = parser.parse_args()
+    read = journeys if args.journeys else rows
+    for log in args.logs:
         with log.open(encoding="utf-8", errors="replace") as stream:
-            for row in rows(stream):
+            for row in read(stream):
                 if writer is None:
                     writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
                     writer.writeheader()

@@ -218,6 +218,79 @@ prints absolute timestamps in milliseconds.
 [Whole games](results/classic_pace_island_ferries_result.csv) ·
 [Civilizations and epochs](results/classic_pace_island_ferries_stops.csv)
 
+## Reserving and returning workers
+
+On map 67024 player one's worker 16777239 received three accepted
+orders in 33 game seconds. Board at 4,962,194 ms, repair a building
+at 4,978,610, board again at 4,992,974. [Reserving the boat](CLASSIC_SHORE_GUNS.md#one-transport-per-job)
+alone left the workers available for construction.
+
+* `d2145fd30b` checks the same crew assignments as construction
+  and promotions before boarding. It keeps a worker reserved until
+  the end of the update that lands or releases the crew.
+* `1f2676dadb` lets a stalled transport and distant passengers
+  approach the same shore separately. A load command can steer
+  the ship away again, so wait for the hull or up to 18 seconds.
+  Loading progress restarts the 30-second stall check. Neither
+  changes the original three-minute boarding deadline.
+* Cancel unfinished load orders at departure or abandonment.
+  Leave a worker who has moved to cover alone. A ship carrying
+  passengers after a cancellation returns to the boarding shore.
+  Other ships and workers can take new assignments during the return.
+  A second attempt can use a different beach on the home island.
+  See the [controller tests](../../tools/classic_ai/ferry_recovery_tests.lua).
+
+Run the [four development games](CLASSIC_ISLAND_FISHING.md) with
+all seats on `eaeff0c734`, then all on `1f2676dadb`. Both use the
+same simulator with the upgrade correction. Stop counting at 200
+minutes. All 11 seats enter the economic totals. Only the seven
+seats on 67004, 67024 and 67026 attempted worker ferries. These are
+correlated development observations.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Departures planned | 118 | 124 |
+| Boarding timeouts | 40 | 28 |
+| Lost hull / no confirmed arrival | 2 / 2 | 4 / 7 |
+| Completed / still underway | 73 / 1 | 83 / 2 |
+| Workers ashore / assigned | 250 / 230 | 299 / 245 |
+| Complete three-minute follow-ups | 244 | 291 |
+| Workers making a deposit within three minutes | 130 | 141 |
+| Three-minute receipts / metal | 2,085 / 1,455 | 2,265 / 1,590 |
+| Enemy kills of workers within three minutes | 24 | 26 |
+| Complete ten-minute follow-ups | 226 | 276 |
+| Ten-minute receipts / metal | 9,090 / 6,480 | 9,360 / 7,005 |
+| Ten-minute receipts of the requested resource | 8,070 | 8,025 |
+| Enemy kills of workers within ten minutes | 44 | 61 |
+| Whole-game metal collected / used | 540,238 / 511,052 | 545,091 / 514,969 |
+| Whole-game land worker / fishing losses | 300 / 268 | 329 / 305 |
+
+Five cancellations left nine passenger places occupied in total.
+All five returns reported a landing. That status confirms an empty
+hold and at least one passenger ashore on the intended island. A
+worker could make more than one trip. `4e74644a4b` also logs the
+number actually ashore on future returns.
+
+Keep the crew reservation and recovery. More passengers reached
+the shore but fewer of them deposited within three minutes as a
+fraction of arrivals with complete observations (53% to 48%).
+On 67024, ten-minute worker deaths rose from 5 to 29. Four trips
+to the same stone patch turned back with passengers. On 67026
+player two went from 150 to 1,980 metal in the same window. Check
+repeated attempts, enemy control and drop sites when choosing the
+next destination.
+
+Use `python3 tools/classic_ai/ferries.py --journeys game.log` to
+include failed and unfinished trips. The default worker report now
+includes a three-minute window alongside five and ten. `retries`
+counts separate approaches to the pickup. `return_status` refers
+to the recovery voyage. It leaves the original abort in `outcome`.
+For whole-game results, `landed` counts troops.
+
+[Trips](results/classic_pace_ferry_recovery_trips.csv) ·
+[Workers by seat](results/classic_pace_ferry_recovery_seats.csv) ·
+[Whole games](results/classic_pace_ferry_recovery_outcomes.csv)
+
 ## Joint test and decision
 
 Run the complete policy on those same six paid starts, with every
