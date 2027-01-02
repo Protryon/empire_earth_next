@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Fishing under shore fire](CLASSIC_ISLAND_FISHING.md) | `767808bf69`, `5a1baf0ba8` | Recheck live jobs and escape shore guns through shallows. Four island lobbies at 120 minutes, 182 → 151 boat losses and −1.6% catch. Most of the change comes from 67026. | Default for spear openings. Moving ships remain a risk. |
 | [Island spending after game 9](CLASSIC_GAME_9.md) | `9c54189fa6`, `bc69ea95a7` | Pay for crew research and let a broken home guard replace losses while saving. Metal +5.7% at 120 across four maps. The emergency has a budget regression. | Default on Standard Prehistoric island starts. |
 | [Boarding shore](CLASSIC_ISLAND_CROSSINGS.md#when-the-pickup-is-on-the-wrong-island) | `197ea0beb4` | Retry near a known soldier if the first shore is on another island. Four problem maps went from 20 to 32 landings, with higher losses to buildings. | Default for land armies crossing between islands. |
 | [Defended landings](CLASSIC_ISLAND_ASSAULTS.md) | Test fixture | Across eight maps a two-transport force with 20 phalanxes and two catapults cleared the stronger defense zero times alone and eight with two frigates. | Test support in full games. No change to orders. |
