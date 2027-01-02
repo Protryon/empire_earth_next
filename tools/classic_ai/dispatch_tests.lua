@@ -640,4 +640,36 @@ do
     assert(R.gatherers(mine.id) == 1)
 end
 
+-- Off-island work can disappear while the ferry is crossing.
+-- Do not turn a newly idle miner into an explorer of enemy territory.
+do
+    local old_reach, old_explore = ai.reach, ai.explore
+    local now = {time=3000, era=ERA.copper, town_x=20, town_y=10}
+    local state = {t={island=true, personality={}}}
+    local worker = {id=43,x=50,y=17}
+    local count = 0
+    R.begin_step(now)
+    ai.reach = function(x,y,tx,ty)
+        assert(x==20 and y==10 and ty==17)
+        return tx<30
+    end
+    ai.explore = function(ids)
+        assert(#ids==1 and ids[1]==43)
+        count = count+1
+        return "ok"
+    end
+    D.explore_idle(now,state,worker)
+    assert(count==0)
+    worker.x=21
+    D.explore_idle(now,state,worker)
+    assert(count==1, "town scouts are still useful")
+    worker.x=50
+    state.t.deathmatch=true
+    D.explore_idle(now,state,worker)
+    state.t.deathmatch, state.t.island=false,false
+    D.explore_idle(now,state,worker)
+    assert(count==3)
+    ai.reach, ai.explore = old_reach, old_explore
+end
+
 print("Classic guard response checks passed")

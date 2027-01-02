@@ -283,4 +283,50 @@ ai.tile=function(x) return {terrain=x==59 and 1 or x==43 and 10 or 0} end
 local ground_targets, flight_targets = regions(intel,2,true), regions(intel,2)
 assert(#ground_targets==1 and ground_targets[1].id==2 and ground_targets[1].score==23)
 assert(#flight_targets==2 and flight_targets[1].id==1 and flight_targets[2].id==3)
+-- A hull may be much larger than the number of jobs on one patch.
+-- Respect the actual mining limit on both sides of the crossing.
+do
+    local R = require("classic_lua.resource")
+    local state = memory()
+    list = {7}
+    state.t.island, state.t.behavior.mining_limit = true, 6
+    local assigned = 6
+    R.gatherers = function(id) assert(id==10) return assigned end
+    local mine = {id=10, kind="gold", x=38, y=25, amount=800}
+    local idle = {}
+    R.unit = function(id) return id==10 and mine or units[id] end
+    R.tower_risk = function() return false end
+    R.add_idle = function(_,id) idle[#idle+1]=id end
+    R.send_to_gather = function(_,id,site)
+        assert(site==mine and id==100)
+        assigned = assigned+1
+        return true
+    end
+    local passengers
+    N.plan = function(_,ids,ships)
+        passengers=ids
+        return {ships={ships[1].id}}
+    end
+    local function crossing() return Ferry.request(view(),state,citizens,mine) end
+    assert(not crossing() and not state.ferry.trip)
+    assigned=5
+    state.cross_ships[7]=true
+    local request=view()
+    assert(not Ferry.request(request,state,citizens,mine))
+    assert(request.needs.stranded==1, "price the available job only")
+    state.cross_ships[7]=nil
+    assert(crossing() and #passengers==1 and passengers[1]==100)
+    assert(not Ferry.busy(state,101))
+    N.landing_step = function() return "landed", passengers end
+    assigned=6
+    Ferry.step(view(),state)
+    assert(assigned==6 and idle[1]==100 and not Ferry.busy(state,100))
+    assigned=4
+    assert(crossing() and #passengers==2)
+    assigned=5
+    Ferry.step(view(),state)
+    assert(assigned==6 and #idle==2 and idle[2]==101)
+    state.t.planets=true
+    assert(crossing() and #passengers==2, "planetary expeditions are separate")
+end
 print("naval transport tests passed")

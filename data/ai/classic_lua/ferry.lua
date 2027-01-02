@@ -144,7 +144,15 @@ local function free_transports(memory)
     return out
 end
 
--- RequestFerry(stranded, far): a free transport takes as many of the stranded citizens as it holds to the far
+-- Use the same job limit as the overland resource finder. Other
+-- workers may get there while the ship is crossing.
+local function vacancies(memory, site)
+    if not site or not memory.t or not memory.t.island or memory.t.deathmatch or memory.t.planets
+            or not (site.kind == "iron" or site.kind == "gold" or site.kind == "stone") then return end
+    return math.max(0, T.b(memory, "mining_limit") - R.gatherers(site.id))
+end
+
+-- RequestFerry(stranded, far): a free transport takes the workers needed at the far
 -- resource (FerryGatherers; the island expansion timer starts again); none free: one more transport ordered when
 -- fewer than 4 exist and none is requested or being made
 function M.request(view, memory, stranded, far)
@@ -156,11 +164,13 @@ function M.request(view, memory, stranded, far)
     if class == nil then
         return false
     end
+    local jobs = vacancies(memory, far)
+    if jobs == 0 then return false end
     local free = free_transports(memory)
     if #free > 0 then
         local t, workers = free[1], {}
         for _, u in ipairs(stranded) do workers[#workers+1] = u.id end
-        local lift = N.manifest(workers, {t}, "sea", t.cap)
+        local lift = N.manifest(workers, {t}, "sea", math.min(jobs or t.cap, t.cap))
         local ids = lift.units
         if #ids == 0 then return false end
         local L, why = N.plan({x = far.x, y = far.y, player = 0}, ids, lift.ships)
@@ -172,13 +182,14 @@ function M.request(view, memory, stranded, far)
             f.trip = {L = L, far = far.id, kind = far.kind, busy = busy}
             M.busy_now = busy
             f.next_island = view.time + T.island_expansion_timer(memory) * 60000
-            print(string.format("classic_lua ferry.start n=%d to=%d,%d ship=%d", #ids, far.x, far.y, t.id))
+            print(string.format("classic_lua ferry.start n=%d to=%d,%d ship=%d kind=%s patch=%d jobs=%d idle=%d",
+                #ids, far.x, far.y, t.id, far.kind or "-", far.id or -1, jobs or -1, #stranded))
             return true
         end
         print(string.format("classic_lua ferry.noplan why=%s", tostring(why)))
         return false
     end
-    D.needs(view).stranded = #stranded
+    D.needs(view).stranded = math.min(jobs or #stranded, #stranded)
     return false
 end
 
@@ -197,14 +208,18 @@ function M.step(view, memory)
     if res == "landed" then
         local far = R.unit(trip.far)
         local rm = R.state(memory)
+        local working = 0
         for _, id in ipairs(out) do
             -- The route may have come under fire while the ship was at sea.
-            if far == nil or (far.amount or 0) <= 0 or R.tower_risk(memory, R.unit(id), far)
-                or not R.send_to_gather(memory, id, far) then
+            if far and (far.amount or 0) > 0 and vacancies(memory, far) ~= 0
+                    and not R.tower_risk(memory, R.unit(id), far) and R.send_to_gather(memory, id, far) then
+                working = working + 1
+            else
                 R.add_idle(rm, id)
             end
         end
-        print(string.format("classic_lua ferry.landed n=%d", #out))
+        print(string.format("classic_lua ferry.landed n=%d patch=%d working=%d ids=%s",
+            #out, trip.far or -1, working, table.concat(out, ",")))
         f.trip = nil
     elseif res == "aborted" then
         print(string.format("classic_lua ferry.aborted why=%s", tostring(out)))

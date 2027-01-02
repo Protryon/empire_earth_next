@@ -154,6 +154,20 @@ local SCOUT_TRIP, LOSS_WINDOW, SCOUT_PAUSE = 300000, 90000, 600000
 
 function D.explore_idle(view, memory, worker)
     if D.home_under_attack(memory) then return end
+    -- A spare worker on an outlying island is the next miner,
+    -- builder or repairer. Leave scouting that coast to the fleet.
+    local t = memory.t
+    if t and t.island and not t.deathmatch and not t.planets then
+        local tx, ty = R.town(view)
+        if tx and not ai.reach(tx, ty, worker.x, worker.y) then
+            if view.time % 60000 < 10000 and not view.shore_idle then
+                view.shore_idle = true
+                print(string.format("classic_lua outpost.idle worker=%d at=%d,%d",
+                    worker.id, worker.x, worker.y))
+            end
+            return
+        end
+    end
     local s = memory.dispatch
     local watch = s and view.era >= ERA.copper and require("classic_lua.units").hire_for_jobs(memory)
     if watch and view.time < (s.scout_after or 0) then return end
