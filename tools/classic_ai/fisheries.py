@@ -40,10 +40,13 @@ def summary(lines, seat, end=None, *, start=0):
     income = 0
     # Measure a hull from its logged launch. A saved game can start
     # with boats afloat whose earlier trips are absent from the log.
-    catch, lost = {}, []
+    catch, lost, distance = {}, [], []
+    launches, upgrades = set(), set()
+    no_dock = 0
     moved, returned, affected = {}, {}, set()
     for line in lines:
-        if not any(tag in line for tag in ("- deposit ", "vessel.created ", "next.cmd train ", "next.death unit=boat ",
+        if not any(tag in line for tag in ("- deposit ", "- fish.delivery ", "vessel.created ", "vessel.swapped ",
+                                           "next.cmd train ", "next.death unit=boat ",
                                            "classic_lua sea.", "next.cmd gather ")):
             continue
         if not (event := TRACE.match(line)) or int(event[2]) != seat:
@@ -54,8 +57,18 @@ def summary(lines, seat, end=None, *, start=0):
         if "classic_lua vessel.created " in msg:
             fields = game_log.kv(msg)
             if fields.get("name") in boats and "id" in fields:
+                launches.add(fields["id"])
                 catch.setdefault(fields["id"], 0)
-        elif msg.startswith("- deposit "):
+        elif "classic_lua vessel.swapped " in msg:
+            fields = game_log.kv(msg)
+            if fields.get("name") in boats and "id" in fields:
+                # The upgrade also emits a creation. Treat a missing
+                # launch or a legacy swap without the old ID as unknown.
+                new = fields["id"]
+                upgrades.add(new)
+                prior = catch.pop(fields.get("old"), None)
+                catch[new] = None if prior is None else prior + (catch.get(new) or 0)
+        elif msg.startswith(("- deposit ", "- fish.delivery ")):
             deposits = True
             fields = game_log.kv(msg)
             if fields["res"] == "2":
@@ -63,7 +76,7 @@ def summary(lines, seat, end=None, *, start=0):
                     unknown = True
                 elif fields["cls"] in local_bank.fishing_classes():
                     income += int(fields["amount"])
-                    if fields["unit"] in catch:
+                    if catch.get(fields["unit"]) is not None:
                         catch[fields["unit"]] += int(fields["amount"])
                 returned.pop(fields["unit"], None)
         elif order := recovery.accepted_train(line, seat):
@@ -79,6 +92,13 @@ def summary(lines, seat, end=None, *, start=0):
             if game_log.off_map_citizen(line):
                 continue
             fields = game_log.kv(msg)
+            # Older drop= fields only measure land storage.
+            if "dock" in fields:
+                d = int(fields["dock"])
+                if d < 0:
+                    no_dock += 1
+                else:
+                    distance.append(d)
             delivered = catch.pop(fields.get("id"), None)
             if delivered is not None:
                 lost.append(delivered)
@@ -113,9 +133,13 @@ def summary(lines, seat, end=None, *, start=0):
     result["boats_moved"] = len(affected)
     result["fishing_food"] = income if deposits and not unknown else None
     complete = result["fishing_food"] is not None
+    result["fishing_launches"] = len(launches - upgrades)
+    result["fishing_upgrades"] = len(upgrades)
     result["boats_lost_since_launch"] = len(lost)
     result["lost_without_delivery"] = lost.count(0) if complete and lost else None
     result["median_food_before_loss"] = median(lost) if complete and lost else None
+    result["losses_without_dock"] = no_dock if distance or no_dock else None
+    result["median_dock_distance_at_loss"] = median(distance) if distance else None
     return result
 
 

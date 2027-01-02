@@ -81,10 +81,12 @@ minutes. Every side changes, so a loss can be the other patrol's gain.
 On the game 9 map Purple's losses fell from 29 to two while Blue's
 rose from 19 to 48 and Yellow's from three to 33. The match used
 Classic in all seats and cannot reproduce the player's commands.
-Matching dead boat IDs to actual deposits over all four games found
-11 → 30 with no delivery. Median food delivered by a boat eventually
-lost went **up** from 120 to 160. Losing an old hull after a long
-shift has a different cost from repeatedly buying into a blockade.
+An [audit of upgrades](results/classic_pace_island_escorts_audit.csv)
+finds 6–11 boats died without a delivery in the prior games and
+30–31 in the return-fire games. The original calculation of 11 → 30
+used individual IDs. An epoch upgrade creates a new ID. Without the
+old ID we cannot recover full lifetime earnings for those crews.
+Only 53 and 109 losses respectively have a complete history here.
 
 ## Change one player
 
@@ -119,11 +121,13 @@ actual killer rather than counting apparent kills when a target
 disappears in fog. Value the hulls using the
 [base prices](../../tools/classic_ai/exchange.py), without technology,
 bonuses or lost production. `earn` separately credits kills by our
-warships, including units on land. `zero` counts boats whose recorded
-launch and death span no deposit. [fisheries.py](../../tools/classic_ai/fisheries.py)
-reports that figure and median food per lost boat from a game log
-with classed deposits. It leaves these fields blank for logs without
-the income trace or without a tracked launch and loss.
+warships, including units on land. In the original tables `built` and
+`naval` include epoch replacements and `zero` counts IDs with no
+delivery. In the audit, `launches` and `naval_launches` exclude
+replacements. The lower bound `zero` uses only known launches.
+The upper bound `ceiling` counts every lost boat with no receipt
+since its last ID change. Among the seven changed seats, the
+bounds rise from 4–7 to 21–24.
 
 Keep return fire. Exchange improved in five of the seven seats.
 Both the controlled fights and actual games support making an
@@ -132,3 +136,30 @@ Purple-only trial the extra 15 fishing losses included nine more
 boats without a delivery. A strong opponent also losing ships
 can hide this cost in a mirror game. Test the launch site and the
 route a working crew chooses as separate decisions.
+
+## Reading a playtest after b4869bfcb6
+
+Run `python3 -IB tools/classic_ai/fisheries.py ~/game-9.log --player 4`
+with the new log path. Existing logs retain their missing fields.
+
+* Ordinary AI tracing includes `fish.delivery` with the amount
+  credited, hull ID, unit class and storage ID. With the deposits
+  experiment on, a normal deposit row takes its place. Full income
+  readers can still distinguish a complete ledger.
+* `vessel.swapped` links the previous ID to its replacement.
+  [The reader](../../tools/classic_ai/fisheries.py) carries receipts
+  through those links. It excludes boats with an unknown launch
+  from lifetime results and leaves those results blank without
+  receipts or eligible losses.
+* Boat deaths include `dock`, the distance in tiles to the nearest
+  completed friendly dock owned by the player, or −1 without one.
+  This measures direct distance. The route may be longer or cross
+  another body of water. `drop` keeps its land storage meaning.
+
+Replayed Small Islands 67024 to minute 77 with ordinary logging
+and with deposits and spending enabled. Both PGO runs matched all
+5,422 tick samples and 6,592 order records. All 475 fishing receipts
+matched line for line after the event name changed, worth 4,480
+and 5,020 food. All 25 losses had a dock distance. The two medians
+were 27.5 and 13 tiles. A third replay with the Lua swap links
+also matched every tick sample and linked 34 fishing upgrades.

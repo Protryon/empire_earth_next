@@ -1065,7 +1065,9 @@ function M.on_events(memory, events, time)
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
         if (e.kind == "created" or e.kind == "swapped") and e.type and e.type:match("^s%d%d?_") then
-            print(string.format("classic_lua vessel.%s id=%d name=%s", e.kind, e.new or e.unit, e.type))
+            -- An epoch upgrade creates a second ID for the same hull.
+            local prior = e.kind == "swapped" and (" old=" .. e.unit) or ""
+            print(string.format("classic_lua vessel.%s id=%d name=%s%s", e.kind, e.new or e.unit, e.type, prior))
         end
         -- An epoch upgrade replaces even an unfinished tower. Keep the
         -- original foundation linked to later shots and building losses.
