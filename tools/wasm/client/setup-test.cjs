@@ -49,20 +49,19 @@ async function main(url, out) {
         await click("random_map");
         await iced.widget(page, "map_type", "Continental");
         await iced.widget(page, "unit_limit", "2000");
-        await click("players_9_16");
+        await iced.widget(page, "engine_1", "Classic");
+        await iced.widget(page, "player_type_7", "Closed");
+        await iced.widget(page, "player_type_8", "Closed");
         await iced.widget(page, "player_type_15", "Closed");
         await click("player_type_15");
         const [, , px, py, pw, ph] = await iced.widget(page, "combo_popup");
         await page.mouse.click(px + pw / 2, py + ph / 2);
         await iced.widget(page, "player_type_15", "Computer");
         await iced.widget(page, "engine_15", "Classic");
-        await shot("setup-second-page");
-        await click("players_1_8");
-        await iced.widget(page, "engine_1", "Classic");
-        await click("players_9_16");
-        await iced.widget(page, "player_type_15", "Computer");
+        await lastOption("citizens_15", "20", true);
+        await iced.widget(page, "player_type_7", "Closed");
+        await shot("setup-sixteen-slots");
         await lastOption("player_type_15", "Closed", false);
-        await click("players_1_8");
         await iced.widget(page, "engine_1", "Classic");
         await lastOption("engine_1", "Age of AI", false);
         await click("engine_1");
@@ -85,7 +84,7 @@ async function main(url, out) {
         assert.deepEqual(starts, []);
         assert.equal(await page.evaluate(() => localStorage.getItem("ee.name")), "Scout");
         assert.deepEqual(errors, []);
-        console.log("PASS desktop Iced forms 12, 6, 26, name, back, Classic default, Age of AI selection, Space Age Classic start");
+        console.log("PASS desktop Iced forms 12, 6, 26, name, back, all 16 slots, Classic default, Age of AI selection, Space Age Classic start");
     } catch (e) {
         console.log(errors, (await page.getAttribute("#front","data-controls"))?.slice(-780));
         await shot("failure");

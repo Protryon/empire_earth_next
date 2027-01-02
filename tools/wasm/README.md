@@ -20,7 +20,8 @@ and hold for half a second to give a right-click order. Use two fingers to pan a
 Tap the top-left menu button to pause, save or change settings.
 
 Open [the local game](http://127.0.0.1:8787/). Choose **Single Player**, then **Play Random Map**.
-Pick the map type, starting epoch, difficulty and the computer's AI in Game Setup. Press **Start Game**.
+Game Setup shows all 16 player slots at once. Change **Closed** to **Computer** to add an opponent.
+Pick the map type, starting epoch, difficulty and each computer's AI. Press **Start Game**.
 The title, single-player, setup, settings and pause screens, confirmations, save dialog, file pickers
 and in-game HUD use the desktop game's Iced views, layout, art, text and events.
 The game starts with the same choices as a fresh desktop installation, including Classic AI.

@@ -32,7 +32,7 @@ sys.path.insert(0, str(HERE))
 from ai_game import CITIZENS, DEFAULTS, DISMISS, LOBBY, GAME, NAMED, PLAYER_TYPE, TEAM, parse_state, resolve
 
 MAIN, SINGLE, SETTINGS = 12, 6, 5
-SETUP_SLOTS = 16  # The desktop lobby model exposes both pages of eight players.
+SETUP_SLOTS = 16  # All player rows in single-player Random Map Setup.
 GAME_SPEED = 209
 WINDOWS = sys.platform == 'win32'
 

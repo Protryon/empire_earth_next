@@ -187,7 +187,7 @@ class TownPatrol(unittest.TestCase):
 
 
 class FixtureRoutes(unittest.TestCase):
-    def test_full_random_map_includes_the_second_page(self):
+    def test_full_random_map_includes_all_sixteen_slots(self):
         from types import SimpleNamespace
 
         args = SimpleNamespace(ai_players=15, map_size='Huge', map_type='Continental', difficulty='Hard',
