@@ -2732,7 +2732,14 @@ local function cross_step(view, memory, g)
             end_crossing(view, memory, g, "ineligible")
             return
         end
-        if (plan or #lift.units == #foot) and #lift.ships > 0 then
+        -- A growing field army can outgrow every new ship before it
+        -- launches. Allow a substantial first wave. Wait for the whole
+        -- force on small raids, aid missions and coordinated expeditions.
+        local wave = not plan and view.embark == nil and #lift.units < #foot and #lift.units >= 16
+            and memory.t and memory.t.island and not memory.t.deathmatch
+            and g.mission ~= 3 and not g.wonder_id and not g.wonder_defend
+            and not M.dispatch.home_under_attack(memory)
+        if (plan or wave or #lift.units == #foot) and #lift.ships > 0 then
             local L, why = NAVY.plan({x = g.x, y = g.y, player = g.enemy or 0}, lift.units, lift.ships,
                 {crossing=true, site_x=c.approach and c.approach.site_x, site_y=c.approach and c.approach.site_y})
             if L == nil then
@@ -2750,6 +2757,12 @@ local function cross_step(view, memory, g)
             if plan and plan.air then
                 M.board_air(c, g, plan, screen)
             elseif #lift.units < #foot then
+                -- Do not release the reserve until the ships have a
+                -- valid boarding point and a safe beach.
+                if wave then
+                    print(string.format("classic_lua convoy.wave id=%d available=%d sail=%d left=%d",
+                        g.id, #foot, #lift.units, #foot-#lift.units))
+                end
                 local keep = {}
                 for _, id in ipairs(lift.units) do keep[#keep+1] = id end
                 for _, id in ipairs(screen) do keep[#keep+1] = id end
@@ -2765,7 +2778,13 @@ local function cross_step(view, memory, g)
             end_crossing(view, memory, g, "no_dock")
             return
         end
-        M.dispatch.needs(view).crossing = lift.missing
+        if memory.t and memory.t.island and c.ships ~= #lift.ships then
+            c.ships = #lift.ships
+            print(string.format("classic_lua convoy.short id=%d units=%d fit=%d ships=%d missing=%d hull=%s",
+                g.id, #foot, #lift.units, c.ships, lift.missing, class))
+        end
+        local needs = M.dispatch.needs(view)
+        needs.crossing = math.max(needs.crossing or 0, lift.missing)
         return
     end
     local res, out = M.landing_step(view, memory, g, c)

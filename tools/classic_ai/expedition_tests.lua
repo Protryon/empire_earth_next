@@ -333,4 +333,22 @@ roster[102],roster[103],roster[104]=nil,nil,nil
 assert(spend()==c2 and spent==2)
 m.t.deathmatch=false
 assert(not spend())
+-- An actual crossing shortage on a standard island buys one current
+-- hull. A full town, an attack at home or a busy dock takes precedence.
+available(222,"boat")
+view.needs={crossing=9}
+local transport=request("boat")
+assert(not spend(1))
+m.dispatch={time=0,alert=100}
+assert(not spend())
+m.dispatch=nil
+refused=true
+assert(not spend() and transport.n==1 and um.waiting.boat==1 and spent==2)
+refused=false
+assert(spend()=="boat" and transport.n==0 and um.waiting.boat==0 and spent==2)
+view.needs={landing=8}
+assert(not spend())
+view.needs={crossing=12}
+m.t.island=false
+assert(not spend())
 print("Expedition checks passed")

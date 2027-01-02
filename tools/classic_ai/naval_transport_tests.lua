@@ -118,6 +118,54 @@ cross(view(),other,tanks)
 assert(#tanks.crossing.L.ships==2)
 N.plan=planned
 
+-- The transports seat 28. An army of forty can establish a beachhead
+-- without sending a lone ship. An unsafe site never splits the army.
+do
+    local stop, release, clock = ai.stop, ai.release, ai.time
+    ai.time = function() return 20000 end
+    local stopped, released
+    ai.stop = function(ids) stopped=table.concat(ids,",") end
+    ai.release = function(ids) released=table.concat(ids,",") end
+    local function force()
+        local f=group()
+        f.units, f.aims = {}, {}
+        for i=201,240 do
+            units[i]={type="passenger",player=1}
+            f.units[#f.units+1]=i
+            f.aims[i]=5
+        end
+        return f
+    end
+    local function wait(opts, setup)
+        local f=force()
+        if setup then setup(f) end
+        local v=view()
+        cross(v,opts,f)
+        assert(not f.crossing.L and v.needs.crossing>0 and #f.units==40 and not released)
+    end
+    local island={t={island=true}}
+    wait({})
+    wait({t={island=true,deathmatch=true}})
+    wait({t=island.t, dispatch={time=3,alert=5}})
+    wait({t=island.t,sea={raid={phase="out",L={ships={5}}}}})
+    wait(island,function(f) f.mission=3 end)
+    wait(island,function(f) f.wonder_id=18 end)
+    local blocked=force()
+    blocked.goto_x, blocked.goto_y=12,15
+    N.plan=function() return nil,"no_shore" end
+    cross(view(),island,blocked)
+    assert(not blocked.crossing and #blocked.units==40 and not released)
+    local launch=force()
+    N.plan=function(_,ids,ships)
+        assert(#ids==28 and #ships==2 and #ships[1].seats==14 and #ships[2].seats==14)
+        return {ships={ships[1].id,ships[2].id}}
+    end
+    cross(view(),island,launch)
+    assert(#launch.units==28 and launch.aims[228]==5 and not launch.aims[229])
+    assert(stopped==released and released=="229,230,231,232,233,234,235,236,237,238,239,240")
+    ai.stop, ai.release, ai.time, N.plan=stop,release,clock,planned
+end
+
 -- Mixed units do not all need berths. An Apache flies alongside.
 -- A dead, captured or already garrisoned member cannot block a trip.
 classes.apache={category="air",domain="land",can_board_sea=false}

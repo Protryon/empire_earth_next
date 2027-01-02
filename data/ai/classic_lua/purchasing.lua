@@ -2427,6 +2427,13 @@ local function warships(view, classes)
 end
 
 function P.prepare_landing(view, memory, room)
+    -- On a standard island start an actual shortfall can outrank
+    -- routine training. Use the active hull, consume its existing
+    -- request and charge the same payment and reserves as any ferry.
+    if room >= 2 and memory.t.island and not memory.t.deathmatch
+            and (D.needs(view).crossing or 0) > 0 and not D.home_under_attack(memory) then
+        return order_lift(view, memory, require("classic_lua.ferry").transport_class(view))
+    end
     if room < 2 or view.era < ERA.atomic_modern or not memory.t.island or not memory.t.deathmatch
             or view.army_count < 12 or D.home_under_attack(memory) then return end
     local hull = require("classic_lua.ferry").transport_class(view)
