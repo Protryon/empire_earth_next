@@ -277,12 +277,16 @@ function M.plan(target, soldiers, transports, opts)
         return nil, "no_water"
     end
     -- the boarding shore: the own land's shore on this sea nearest the soldiers' centre
-    local sx, sy, n, origin = 0, 0, 0, nil
+    local sx, sy, n = 0, 0, 0
+    local origin, first
     for _, id in ipairs(soldiers) do
         local u = ai.unit(id)
         if u ~= nil then
             sx, sy, n = sx + u.x, sy + u.y, n + 1
-            if opts.crossing and not origin then origin = island(u.x, u.y) end
+            if opts.crossing and not origin then
+                origin = island(u.x, u.y)
+                if origin then first = u end
+            end
         end
     end
     if n == 0 then
@@ -300,7 +304,19 @@ function M.plan(target, soldiers, transports, opts)
     local destination = island(best.x, best.y)
     if opts.crossing and origin then
         if origin == destination then return nil, "same_island" end
-        if origin ~= island(bx, by) then return nil, "wrong_shore" end
+        if origin ~= island(bx, by) then
+            -- A dispersed army's centre can be over water or on
+            -- another island. Try the soldier who gave us the origin.
+            -- The transports can collect others along the way.
+            local tile = ai.tile(first.x, first.y)
+            local x, y = ai.shore(first.x, first.y, {
+                sea = sea, land = tile and tile.continent, max = 40,
+            })
+            if not x or island(x, y) ~= origin then return nil, "wrong_shore" end
+            print(string.format("classic_lua island.assemble old=%d,%d new=%d,%d from=%d,%d n=%d",
+                bx, by, x, y, first.x, first.y, n))
+            bx, by = x, y
+        end
     end
     local bwx, bwy = water_by(bx, by, sea)
     if bwx == nil then

@@ -74,6 +74,32 @@ assert(reason=="wrong_shore")
 ai.area=a
 local other=assert(route(true))
 assert(other.origin==20 and other.destination==27)
+-- The centre of this force is on a different shore. Skip the
+-- passenger in the shallows when choosing the fallback on land.
+do
+    local old = ai.shore
+    people[1].x, people[8].x = 11, 41
+    local retries, pickup = 0, 10
+    ai.shore = function(x, y, opts)
+        if not opts.sea then return old() end
+        assert(opts.sea==8 and opts.max==40)
+        if x==13 then return 40,4 end
+        assert(x==9 and y==2 and opts.land==1)
+        retries = retries+1
+        return pickup,2
+    end
+    local retry = assert(route(true))
+    assert(retry.origin==20 and retry.board_x==10 and retry.board_y==2)
+    assert(retry.board_wx==11 and retry.board_wy==2 and #retry.soldiers==8)
+    assert(route(false).board_x==40 and retries==1)
+    pickup = nil
+    _,reason=route(true)
+    assert(reason=="wrong_shore")
+    pickup = 7
+    _,reason=route(true)
+    assert(reason=="no_board_water")
+    ai.shore, people[1].x, people[8].x = old, 9, 9
+end
 N.landing_step(plan)
 assert(loads[82]=="1,2,3,4,5,6,7" and loads[81]=="8")
 -- Only a late arrival and the last tank still need to board. A
