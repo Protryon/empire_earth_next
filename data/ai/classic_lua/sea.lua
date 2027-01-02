@@ -442,8 +442,8 @@ end
 -- lib.groups group, role "fleet"): FLEET.size warships, FLEET.per_epoch more an epoch after the Stone Age, FLEET.max at
 -- most, of the best class the dock trains now (attack x hit points over the cost), the warships the engine holds
 -- taken in and one more ordered at a time while it is short. Every FLEET.step_ms:
---   home   -> the seen enemy warships and armed buildings within 10 tiles outweigh it by 1.5: back to the water by the
---             own fishing boats (else the dock), the place avoided FLEET.avoid_ms
+--   home   -> outmatched by 1.5 within 10 tiles, return fire in open water at close range or retreat to a dock,
+--             avoiding the place for FLEET.avoid_ms
 --   guard  -> enemy warships, transports, boats or citizens seen within FLEET.guard_r of the own fishing boats: the
 --             fleet attacks them (warships first) unless their warships outweigh it by 1.5
 --   fight  -> hunting or exploring, what it meets within FLEET.reach (warships, transports, boats and shore citizens,
@@ -628,6 +628,58 @@ local function fleet_targets(cx, cy, r, tower_r)
     return out
 end
 
+-- When retreat would keep interrupting fire, finish one ship in
+-- contact. Do not pursue a retreating target under a shore battery.
+local function return_fire(ships, near, cx, cy, aim)
+    local lead = ships[1]
+    local best, score
+    for _, id in ipairs(near) do
+        local u = ai.unit(id)
+        if u and u.category == "building" and ai.can_hurt(u.type, lead.type) then return end
+        if u and u.category == "ship" and (u.attack or 0) > 0 and ai.can_hurt(lead.type, u.type) then
+            local dist = d2(cx, cy, u.x, u.y)
+            local reach = math.max(lead.range or 0, u.range or 0) // 100 + 1
+            local cost = dist + (u.hp or 0) // 20 - (id == aim and 30 or 0)
+            if dist <= reach * reach and (not best or cost < score or cost == score and id < best.id) then
+                best, score = u, cost
+            end
+        end
+    end
+    if not best then return end
+    for _, gun in ipairs(require("classic_lua.coast").batteries(lead.type, 2)) do
+        if d2(gun.x, gun.y, best.x, best.y) <= gun.r2 then return end
+    end
+    return best
+end
+
+-- The centre of the fishing boats moves and may be ahead of the
+-- retreating fleet. Rally on water at the nearest reachable dock.
+local function refuge(lead)
+    local tile = ai.tile(lead.x, lead.y)
+    if not tile or (tile.sea or 0) == 0 then return end
+    local best, bx, by
+    for _, id in ipairs(ai.units{type="b_dock", built=true}) do
+        local dock = ai.unit(id)
+        if dock then
+            local x, y = ai.shore(dock.x, dock.y, {sea=tile.sea, max=5})
+            if x then x, y = N.water_by(x, y, tile.sea) end
+            if x then
+                local dist = d2(lead.x, lead.y, x, y)
+                if not best or dist < best then best, bx, by = dist, x, y end
+            end
+        end
+    end
+    return bx, by
+end
+
+local function engage(f, ids, target, now, mode)
+    if f.aim == target.id and now - (f.aim_t or 0) < 8000 then return true end
+    if ai.attack(ids, target.id) ~= "ok" then return false end
+    f.aim, f.aim_t, f.mode = target.id, now, mode or f.mode
+    f.aims[target.id] = {x=target.x, y=target.y, t=now, kind=target.category, dock=target.category == "building"}
+    return true
+end
+
 fleet_step = function(view, memory, s)
     local o = M.FLEET
     -- On other maps a small fleet hunts what a beaten opponent has afloat.
@@ -708,16 +760,19 @@ fleet_step = function(view, memory, s)
         end
     end
     if foe * 2 > own * 3 then
-        -- (the place is avoided a while; at most 8 places kept)
+        local target = return_fire(ships, near, cx, cy, f.aim)
+        if target and engage(f, ids, target, view.time, "guard") then return end
         if f.mode ~= "home" then
             f.avoid = f.avoid or {}
             table.insert(f.avoid, 1, {x = cx, y = cy, t = view.time})
             f.avoid[9] = nil
         end
-        if hx ~= nil then
-            go(hx, hy, "home")
+        local x, y = refuge(ships[1])
+        if x then
+            f.aim = nil
+            go(x, y, "home")
+            return
         end
-        return
     end
     -- guard: enemy naval units near the own fishing boats or docks
     if hx ~= nil then
@@ -730,13 +785,7 @@ fleet_step = function(view, memory, s)
                 end
             end
             if ai.strength(foes) * 2 <= own * 3 then
-                local t = threats[1].u
-                if f.aim ~= t.id or view.time - (f.aim_t or 0) >= 8000 then
-                    f.aim, f.aim_t, f.mode = t.id, view.time, "guard"
-                    ai.attack(ids, t.id)
-                    f.aims[t.id] = {x = t.x, y = t.y, t = view.time, kind = t.category,
-                                    dock = t.category == "building"}
-                end
+                engage(f, ids, threats[1].u, view.time, "guard")
                 return
             end
         end
@@ -744,12 +793,7 @@ fleet_step = function(view, memory, s)
     -- the targets within reach of the fleet itself
     local here = fleet_targets(cx, cy, o.reach, o.tower_r)
     if #here > 0 and (f.mode == "hunt" or f.mode == "scout" or here[1].p == 0) then
-        local t = here[1].u
-        if f.aim ~= t.id or view.time - (f.aim_t or 0) >= 8000 then
-            f.aim, f.aim_t = t.id, view.time
-            ai.attack(ids, t.id)
-            f.aims[t.id] = {x = t.x, y = t.y, t = view.time, kind = t.category, dock = t.category == "building"}
-        end
+        engage(f, ids, here[1].u, view.time)
         return
     end
     -- hunt: the fleet full and not hurt

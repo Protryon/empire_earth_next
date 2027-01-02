@@ -166,6 +166,26 @@ class TerritoryRowTests(unittest.TestCase):
         lines.append("EE-AI 37000 p3 - deposit unit=34 res=2 carried=15 amount=15")
         self.assertIsNone(report.fisheries.summary(lines, 3)["fishing_food"])
 
+    def test_price_losses_by_deliveries_from_logged_launches(self):
+        lines = [
+            "EE-AI 1 p2 - next.print classic_lua vessel.created id=7 name=s02_fishing_boat_stone",
+            "EE-AI 2 p2 - next.print classic_lua vessel.created id=8 name=s02_fishing_boat_stone",
+            "EE-AI 3 p2 - deposit unit=7 cls=108 res=2 amount=15",
+            "EE-AI 4 p1 - deposit unit=8 cls=108 res=2 amount=20",
+            "EE-AI 5 p2 - deposit unit=7 cls=109 res=2 amount=25",
+            "EE-AI 6 p2 next next.death unit=boat id=9",
+            "EE-AI 7 p2 next next.death unit=boat id=7",
+            "EE-AI 8 p2 next next.death unit=boat id=8",
+        ]
+        def read(*args, **kwargs):
+            r = report.fisheries.summary(*args, **kwargs)
+            return r["boats_lost_since_launch"], r["lost_without_delivery"], r["median_food_before_loss"]
+        self.assertEqual(read(lines, 2), (2, 1, 20))
+        self.assertEqual(read(lines, 2, 7), (1, 0, 40))
+        self.assertEqual(read(lines, 2, start=3), (0, None, None))
+        self.assertEqual(read(lines[:2] + lines[-2:], 2), (2, None, None))
+        self.assertEqual(read(lines + ["EE-AI 9 p2 - deposit unit=7 res=2 amount=20"], 2), (2, None, None))
+
     def test_fishing_counts_in_short_trials_are_optional(self):
         with (self.folder / "game.log").open("a") as f:
             f.write("EE-AI 1000 p1 next next.print classic_lua sea.fund reserve=1\n"

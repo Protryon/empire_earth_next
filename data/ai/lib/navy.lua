@@ -67,6 +67,9 @@ local function water_by(x, y, sea)
     return nil
 end
 
+-- Shore queries return land. Send a ship to the adjacent water.
+M.water_by = water_by
+
 -- Restrict a voyage to carriers that can follow its route. The
 -- transport category also includes helicopters and spacecraft.
 function M.transports(domain)
