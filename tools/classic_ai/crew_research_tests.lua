@@ -161,11 +161,29 @@ for _, why in ipairs({"ready", "soon", "slow", "food"}) do
     assert((#paid == 1) == (why == "ready"), why)
 end
 
-for _, why in ipairs({"alert", "stone", "island", "robots", "scenario", "other"}) do
+-- Game nine. A fully staffed island kept paying for military training
+-- without commissioning either Bronze mining upgrade.
+reset(20,18,18)
+memory.t.island = true
+view.era, view.epoch, rs.epoch = ERA.bronze, 3, 3
+memory.civ = {epoch_t=view.time}
+rs.candidates = {gold,iron}
+assert(not U.hire_for_jobs(memory))
+run()
+assert(#paid == 1 and rm.needs.food == 150 and rm.needs.wood == 100)
+run(5000)
+assert(#paid == 2 and paid[1] ~= paid[2] and rm.needs.food == 300 and rm.needs.wood == 200)
+
+reset(20,0,0)
+memory.t.island = true
+run()
+assert(#paid == 1 and paid[1] == field)
+
+for _, why in ipairs({"alert", "stone", "deathmatch", "planets", "robots", "scenario", "other"}) do
     reset(20,0,0)
     if why == "alert" then memory.dispatch = {alert=view.time+1, time=view.time}
     elseif why == "stone" then view.era = ERA.stone
-    elseif why == "island" then memory.t.island = true
+    elseif why == "deathmatch" or why == "planets" then memory.t.island, memory.t[why] = true, true
     elseif why == "robots" then memory.civ = {farm_type=C.robotic_farm}
     elseif why == "scenario" then memory.spears = nil
     else memory.t.personality.demand_split = false end

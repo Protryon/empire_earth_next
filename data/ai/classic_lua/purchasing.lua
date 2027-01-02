@@ -96,11 +96,15 @@ local function replace_line(view, name)
     return view.gun_infantry and RETRAIN[R.class_of(name).family]
 end
 
--- Count the places to work on a developed island without opting
--- the town into mainland scouting, claims or military planning.
-local function island_jobs(view, memory)
+-- The standard island opening shares some purchases with the mainland
+-- while keeping its own scouting, claims and military planning.
+function P.island_opening(memory)
     local t = memory.t
-    return memory.spears and t.island and not t.deathmatch and not t.planets and view.era >= ERA.bronze
+    return memory.spears and t.island and not t.deathmatch and not t.planets
+end
+
+local function island_jobs(view, memory)
+    return P.island_opening(memory) and view.era >= ERA.bronze
 end
 
 -- Jobs set the target. Use the same upper bound for hiring and
@@ -4957,7 +4961,10 @@ end
 -- Protect at most one new mining tool. Release its price during an alert.
 function P.improve_crews(view, memory)
     view.mining_cost = nil
-    if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
+    -- A staffed island mine benefits from tools before the town
+    -- starts counting late-game jobs. Keep the same payment checks.
+    if not memory.spears or view.era < ERA.copper
+            or not (U.hire_for_jobs(memory) or P.island_opening(memory)) then return end
     local alert = D.home_under_attack(memory)
     if alert and view.army_count < 12 then return end
     local rs = RS.state(memory)
