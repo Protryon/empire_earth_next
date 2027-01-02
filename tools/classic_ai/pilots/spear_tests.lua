@@ -79,7 +79,27 @@ assert(start().spears)
 tech[spear].cost = {food=24, iron=30}
 assert(start().spears)
 tech[spear].cost = {food=24, iron=24}
-for _, key in ipairs({"island", "planets", "deathmatch"}) do
+-- Use the same starting crew even on a small island, with the
+-- island hiring path and the player's ordinary prices.
+do
+    local wood = view.stock.wood
+    for _, stock in ipairs({400,750}) do
+        view.stock.wood = stock
+        local m = fresh()
+        m.t.island = true
+        S.start(view, m)
+        assert(m.spears and m.spears.mixed == (stock == 750))
+        assert(not U.hire_for_jobs(m))
+        for _, key in ipairs({"planets", "deathmatch"}) do
+            local off = fresh()
+            off.t.island, off.t[key] = true, true
+            S.start(view, off)
+            assert(not off.spears)
+        end
+    end
+    view.stock.wood = wood
+end
+for _, key in ipairs({"planets", "deathmatch"}) do
     local m = fresh()
     m.t[key] = true
     S.start(view, m)

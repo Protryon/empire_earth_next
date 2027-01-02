@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Island opening](CLASSIC_ISLAND_OPENING.md) | `3c47d6a67c`, `0e454000bd` | On five maps, Stone came earlier for 11/11 towns and Bronze for 10/11. Median gains were 14m01s and 11m17s. More fishing income, smaller armies and two main-army landings versus four. | Default in eligible Prehistoric starts. Improve transport access separately. |
 | [War raft accounting](CLASSIC_GAME_8_FLEETS.md#count-a-raft-even-when-nobody-requested-a-scout) | `1a8034e23d`, `89c43013e1` | A direct purchase omitted 125 wood and 125 iron from reported needs. Both queued and unqueued starts matched all game checks through 42 minutes. | Correct the ledger and log whether a request existed. Prices stay unchanged. |
 | [Return to a wood stand](CLASSIC_CUTTER_RETURN.md) | `f386da816b` | Six of 48 starts changed. At five minutes, deaths before delivering fell from 17 to five at the affected trees and towns deposited 105 less wood. All 24 maps tied on results. | Default only for surplus wood outside the core from Bronze. The wider economic result is mixed. |
 | [Outpost returns](CLASSIC_GUARDED_METAL.md#a-second-look-at-the-first-crews) | `16ba1be388`, `e6d3747c4e` | The fresh check went 17–14 with one at the limit. Among the first 27 comparable workers, deaths rose from four to 15. | Keep the tower rule under review. Check recent losses on the same patch and whether local guards stay. |

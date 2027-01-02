@@ -1,0 +1,11 @@
+policy,run,seed,size,islands,difficulty,standard,minutes,players
+previous,port0307,67001,Medium,large,Medium,high,142,3
+current,spear0309,67001,Medium,large,Medium,high,142,3
+previous,bight0307,67003,Small,large,Medium,high,145,2
+current,bight0311,67003,Small,large,Medium,high,145,2
+previous,bay0307,67004,Small,small,Medium,high,145,2
+current,bay0311,67004,Small,small,Medium,high,145,2
+previous,mouth0315,67006,Small,large,Hard,low,111,2
+current,mouthnext0315,67006,Small,large,Hard,low,111,2
+previous,shoal0315,67007,Small,small,Medium,low,110,2
+current,shoalnext0315,67007,Small,small,Medium,low,110,2
