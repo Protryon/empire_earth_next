@@ -90,3 +90,5 @@ ship orders. Check losses of workers and fishing boats to warships,
 fish delivered, armed ships bought and lost, military exchange,
 production after stores and exchange adjusted for that production.
 Separate the first ten minutes after review from the rest of play.
+
+[Results on 24 fresh maps](CLASSIC_THREE_RECHECKS.md#fleet-patrols)

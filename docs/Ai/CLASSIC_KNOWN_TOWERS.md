@@ -118,3 +118,5 @@ Count tower kills by job alongside all worker losses, food, metal,
 wood, production after stores, military exchange and exchange
 adjusted for production after stores. Report the largest reversals
 separately. In replay tables 300 marks the common end.
+
+[Results on 24 fresh maps](CLASSIC_THREE_RECHECKS.md#known-towers)
