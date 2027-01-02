@@ -624,6 +624,52 @@ impl QueueStep {
     }
 }
 
+// Ships launched at different docks have no shared formation. Reserve the
+// endpoints of earlier launches as well as berths already in use, so the
+// normal terrain search can keep looking past the first occupied point.
+fn ship_berths(world: &crate::World, created: Option<UnitHandle>) -> Vec<([f32; 3], f32)> {
+    let Some(ship) = crate::world::UnitView::from_world_handle(world, created) else { return vec![] };
+    let Some(class) = ship.class_in(world) else { return vec![] };
+    if class.category() != EEUnitCategory::kUnitCategoryNaval {
+        return vec![];
+    }
+    let Some(owner) = ship.player_in(world) else { return vec![] };
+    let width = class.unit_class().fields.outer_collision_sphere;
+    // Docks can finish on the same tick, before the new ships join the owner's list.
+    let launches = owner.pending_units().iter().filter_map(|&id| crate::world::UnitView::from_world_handle(world, id));
+    owner
+        .units_in(world)
+        .chain(launches)
+        .filter_map(|peer| {
+            if peer.key() == ship.key()
+                || !peer.is_complex()
+                || peer.hit_points() <= 0
+                || peer.container_key().is_some()
+            {
+                return None;
+            }
+            let peer_class = peer.class_in(world)?;
+            if peer_class.category() != EEUnitCategory::kUnitCategoryNaval {
+                return None;
+            }
+            let point = match world.goals().kind_state(peer.active_goal_id().or_else(|| peer.goal_id())) {
+                Some(crate::world::GoalKind::Location(goal)) if !goal.auto_waypoint => goal.location,
+                None if peer.complex_fields().velocity == 0. => peer.location_in(world),
+                _ => return None,
+            };
+            let gap = (width + peer_class.unit_class().fields.outer_collision_sphere) * 0.5;
+            Some((point, gap * gap))
+        })
+        .collect()
+}
+
+fn berth_free(berths: &[([f32; 3], f32)], [x, y, _]: [f32; 3]) -> bool {
+    berths.iter().all(|&([px, py, _], gap2)| {
+        let (dx, dy) = (x - px, y - py);
+        dx * dx + dy * dy >= gap2
+    })
+}
+
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
@@ -661,8 +707,14 @@ pub(crate) mod game {
     }
     fn place(world: &crate::World, request: FindPlacement, matrix: &mut [[f32; 4]; 4]) -> bool {
         let mut transform = ee_base::math::types::GeTransformation { m: *matrix };
-        let found =
-            crate::units::uu_ffi::place_at(&mut crate::units::uu_cases::View(world), request, &mut transform, world);
+        let berths = ship_berths(world, request.unit);
+        let found = crate::units::uu_ffi::place_at(
+            &mut crate::units::uu_cases::View(world),
+            request,
+            &mut transform,
+            world,
+            |point| berth_free(&berths, point),
+        );
         *matrix = transform.m;
         found
     }

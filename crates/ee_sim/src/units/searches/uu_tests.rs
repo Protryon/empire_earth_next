@@ -877,15 +877,20 @@ fn the_placement_turns_and_grounds_the_place_found() {
     };
     let search = PlacementSearch::read(&mut m, request, sim_world);
     assert_eq!(search.class.unit_type(), ClassId::new(60));
-    assert!(find_placement(&mut m, search, &mut t, sim_world));
+    assert!(find_placement(&mut m, search, &mut t, sim_world, |_| true));
     assert_eq!(t.m[2][3], 2.0);
     // south: the yaw pi
     assert!(t.m[0][0] < -0.99);
+    // A legal but reserved point must not terminate the search.
+    let reserved = [t.m[0][3], t.m[1][3]];
+    let search = PlacementSearch::read(&mut m, request, sim_world);
+    assert!(find_placement(&mut m, search, &mut t, sim_world, |[x, y, _]| [x, y] != reserved));
+    assert_ne!([t.m[0][3], t.m[1][3]], reserved);
     // no ring and no centre: nothing
     let mut t = GeTransformation::IDENTITY;
     request.rings = 0;
     let search = PlacementSearch::read(&mut m, request, sim_world);
-    assert!(!find_placement(&mut m, search, &mut t, sim_world));
+    assert!(!find_placement(&mut m, search, &mut t, sim_world, |_| true));
     assert_eq!(t, GeTransformation::IDENTITY);
 }
 

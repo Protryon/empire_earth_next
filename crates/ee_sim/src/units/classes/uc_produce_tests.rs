@@ -605,6 +605,59 @@ fn a_citizens_attack_becomes_gathering() {
 }
 
 #[test]
+fn new_warship_avoids_both_occupied_and_incoming_berths() {
+    use crate::units::location::EeUnitsLocationGoal;
+    use crate::world::{GoalKind, Player, Unit, UnitClass};
+
+    let mut world = crate::World::new();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(owner, Box::new(Player::new()));
+    let class = ClassId::new(1);
+    let mut galley = UnitClass::new();
+    galley.fields.category = EEUnitCategory::kUnitCategoryNaval;
+    galley.fields.outer_collision_sphere = 2.;
+    world.unit_classes_mut().insert(class, galley);
+    let mut launch = || {
+        let mut boat = Box::new(Unit::new(true));
+        boat.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+        boat.rts.player = Some(owner);
+        boat.unit.unit_class = Some(class);
+        boat.unit.hit_points = 100;
+        world.units_mut().insert(boat, false)
+    };
+    let (_, new_ship) = launch();
+    let (key, earlier) = launch();
+    let player = world.player_mut(owner).unwrap();
+    player.lists = Some(Box::default());
+    player.lists.as_mut().unwrap().pending.push(earlier);
+
+    let target = [67.5, 63.5, 0.];
+    let slot = EeUnitsLocationGoal { location: target, ..Default::default() };
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
+    world.goals_mut().set_kind_state(goal, GoalKind::Location(slot));
+    world.units_mut().get_mut(key).unwrap().complex.goal_state = Some(goal);
+    let berths = ship_berths(&world, Some(new_ship));
+    assert!(!berth_free(&berths, target));
+    assert!(!berth_free(&berths, [68.5, 64.5, 0.]));
+    assert!(berth_free(&berths, [69.5, 63.5, 0.]));
+
+    let player = world.player_mut(owner).unwrap();
+    player.lists.as_mut().unwrap().pending.clear();
+    player.objects.first_unit = Some(earlier);
+    let ship = world.units_mut().get_mut(key).unwrap();
+    ship.complex.goal_state = None;
+    ship.physical_model.location.m[0][3] = 67.5;
+    ship.physical_model.location.m[1][3] = 63.5;
+    assert!(!berth_free(&ship_berths(&world, Some(new_ship)), target));
+    let peer = world.units_mut().get_mut(key).unwrap();
+    peer.unit.hit_points = 0;
+    assert!(ship_berths(&world, Some(new_ship)).is_empty());
+    world.units_mut().get_mut(key).unwrap().unit.hit_points = 100;
+    world.unit_classes_mut().get_mut(class).unwrap().fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
+    assert!(ship_berths(&world, Some(new_ship)).is_empty());
+}
+
+#[test]
 fn only_an_unassigned_human_fishing_boat_gets_an_initial_search() {
     use crate::world::{Player, Unit, UnitClass};
     let mut world = crate::World::new();
