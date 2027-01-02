@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Earlier Continental trials](CLASSIC_CONTINENTAL_TESTS.md) | `759a0247f7` | Six tests on 144 fresh maps. First withdrawals lost 25 miners to enemy fire in five minutes, down from 75. Separate enemy kills from other deaths. | Keep targeted withdrawals and granary funding. No gameplay change. |
 | [Island economy and advancement](CLASSIC_ISLAND_PACE.md) | `eafd22c34e`, `6c87d45b73` | Paid crew, earlier mines and state-based saving. Median Bronze 4:57 earlier, 22 of 27 players at Middle or higher by 120 against 16. | Standard island spear opening. Fewer troops landed. Independent matches pending. |
 | [Fishing boat replacements](CLASSIC_ISLAND_ROUTES.md#replacing-a-sunk-boat) | `48c5d40eca` | Seven of 27 players waited. Losses before a delivery fell from 43 to 26 across twelve maps, concentrated in two games. | Default from Copper in the island spear opening. Army count fell on six maps. |
 | [Fishing around fleets](CLASSIC_ISLAND_ROUTES.md) | `ce523cbb42` | Six of seven changed players lost fewer boats. Fish delivered rose 5.4%. Purple alone lost 38 extra boats. Eight linked replays matched every recorded tick. | Default for the spear opening. Check idle crews before replacing losses. |

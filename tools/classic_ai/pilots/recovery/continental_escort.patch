@@ -1,0 +1,109 @@
+--- a/classic_lua/strategy.lua
++++ b/classic_lua/strategy.lua
+@@ -434,9 +434,10 @@ end
+ -- A raid already harassing the same opponent can keep it occupied.
+ -- Only use the reserve if a separate, healthy guard remains near home.
+-local function cover_home(view, ids, n)
+-    if #ids - n < 12 then return false end
++local function cover_home(view, ids, n, minimum)
++    minimum = minimum or 12
++    if #ids - n < minimum then return false end
+     local stay = {}
+     for i = n + 1, #ids do stay[#stay+1] = ids[i] end
+-    return M.guard_count(view, stay) >= 12
++    return M.guard_count(view, stay) >= minimum
+ end
+
+@@ -523,4 +524,82 @@ function M.push(view, memory)
+ end
+
++-- Finish an attack that already has its guns before sending a
++-- second force against the same opponent. Only change the ordinary
++-- escort slots. Purchasing reconciles any unpaid requests this step.
++local function line_troop(name)
++    return name:find("^inf") or name:find("^arch")
++end
++
++local function complete_column(view, a, g, ids, send)
++    local ready, guns, seen = 0, 0, {}
++    local siege = require("lib.tactics").SIEGE
++    local team = ai.get(g.units, {"id","player","type","inside"})
++    for i = 1, #g.units do
++        local id = team.id[i]
++        if id and not seen[id] and team.player[i] == view.player and not team.inside[i] then
++            seen[id], ready = true, ready + 1
++            if siege[team.type[i]] then guns = guns + 1 end
++        end
++    end
++    local need = g.march_size - ready
++    if ready < g.minimum or guns < 2 or need <= 0 or need > send
++            or need + g.minimum > #ids then return end
++    local kept, left = {}, need
++    for _, slot in ipairs(g.slots) do
++        if left > 0 and not slot.counter and line_troop(slot.c) then
++            left = left - 1
++        else
++            kept[#kept+1] = slot
++        end
++    end
++    if left > 0 then return end
++    -- The raid list is the current, distinct, unembarked pool. Keep
++    -- a full guard of healthy troops near home after the transfer.
++    local u = ai.get(ids, {"type","attack","x","y","hp","hp_max"})
++    local guards, take = 0, {}
++    for k, id in ipairs(ids) do
++        if not seen[id] and (u.attack[k] or 0) > 0 and u.hp[k] and u.hp_max[k]
++                and 2 * u.hp[k] >= u.hp_max[k] and not siege[u.type[k]]
++                and R.d2(u.x[k], u.y[k], view.town_x, view.town_y) <= 20^2 then
++            if #take < need and line_troop(u.type[k]) then
++                take[#take+1] = id
++            else
++                guards = guards + 1
++            end
++        end
++    end
++    if #take < need or guards < g.minimum then return end
++    G.add(a, g, take)
++    g.slots, g.shared_muster = kept, true
++    print(string.format("classic_lua strategy.escort id=%d enemy=%d ready=%d guns=%d take=%d guards=%d",
++        g.id, g.enemy, ready, guns, #take, guards))
++    return #take
++end
++
++function M.column_escort(view, a, player, ids, send)
++    local guard
++    for _, g in ipairs(G.all(a)) do
++        if g.march_size and g.mission == 2 and g.phase == "wait" and g.enemy == player
++                and g.state ~= "fighting" and #g.units >= g.minimum and #g.slots > 0 then
++            local take = complete_column(view, a, g, ids, send)
++            if take then return "escort", take, g.march_size end
++        end
++        -- The next review could otherwise launch the remaining guard
++        -- while the very same column was still at the rally point.
++        if g.shared_muster and g.mission == 2 and #g.units >= g.minimum
++                and g.task ~= "retreat" then
++            guard = g.minimum
++        end
++    end
++    if guard then
++        local n = math.min(send, #ids - guard)
++        local needed = ARMY.RAID.min - ARMY.RAID.keep
++        if n < needed or not cover_home(view, ids, n, guard) then
++            return "cover", #ids, needed + guard
++        end
++        return "reserve", n, guard
++    end
++end
++
+ function M.raid(view, memory)
+     local a, o = memory.army, ARMY.RAID
+@@ -577,4 +656,9 @@ function M.raid(view, memory)
+     end
+     if n <= 0 then return "cover" end
++    if view.era >= ERA.bronze and view.era <= ERA.industrial and U.hire_for_jobs(memory) then
++        local decision, have, need = M.column_escort(view, a, e.player, ids, n)
++        if decision == "reserve" then n = have
++        elseif decision then return decision, have, need end
++    end
+     for k = available, n + 1, -1 do ids[k] = nil end
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)

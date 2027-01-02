@@ -307,3 +307,8 @@ the primary local measure, clipped at the common end. Compare
 deliveries, use, hiring, boats, troops, losses, both military exchange
 measures and Bronze timing. Show the twenty-minute and common-end costs
 alongside the earlier gain.
+
+## Results on the new maps
+
+See [Renew the granary reservation](CLASSIC_CONTINENTAL_TESTS.md#renew-the-granary-reservation)
+for the 24-map results, decision and supporting tables.

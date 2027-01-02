@@ -1,0 +1,110 @@
+--- a/classic_lua/dispatch.lua
++++ b/classic_lua/dispatch.lua
+@@ -11,4 +11,29 @@ D.MINE_RADIUS = 40
+ local ALERT_MS = 24000
+
++-- The crew cannot keep a guard tower firing if the battery is beyond
++-- its reach. Remember the actual attacker for the same alert window as
++-- other strikes. Only new repair trips consult this record.
++function D.tower_strike(memory, tower, attacker, time)
++    local s = memory.dispatch
++    if not s or not tower.built or not tower.type or not tower.type:find("^b_guard_tower_")
++            or tower.player ~= memory.me or not attacker or not attacker.player or attacker.player <= 0
++            or (memory.allies or {})[attacker.player] or attacker.player == memory.me
++            or not require("lib.tactics").SIEGE[attacker.type] then return end
++    s.battery = s.battery or {}
++    s.battery[tower.id] = {source=attacker.id, player=attacker.player, hit=time}
++end
++
++local function outranged(memory, site)
++    local s = memory.dispatch
++    local hit = s.battery and site.id and s.battery[site.id]
++    if not hit or not site.built or site.player ~= memory.me or site.target
++            or s.time - hit.hit >= ALERT_MS then return end
++    local a = R.unit(hit.source)
++    if not a or a.inside or a.player ~= hit.player or (memory.allies or {})[a.player] then return end
++    local reach = (site.range or 0) + 200
++    if a.x and a.x >= 0 and site.x and site.x >= 0 and reach > 200
++            and d2(site.x, site.y, a.x, a.y) * 10000 > reach * reach then return a end
++end
++
+ -- Reports live for exactly one player step. They may contain live
+ -- unit records. Never put them in memory, which is saved and reloaded.
+@@ -75,4 +100,10 @@ function D.observe(view, memory, events)
+     memory.dispatch = s
+     s.time = view.time
++    if s.battery then
++        for id, hit in pairs(s.battery) do
++            if view.time - hit.hit >= ALERT_MS then s.battery[id] = nil end
++        end
++        if not next(s.battery) then s.battery = nil end
++    end
+     local x, y, why
+     for _, e in ipairs(events) do
+@@ -107,4 +138,37 @@ function D.home_under_attack(memory)
+ end
+
++-- A repairer may already be standing next to the target. Only the idle
++-- worker chosen for that job can move, after dispatch checks the way.
++function D.clear_repair(view, memory, worker, site)
++    if not memory.dispatch or not memory.dispatch.battery or worker.action ~= "idle"
++            or worker.target or worker.inside or worker.category ~= "citizen"
++            or d2(worker.x,worker.y,site.x,site.y) > 6^2 then return end
++    local gun = outranged(memory,site)
++    local tx, ty = memory.town_x, memory.town_y
++    if not gun or not tx or tx < 0 then return end
++    local function send(x,y)
++        if d2(x,y,gun.x,gun.y) <= d2(worker.x,worker.y,gun.x,gun.y)
++                or d2(x,y,tx,ty) >= d2(worker.x,worker.y,tx,ty)
++                or d2(x,y,site.x,site.y) < 6^2 then return end
++        local tile = ai.tile(x,y)
++        if not tile or (tile.continent or 0) <= 0 or not ai.reach(worker.x,worker.y,x,y) then return end
++        local ok,_,sent = R.return_crew(memory,{worker.id},x,y)
++        if ok == "ok" and sent == 1 then
++            print(string.format("classic_lua dispatch.repair_cover worker=%d tower=%d gun=%d from=%d,%d to=%d,%d",
++                worker.id,site.id,gun.id,worker.x,worker.y,x,y))
++            return true
++        end
++    end
++    local function step(v,n) return math.max(-n,math.min(n,v)) end
++    local class = require("classic_lua.tune").guard(view)
++    for _, id in ipairs(class and R.of_type(class) or {}) do
++        local u = R.unit(id)
++        if u and id ~= site.id and u.built and (u.attack or 0) > 0 and 2*u.hp >= u.hp_max
++                and d2(worker.x,worker.y,u.x,u.y) <= 12^2 and not R.danger_at(memory,u.x,u.y)
++                and send(u.x + step(tx-u.x,2), u.y + step(ty-u.y,2)) then return true end
++    end
++    return send(worker.x + step(tx-worker.x,9), worker.y + step(ty-worker.y,9))
++end
++
+ -- Wait on the home side of an existing tower after local jobs run
+ -- out. Leave workers in cover alone. Never pull an active crew.
+@@ -315,5 +379,7 @@ function D.worker_ready(memory, worker, site, kind)
+     local reason
+     local at = memory.dispatch.wood_return
+-    if at and kind == "gather" and site.kind == "wood"
++    if kind == "repair" and worker.target ~= site.id and outranged(memory, site) then
++        reason = "battery"
++    elseif at and kind == "gather" and site.kind == "wood"
+             and memory.dispatch.time - at.time < 30000 and d2(site.x, site.y, at.x, at.y) <= 10^2 then
+         reason = "wood"
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -1046,4 +1046,7 @@ function M.on_events(memory, events, time)
+             local v = ai.unit(e.unit)
+             local a = ai.unit(e.attacker)
++            if v and v.category == "building" and (e.damage or 0) > 0 then
++                D.tower_strike(memory, v, a, time)
++            end
+             if v and v.category == "citizen" and a and a.player and a.player > 0 and a.player ~= memory.me
+                     and not (memory.allies or {})[a.player] and (e.damage or 0) > 0 then
+--- a/classic_lua/purchasing.lua
++++ b/classic_lua/purchasing.lua
+@@ -5014,5 +5014,6 @@ local function repair_buildings(view, memory)
+         end
+         local best, index = B.find_builder(memory, b.x, b.y, b.type, b, workers)
+-        if best and P.send_crew(view, memory, {best.id}, ai.repair, b.id) == "ok" then
++        if best and (D.clear_repair(view, memory, best, b)
++                or P.send_crew(view, memory, {best.id}, ai.repair, b.id) == "ok") then
+             table.remove(workers, index)
+         end

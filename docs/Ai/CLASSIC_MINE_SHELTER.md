@@ -138,3 +138,8 @@ initial strike. A release strength claim needs the fresh comparison.
   shared sample in each interval. `18000` seconds or `300` minutes
   denotes the end of common observation. Compare equal windows
   before pooling. A blank first payment means none was observed.
+
+## Results on the new maps
+
+See [Save the miners and get them earning again](CLASSIC_CONTINENTAL_TESTS.md#save-the-miners-and-get-them-earning-again)
+for the 24-map results, decision and supporting tables.

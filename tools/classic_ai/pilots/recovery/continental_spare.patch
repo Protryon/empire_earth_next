@@ -1,0 +1,49 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -631,4 +631,21 @@ end
+ local IDLE_A_PASS = 12   -- the idle citizens placed a pass (every 10 s; the rest at the next: the instruction budget)
+
++-- A full wood store can leave the first twelve people in place for
++-- many surveys. Resume with the first worker we did not get to.
++-- Keep the original order for all ordinary jobs, including mining.
++function M.spare_start(rm, idle, limit)
++    local id = rm.next_spare
++    rm.next_spare = nil
++    if not limit or #rm.lists.wood < limit or #idle <= IDLE_A_PASS then return 1 end
++    local first = 1
++    if id then
++        for k, u in ipairs(idle) do
++            if u.id == id then first = k; break end
++        end
++    end
++    rm.next_spare = idle[(first - 1 + IDLE_A_PASS) % #idle + 1].id
++    return first
++end
++
+ local function assign_idle_gatherers(view, memory, idle)
+     local rm = R.state(memory)
+@@ -648,8 +665,7 @@ local function assign_idle_gatherers(view, memory, idle)
+     end
+     local covered
+-    for k, u in ipairs(idle) do
+-        if k > IDLE_A_PASS then
+-            break
+-        end
++    local first = M.spare_start(rm, idle, wood_limit)
++    for i = 0, math.min(#idle, IDLE_A_PASS)-1 do
++        local u = idle[(first - 1 + i) % #idle + 1]
+         local order = memory.spears and view.era == ERA.prehistoric and {"wood"} or {"gold", "iron", "stone", "wood"}
+         table.sort(order, function(a, b)
+@@ -943,7 +959,9 @@ local function assign_gatherers(view, memory)
+             end
+         end
+-        if #idle > 0 then
+-            assign_idle_gatherers(view, memory, idle)
+-        end
++    end
++    if #idle > 0 then
++        assign_idle_gatherers(view, memory, idle)
++    else
++        rm.next_spare = nil
+     end
+     -- AssignIdleBoats

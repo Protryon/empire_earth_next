@@ -1,0 +1,74 @@
+--- a/classic_lua/purchasing.lua
++++ b/classic_lua/purchasing.lua
+@@ -1136,22 +1136,36 @@ local function start_production(view, memory, q, count, idle_only, reason)
+         return 0
+     end
+-    -- For a partial round of hires among idle centers, avoid sending
+-    -- citizens out beside visible enemies. Keep the same number of hires.
+-    if q.class == C.citizen and view.era >= ERA.bronze and U.hire_for_jobs(memory)
+-        and count < #units and units[count+1].queue == 0 then
+-        local function exposed(u)
++    local limited
++    -- A replacement round can exceed the number of towns. Keep the
++    -- usual queue order among safe producers. Do not pile every
++    -- displaced payment into the last town still clear of fighting.
++    if q.class == C.citizen and view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        local safe, skipped = {}, 0
++        for _, u in ipairs(units) do
+             local half = (R.class_of(u.type).size or 0) // 2
+-            return #ai.seen{enemy=true, armed=true, near={u.x+half,u.y+half,8}, limit=1} > 0
++            if #ai.seen{enemy=true, armed=true, near={u.x+half,u.y+half,8}, limit=1} == 0 then
++                safe[#safe + 1] = u
++                if #safe == count then break end
++            else
++                skipped = skipped + 1
++            end
+         end
+-        local j = count + 1
+-        for i = count, 1, -1 do
+-            if exposed(units[i]) then
+-                while j <= #units and units[j].queue == 0 and exposed(units[j]) do
+-                    j = j + 1
+-                end
+-                if j > #units or units[j].queue ~= 0 then break end
+-                units[i], units[j] = units[j], units[i]
+-                j = j + 1
++        local um = U.state(memory)
++        if skipped > 0 then
++            local rounds = (count + #units - 1) // #units
++            local kept = math.min(count, #safe * rounds)
++            if idle_only and safe[1] and safe[1].queue ~= 0 then kept = 0 end
++            -- A long siege can defer the same request every pass.
++            -- Log transitions once and keep the regular hiring samples.
++            if kept > 0 or not um.hires_blocked then
++                print(string.format("classic_lua labor.shelter asked=%d skipped=%d total=%d kept=%d",
++                    count, skipped, #units, kept))
+             end
++            um.hires_blocked = kept == 0 or nil
++            if kept == 0 then return 0, "exposed" end
++            if kept < count then limited = "exposed" end
++            count, units = kept, safe
++        else
++            um.hires_blocked = nil
+         end
+     end
+@@ -1173,4 +1187,5 @@ local function start_production(view, memory, q, count, idle_only, reason)
+     local um = U.state(memory)
+     um.waiting[q.class] = math.max(0, (um.waiting[q.class] or 0) - made)
++    if made == count then return made, limited end
+     return made
+ end
+@@ -1950,5 +1965,5 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
+             end
+             if count > 0 then
+-                local made = start_production(view, memory, q, count, released, job.reason)
++                local made, held = start_production(view, memory, q, count, released, job.reason)
+                 if released and made > 0 then
+                     print(string.format("classic_lua labor.refill paid=%d army=%d income=%d",
+@@ -1957,5 +1972,5 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
+                 q.n, room, due = q.n - made, room - made, due - made
+                 if due > 0 and view.deferred then
+-                    why = room < 1 and "cap" or made < count and "producer" or shortage(view, cost)
++                    why = room < 1 and "cap" or held or made < count and "producer" or shortage(view, cost)
+                 end
+             end
