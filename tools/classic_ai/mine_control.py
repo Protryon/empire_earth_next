@@ -3,12 +3,14 @@
 import argparse
 from bisect import bisect_right
 import csv
+import math
 import sys
 from collections import defaultdict
 from itertools import groupby
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mine_deliveries
 import supply
 
 # The game reports jobs about every 30 seconds. Require positive
@@ -149,15 +151,74 @@ def access(lines, players=(1, 2), stop=None):
     return rows
 
 
+CLAIMS = ("kind", "patch", "x", "y", "player", "distance", "rival_distance", "reported_ms",
+          "ordered_ms", "first_ms", "repeat_ms", "workers", "loads", "credited", "later_credited")
+
+
+def claims(lines, players=(1, 2), stop=None):
+    """Attribute orders and loads before the cutoff, even if a patch is named later.
+
+    The first supply record gives the town origin. A patch may have
+    been visible to a scout long before the first report that names it.
+    A worker's first load may have come from a previous job. Keep it
+    separate from subsequent deliveries to the same assignment.
+    """
+    if len(players) != 2 or players[0] == players[1]:
+        raise ValueError("provide two different seats")
+    sites, origins, reports = {}, {}, {}
+    commands, supply_lines = [], []
+    for line in lines:
+        if "supply.mines " in line:
+            supply_lines.append(line)
+        elif "next.members " in line or "next.cmd " in line or " - deposit " in line:
+            commands.append(line)
+    for p in players:
+        events = list(supply.records(supply_lines, p))
+        for _, event, data in events:
+            if event == "supply.mines":
+                origins[p] = tuple(map(int, data["from"].split(",")))
+                break
+        if p not in origins:
+            raise ValueError(f"no town origin for player {p}")
+        for site in supply.mines(events):
+            if site["kind"] not in ("gold", "iron"):
+                continue
+            patch = site["patch"]
+            point = site["kind"], site["x"], site["y"]
+            if sites.setdefault(patch, point) != point:
+                raise ValueError(f"conflicting reports for deposit {patch}")
+            reports.setdefault((p, patch), site["ms"])
+
+    result = []
+    for p, rival in (players, players[::-1]):
+        mines, traced = mine_deliveries.read(commands, p, through_ms=stop, known=sites)
+        for patch, mine in sorted(mines.items()):
+            totals = mine.totals(traced=traced)
+            point = mine.x, mine.y
+            result.append(dict(kind=mine.kind, patch=patch, x=mine.x, y=mine.y, player=p,
+                               distance=math.dist(point, origins[p]), rival_distance=math.dist(point, origins[rival]),
+                               reported_ms=reports.get((p, patch)), ordered_ms=mine.orders[0][0] if mine.orders else None,
+                               first_ms=totals.get("first_ms"),
+                               repeat_ms=next((ms for ms, _, _, repeat in mine.drops if repeat), None),
+                               workers=totals.get("workers_delivering"), loads=totals.get("loads"),
+                               credited=totals.get("credited"), later_credited=totals.get("later_credited")))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--players", type=int, nargs=2, default=(1, 2))
     parser.add_argument("--through-ms", type=int)
-    parser.add_argument("--access", action="store_true",
-                        help="show vacancies, enemy influence and rival staffing from the first seat")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--access", action="store_true",
+                      help="show vacancies, enemy influence and rival staffing from the first seat")
+    mode.add_argument("--claims", action="store_true",
+                      help="compare first orders and metal deliveries. Later reports can identify early jobs")
     args = parser.parse_args()
     read, fields = (access, ACCESS) if args.access else (switches, FIELDS)
+    if args.claims:
+        read, fields = claims, CLAIMS
     try:
         rows = read(supply.game_log.path_lines(args.log), args.players, args.through_ms)
     except ValueError as err:

@@ -274,3 +274,9 @@ in the start and stop columns are minutes, including the start and
 excluding the stop. A vacancy can recur in successive rows. These totals
 measure how often a constraint was present. They do not count distinct
 deposits or show that any individual attack would pay for itself.
+
+## Before the first fight
+
+[The first crew on a contested mine](CLASSIC_GOLD_RACE.md) follows
+initial orders, first loads and repeat deliveries for both players.
+Use `mine_control.py --claims` with deposit tracing enabled.

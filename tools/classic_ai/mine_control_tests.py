@@ -114,5 +114,43 @@ class AccessTests(unittest.TestCase):
             control.access(lines, (1, 1))
 
 
+class ClaimTests(unittest.TestCase):
+    @staticmethod
+    def report(player, kind, patch, point, origin):
+        return (f"EE-AI 200 p{player} next next.print classic_lua supply.mines kind={kind} want=6 "
+                f"assigned=0 limit=6 from={origin} sites={patch}:{point}:0:inactive")
+
+    def test_early_claim_identified_by_the_other_player(self):
+        from mine_deliveries_tests import order, deposit
+        rows = control.claims(iter([
+            order(10, 7), deposit(20, 7), deposit(25, 9).replace("p1", "p2"),
+            deposit(30, 7), deposit(31, 7),
+            self.report(1, "stone", 43, "30,12", "10,14").split("sites=")[0] + "sites=",
+            self.report(1, "stone", 43, "30,12", "12,14"),
+            self.report(2, "gold", 42, "13,18", "13,25"),
+        ]), stop=30)
+        self.assertEqual(len(rows), 2)
+        a, b = rows
+        self.assertEqual(set(a), set(control.CLAIMS))
+        self.assertEqual((a["distance"], a["rival_distance"]), (5, 7))
+        self.assertEqual((a["reported_ms"], b["reported_ms"]), (None, 200))
+        self.assertEqual((a["ordered_ms"], a["first_ms"], a["repeat_ms"]), (10, 20, 30))
+        self.assertEqual((a["credited"], a["later_credited"]), (38, 19))
+        self.assertEqual((b["first_ms"], b["loads"], b["later_credited"]), (None, 0, 0))
+
+    def test_untraced_orders_and_conflicting_locations(self):
+        from mine_deliveries_tests import order
+        reports = [self.report(1, "gold", 42, "3,4", "0,0"),
+                   self.report(2, "gold", 42, "3,4", "6,8")]
+        row = control.claims([order(10, 7)] + reports, (2, 1))[1]
+        self.assertEqual(row["ordered_ms"], 10)
+        self.assertIsNone(row["credited"])
+        for lines in (reports[:1], reports + [self.report(2, "gold", 42, "3,5", "6,8")]):
+            with self.assertRaises(ValueError):
+                control.claims(lines)
+        with self.assertRaises(ValueError):
+            control.claims(reports, (1, 1))
+
+
 if __name__ == "__main__":
     unittest.main()
