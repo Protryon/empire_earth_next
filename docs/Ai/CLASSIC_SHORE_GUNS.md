@@ -1,0 +1,114 @@
+# Battleships against a guarded beach
+
+An army should try another beach first. If all the nearby sites are
+covered, bring a fleet to clear one, keep the troops on land and
+probe the coast again. `613f26f4fa` makes that an option in any
+mode with a sea crossing. A viable helicopter route in a coordinated
+Deathmatch expedition can still bypass the guns. A landing already
+underway keeps its own return and diversion rules.
+
+## How the orders work
+
+* [Purchasing](../../data/ai/classic_lua/purchasing.lua) reserves
+  room for training, uses the usual payment and affordability checks,
+  and gives a standard island transport shortage priority. From Copper,
+  a player with a sea transport and 12 troops can fund up to four
+  battleships through this rule. Older hulls and ships under construction
+  count. With three or more it tries the current class's range improvement.
+  Other fleet purchases are still possible. A home alert stops these
+  purchases and cancels pending fire support.
+* [Strategy](../../data/ai/classic_lua/strategy.lua) and the
+  [army](../../data/ai/classic_lua/army.lua) request one detachment
+  after [the coast search](../../data/ai/classic_lua/coast.lua)
+  fails to find a safer site. Recheck the coast before boarding.
+  Losing the ships or running out of time gives up this crossing.
+  Falling tower health can extend the five-minute allowance up to
+  ten minutes. Repeated damage to the same previously repaired HP
+  cannot renew it.
+* [Fire control](../../data/ai/classic_lua/shore_guns.lua) chooses
+  up to six warships on that body of water. It estimates damage using
+  current attack, reload, [weapon multipliers](CLASSIC_NAVAL_COUNTERS.md)
+  and likely time under fire. It borrows from the general fleet and
+  ordinary naval groups. Transports, allied aid missions, dedicated escorts and
+  wonder missions stay separate. These ships assemble on explored
+  water. All can go immediately once together, or at least three
+  quarters after a minute. At 100 seconds an incomplete assembly
+  without that quorum cancels. The ships return to ordinary service
+  on cancellation or boarding.
+* One ship can shoot a [visible active repairer](CLASSIC_NAVAL_COUNTERS.md#spotting-repairs)
+  within its own range. An existing shot gets priority, then the
+  quickest estimated kill. The last gun stays on the tower. A ship
+  with a repair target is reassigned when the worker stops, changes
+  buildings or leaves reach. A stale tower ID under fog allows a
+  scouting approach on the same sea. Only a sighting supplies a new ID.
+
+Use `army.shore` for the site check, `coast.fire` for the assigned
+hulls, `coast.ready` for the assembly, `coast.volley` for firing
+or scouting, `coast.seen` for health and `coast.resume` for a new
+boarding attempt. `coast.crew` records an accepted attack order.
+`coast.keep` records leaving an existing target in place. An order,
+a hit, a tower lost and a transport reaching land are separate events.
+
+## Controlled repair test
+
+[192 fights](results/classic_pace_shore_guns_fights.csv) on four
+Large Islands maps. Each starts with four battleships against one
+tower, two or five tiles inland. A scout gives the attacker a sighting
+before the fleet departs. The defender sends zero, one or two workers
+when the tower falls below 85% health. The two approaches are a
+known ID with base range, and an artificially expired ID after losing
+sight with two ship range improvements against one on the tower.
+Changing both together tests robustness and cannot isolate the value
+of the upgrades alone.
+
+The [runner](../../tools/classic_ai/battles/shore_battery.py) uses
+the [real order loop](../../tools/classic_ai/battles/shore_battery.lua)
+and removes just the decision to interrupt repairs for the control.
+It checks both deployments and the live range and health readings,
+matches each new shot to a command for a worker currently repairing
+that tower and keeps existing orders separate. Both sides use normal
+fog in these drills. Standard Classic retains its existing
+`sees_all=1` in the full games. All purchases still cost resources.
+
+| Case | Pairs | Towers destroyed, focus → interrupt | Ships lost | Workers lost |
+| --- | ---: | ---: | ---: | ---: |
+| No workers | 32 | 28 → 28 | 9 → 9 | 0 → 0 |
+| Bronze with repairs | 32 | 8 → 19 | 29 → 14 | 16 → 30 |
+| Middle with repairs | 32 | 11 → 16 | 5 → 9 | 20 → 26 |
+| Both eras with repairs | 64 | 19 → 35 | 34 → 23 | 36 → 56 |
+
+Of the 64 pairs with crews, 18 gained a tower kill, two lost one
+and 44 tied. The mean gain was 0.25 towers and the median zero.
+Measured increases in tower health fell from 106,914 to 65,630 HP.
+This misses repairs between samples that also include damage.
+Ships saw a repair in 53 trials. There were 102 explicit orders in
+44 fights and four decisions to keep existing fire in two fights.
+Every no-worker pair kept identical outcomes. The extra ship losses
+in Middle warrant a look at tower return fire.
+
+```sh
+python3 -IB tools/classic_ai/battles/shore_battery.py \
+  --data "$DATA" --exe "$SIM" --out build/shore-battery
+```
+
+Use a simulator built with `5220baf754` or newer. Preserve the
+`summary.csv`, traces and startup logs. The `ms` column ends on
+tower loss or the last sample, relative to the scheduled launch.
+
+## Independent match plan
+
+Freeze `0d14565edd` and `613f26f4fa` on the same profile-guided
+simulator. Keep every seed 68501–68516. Use the [island pace design](CLASSIC_ISLAND_PACE.md#independent-match-plan)
+with two Medium balanced Classic players from Prehistoric. Each block
+of four alternates Large Low, Small High, Large High, Small Low.
+Use Small maps for the first and fourth blocks, Medium for the rest.
+Run the earlier policy against itself, then change each seat separately.
+Keep both civilizations and their bonuses fixed on a map. Stop at the
+result or 300 game minutes.
+
+Compare first landings and troops ashore, guarded approaches,
+tower losses and the survival of the landed force five minutes later.
+Track resource levels separately. Report wins, losses and games still
+open, epoch timing, productive spending, metal, worker losses and
+military exchange. Keep means and map medians separate. A tactical
+gain can coexist with a weak economy or a failed follow-up attack.
