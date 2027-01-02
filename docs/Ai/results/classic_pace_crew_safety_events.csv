@@ -1,0 +1,348 @@
+test,seed,seat,policy,ms,relative,detail
+pause,66302,1,current,6459128,-451440,metal.closed patch=25 delay=513
+pause,66302,1,current,6864398,-46170,metal.closed patch=27 delay=4104
+pause,66302,1,current,9157508,2246940,metal.closed patch=25 delay=1881
+pause,66302,1,current,10865798,3955230,metal.closed patch=98 delay=2394
+pause,66302,1,current,11712248,4801680,metal.closed patch=98 delay=114
+pause,66302,1,current,11905136,4994568,metal.closed patch=98 delay=228
+pause,66302,1,current,11908214,4997646,metal.closed patch=98 delay=57
+pause,66302,1,current,11958488,5047920,metal.closed patch=98 delay=114
+pause,66302,1,current,11997476,5086908,metal.closed patch=98 delay=57
+pause,66302,1,current,12671558,5760990,metal.closed patch=98 delay=171
+pause,66302,1,current,12692078,5781510,metal.closed patch=97 delay=1710
+pause,66302,1,current,12692078,5781510,metal.closed patch=27 delay=171
+pause,66302,1,current,12692078,5781510,metal.closed patch=98 delay=3420
+pause,66302,1,current,12697208,5786640,metal.closed patch=97 delay=4845
+pause,66302,1,current,12702338,5791770,metal.closed patch=23 delay=684
+pause,66302,1,current,12702338,5791770,metal.closed patch=92 delay=2451
+pause,66302,1,current,12707468,5796900,metal.closed patch=23 delay=3078
+pause,66302,1,current,12707468,5796900,metal.closed patch=92 delay=1311
+pause,66302,1,current,12712598,5802030,metal.closed patch=23 delay=4218
+pause,66302,1,current,12712598,5802030,metal.closed patch=92 delay=4446
+pause,66302,1,current,12820328,5909760,metal.closed patch=98 delay=4161
+pause,66302,1,current,12825458,5914890,metal.closed patch=98 delay=1824
+pause,66302,1,current,12851108,5940540,metal.closed patch=98 delay=1026
+pause,66302,1,current,12866498,5955930,metal.closed patch=27 delay=0
+pause,66302,1,current,12876758,5966190,metal.closed patch=27 delay=1596
+pause,66302,1,current,12953708,6043140,metal.closed patch=98 delay=798
+pause,66302,1,current,12958838,6048270,metal.closed patch=98 delay=2964
+pause,66302,1,current,12963968,6053400,metal.closed patch=27 delay=1083
+pause,66302,1,current,12969098,6058530,metal.closed patch=27 delay=0
+pause,66302,1,current,12974228,6063660,metal.closed patch=97 delay=570
+pause,66302,1,current,12974228,6063660,metal.closed patch=27 delay=3591
+pause,66302,1,current,12979358,6068790,metal.closed patch=97 delay=1710
+pause,66302,1,current,12994748,6084180,metal.closed patch=92 delay=1083
+pause,66302,1,current,13076828,6166260,metal.closed patch=98 delay=2166
+pause,66302,1,current,13081958,6171390,metal.closed patch=98 delay=3591
+pause,66302,1,current,13122998,6212430,metal.closed patch=97 delay=1596
+pause,66302,1,current,13128128,6217560,metal.closed patch=97 delay=2736
+pause,66302,1,current,13143518,6232950,metal.closed patch=27 delay=4389
+pause,66302,1,current,13143518,6232950,metal.closed patch=92 delay=1653
+pause,66302,1,current,13148648,6238080,metal.closed patch=23 delay=3021
+pause,66302,1,current,13148648,6238080,metal.closed patch=27 delay=4104
+pause,66302,1,current,13148648,6238080,metal.closed patch=92 delay=2736
+pause,66302,1,current,13153778,6243210,metal.closed patch=23 delay=3648
+pause,66302,1,current,13287158,6376590,metal.closed patch=98 delay=513
+pause,66302,1,current,13292288,6381720,metal.closed patch=98 delay=1653
+pause,66302,1,current,15270416,8359848,metal.closed patch=98 delay=1767
+pause,66302,1,current,15272468,8361900,metal.closed patch=98 delay=1083
+pause,66302,1,current,15289910,8379342,metal.closed patch=98 delay=741
+pause,66302,1,current,15334028,8423460,metal.closed patch=98 delay=1368
+pause,66302,1,current,15349418,8438850,metal.closed patch=27 delay=6042
+pause,66302,1,current,15364808,8454240,metal.closed patch=27 delay=399
+pause,66302,1,current,15405848,8495280,metal.closed patch=27 delay=228
+pause,66302,1,current,15420212,8509644,metal.closed patch=27 delay=57
+pause,66302,1,current,15627464,8716896,metal.closed patch=97 delay=57
+pause,66302,1,current,15632594,8722026,metal.closed patch=97 delay=228
+pause,66302,1,current,15703388,8792820,metal.closed patch=98 delay=0
+pause,66302,1,current,15708518,8797950,metal.closed patch=98 delay=2622
+pause,66302,1,current,15713648,8803080,metal.closed patch=23 delay=1482
+pause,66302,1,current,15713648,8803080,metal.closed patch=98 delay=0
+pause,66302,1,current,15723908,8813340,metal.closed patch=98 delay=741
+pause,66302,1,current,15733142,8822574,metal.closed patch=23 delay=0
+pause,66302,1,current,15733142,8822574,metal.closed patch=92 delay=0
+pause,66302,1,current,15740324,8829756,metal.closed patch=92 delay=912
+pause,66302,1,current,15740324,8829756,metal.closed patch=98 delay=456
+pause,66302,1,current,15757766,8847198,metal.closed patch=92 delay=855
+pause,66302,1,current,15758792,8848224,metal.closed patch=23 delay=627
+pause,66302,1,current,15821378,8910810,metal.closed patch=23 delay=2508
+pause,66302,1,current,15829586,8919018,metal.closed patch=92 delay=684
+pause,66303,1,current,5279228,-1200420,metal.closed patch=46 delay=4104
+pause,66303,1,current,5284358,-1195290,metal.closed patch=46 delay=4104
+pause,66303,1,current,6412958,-66690,metal.closed patch=46 delay=1539
+pause,66303,1,current,6618158,138510,metal.closed patch=46 delay=3021
+pause,66303,1,current,7086014,606366,metal.closed patch=46 delay=114
+pause,66303,1,current,7126028,646380,metal.closed patch=46 delay=627
+pause,66303,1,current,8228978,1749330,metal.closed patch=45 delay=2052
+pause,66303,1,current,8234108,1754460,metal.closed patch=45 delay=3078
+pause,66303,1,current,8239238,1759590,metal.closed patch=45 delay=1824
+pause,66303,1,current,8331578,1851930,metal.closed patch=115 delay=1425
+pause,66303,1,current,8716328,2236680,metal.closed patch=115 delay=2052
+pause,66303,1,current,8726588,2246940,metal.closed patch=115 delay=4674
+pause,66303,1,current,8731718,2252070,metal.closed patch=115 delay=1083
+pause,66303,1,current,9773108,3293460,metal.closed patch=46 delay=2451
+pause,66303,1,current,9778238,3298590,metal.closed patch=46 delay=2622
+pause,66303,1,current,9793628,3313980,metal.closed patch=46 delay=228
+pause,66303,1,current,9798758,3319110,metal.closed patch=46 delay=4845
+pause,66303,1,current,9841850,3362202,metal.closed patch=46 delay=684
+pause,66303,1,current,10039868,3560220,metal.closed patch=117 delay=456
+pause,66303,1,current,10041920,3562272,metal.closed patch=117 delay=57
+pause,66303,1,current,10296368,3816720,metal.closed patch=45 delay=4503
+pause,66303,1,current,10311758,3832110,metal.closed patch=117 delay=2622
+pause,66303,1,current,10322018,3842370,metal.closed patch=117 delay=2109
+pause,66303,1,current,10327148,3847500,metal.closed patch=117 delay=4731
+pause,66303,1,current,10342538,3862890,metal.closed patch=45 delay=1653
+pause,66303,1,current,10886318,4406670,metal.closed patch=116 delay=2166
+pause,66303,1,current,12220118,5740470,metal.closed patch=115 delay=3078
+pause,66303,1,current,12230378,5750730,metal.closed patch=115 delay=228
+pause,66303,1,current,12338108,5858460,metal.closed patch=111 delay=2736
+pause,66303,1,current,12343238,5863590,metal.closed patch=111 delay=4617
+pause,66308,1,current,9116468,-785916,metal.closed patch=95 delay=3819
+pause,66308,1,current,9121598,-780786,metal.closed patch=95 delay=2679
+pause,66308,1,current,9769004,-133380,metal.closed patch=97 delay=627
+pause,66308,1,current,9770030,-132354,metal.closed patch=97 delay=627
+pause,66308,1,current,9839798,-62586,metal.closed patch=97 delay=399
+pause,66308,1,current,9844928,-57456,metal.closed patch=97 delay=2793
+pause,66308,1,current,10763198,860814,metal.closed patch=98 delay=5073
+pause,66308,1,current,10855538,953154,metal.closed patch=98 delay=399
+pause,66308,1,current,10860668,958284,metal.closed patch=98 delay=4275
+pause,66308,1,current,10896578,994194,metal.closed patch=24 delay=3420
+pause,66308,1,current,11106908,1204524,metal.closed patch=92 delay=1539
+pause,66310,1,current,10860668,-1742148,metal.closed patch=118 delay=798
+pause,66310,1,current,10881188,-1721628,metal.closed patch=118 delay=1539
+pause,66310,1,current,10886318,-1716498,metal.closed patch=118 delay=4446
+pause,66310,1,current,11522438,-1080378,metal.closed patch=50 delay=285
+pause,66310,1,current,12025178,-577638,metal.closed patch=115 delay=57
+pause,66310,1,current,12035438,-567378,metal.closed patch=115 delay=570
+pause,66310,1,current,12317588,-285228,metal.closed patch=118 delay=684
+pause,66310,1,current,12409928,-192888,metal.closed patch=46 delay=3762
+pause,66310,1,current,12574088,-28728,metal.closed patch=115 delay=2451
+pause,66310,1,current,12584348,-18468,metal.closed patch=120 delay=969
+pause,66310,1,current,12599738,-3078,metal.closed patch=120 delay=570
+pause,66310,1,current,12608972,6156,metal.closed patch=115 delay=855
+pause,66310,1,current,12763898,161082,metal.closed patch=118 delay=1482
+pause,66310,1,current,12769028,166212,metal.closed patch=115 delay=3135
+pause,66310,1,current,12769028,166212,metal.closed patch=118 delay=2109
+pause,66310,1,current,12943448,340632,metal.closed patch=46 delay=1083
+pause,66310,1,current,12948578,345762,metal.closed patch=46 delay=2451
+pause,66310,2,current,5146361,-2934360,metal.closed patch=48 delay=0
+pause,66310,2,current,5151491,-2929230,metal.closed patch=48 delay=855
+pause,66310,2,current,5172011,-2908710,metal.closed patch=48 delay=627
+pause,66310,2,current,8049941,-30780,metal.closed patch=48 delay=4560
+pause,66310,2,current,8306441,225720,metal.closed patch=48 delay=4788
+pause,66310,2,current,8326961,246240,metal.closed patch=48 delay=4332
+pause,66310,2,current,8342351,261630,metal.closed patch=48 delay=1026
+pause,66310,2,current,10070135,1989414,metal.closed patch=117 delay=0
+pause,66310,2,current,10095785,2015064,metal.closed patch=117 delay=3648
+pause,66310,2,current,10125539,2044818,metal.closed patch=117 delay=114
+pause,66311,2,current,4884731,-5860512,metal.closed patch=90 delay=342
+pause,66311,2,current,4915511,-5829732,metal.closed patch=90 delay=3078
+pause,66311,2,current,7070111,-3675132,metal.closed patch=22 delay=1710
+pause,66311,2,current,9511991,-1233252,metal.closed patch=90 delay=1824
+pause,66311,2,current,9527381,-1217862,metal.closed patch=90 delay=4218
+pause,66311,2,current,9537641,-1207602,metal.closed patch=90 delay=3762
+pause,66311,2,current,10659059,-86184,metal.closed patch=22 delay=171
+pause,66311,2,current,10664189,-81054,metal.closed patch=22 delay=513
+pause,66311,2,current,11825621,1080378,metal.closed patch=90 delay=0
+pause,66311,2,current,11830751,1085508,metal.closed patch=90 delay=1824
+posted,66404,1,current,4576418,-11286,metal.stand patch=109 kind=iron tower=16778050 own=15 enemy=15 posted=1
+posted,66407,1,current,4514858,-1451790,metal.stand patch=37 kind=gold tower=16777880 own=5 enemy=2 posted=0
+posted,66407,1,current,4991948,-974700,metal.stand patch=105 kind=iron tower=16777996 own=28 enemy=4 posted=0
+posted,66407,1,current,5946128,-20520,metal.stand patch=105 kind=iron tower=16778860 own=14 enemy=14 posted=0
+posted,66407,1,current,5966648,0,metal.stand patch=37 kind=gold tower=16778862 own=23 enemy=2 posted=0
+posted,66407,1,current,6016922,50274,metal.stand patch=37 kind=gold tower=16778862 own=32 enemy=10 posted=1
+posted,66407,1,current,6146198,179550,metal.stand patch=105 kind=iron tower=16778860 own=22 enemy=21 posted=0
+posted,66407,1,current,6182108,215460,metal.stand patch=105 kind=iron tower=16778860 own=21 enemy=21 posted=0
+posted,66407,1,current,6212888,246240,metal.stand patch=105 kind=iron tower=16778860 own=13 enemy=5 posted=0
+posted,66407,1,current,6305228,338580,metal.stand patch=37 kind=gold tower=16778862 own=11 enemy=8 posted=1
+posted,66407,1,current,7869878,1903230,metal.stand patch=37 kind=gold tower=16778862 own=30 enemy=23 posted=0
+posted,66407,1,current,7905788,1939140,metal.stand patch=37 kind=gold tower=16778862 own=18 enemy=6 posted=0
+posted,66407,1,current,8357228,2390580,metal.stand patch=37 kind=gold tower=16778862 own=16 enemy=11 posted=0
+posted,66407,1,current,8511128,2544480,metal.stand patch=105 kind=iron tower=16778860 own=4 enemy=3 posted=0
+posted,66407,1,current,8541908,2575260,metal.stand patch=105 kind=iron tower=16778860 own=25 enemy=2 posted=0
+posted,66408,2,current,5766065,-6156,metal.stand patch=24 kind=gold tower=33555453 own=14 enemy=13 posted=0
+posted,66408,2,current,5803001,30780,metal.stand patch=24 kind=gold tower=33555453 own=11 enemy=7 posted=0
+posted,66408,2,current,6536591,764370,metal.stand patch=24 kind=gold tower=33556596 own=14 enemy=13 posted=0
+posted,66408,2,current,6721271,949050,metal.stand patch=22 kind=gold tower=33557182 own=20 enemy=7 posted=1
+posted,66408,2,current,6777701,1005480,metal.stand patch=22 kind=gold tower=33557182 own=15 enemy=2 posted=1
+posted,66411,1,current,4448168,-205200,metal.stand patch=24 kind=gold tower=16778291 own=3 enemy=2 posted=0
+posted,66411,1,current,4652342,-1026,metal.stand patch=24 kind=gold tower=16778291 own=10 enemy=7 posted=0
+posted,66411,1,current,4720058,66690,metal.stand patch=24 kind=gold tower=16778291 own=3 enemy=2 posted=0
+posted,66411,1,current,4889348,235980,metal.stand patch=24 kind=gold tower=16778291 own=3 enemy=2 posted=1
+posted,66411,1,current,5176628,523260,metal.stand patch=24 kind=gold tower=16778291 own=22 enemy=4 posted=1
+posted,66411,1,current,5299748,646380,metal.stand patch=94 kind=iron tower=16778288 own=20 enemy=3 posted=0
+posted,66411,1,current,5330528,677160,metal.stand patch=94 kind=iron tower=16778288 own=11 enemy=2 posted=0
+posted,66411,1,current,5976908,1323540,metal.stand patch=94 kind=iron tower=16778288 own=12 enemy=11 posted=0
+posted,66411,1,current,6064118,1410750,metal.stand patch=94 kind=iron tower=16778288 own=5 enemy=3 posted=1
+posted,66411,1,current,6079508,1426140,metal.stand patch=24 kind=gold tower=16778291 own=8 enemy=3 posted=1
+posted,66411,2,current,3186012,-1570469,metal.stand patch=26 kind=gold tower=33554982 own=18 enemy=2 posted=0
+posted,66411,2,current,3839772,-916709,metal.stand patch=26 kind=gold tower=33554982 own=20 enemy=6 posted=0
+posted,66411,2,current,4448681,-307800,metal.stand patch=26 kind=gold tower=33557073 own=18 enemy=3 posted=1
+posted,66411,2,current,4617971,-138510,metal.stand patch=26 kind=gold tower=33557073 own=33 enemy=2 posted=0
+posted,66411,2,current,4716467,-40014,metal.stand patch=26 kind=gold tower=33557073 own=25 enemy=2 posted=0
+posted,66411,2,current,4753403,-3078,metal.stand patch=26 kind=gold tower=33557073 own=24 enemy=7 posted=0
+posted,66411,2,current,4900121,143640,metal.stand patch=26 kind=gold tower=33557073 own=6 enemy=2 posted=0
+posted,66411,2,current,5295131,538650,metal.stand patch=26 kind=gold tower=33557073 own=12 enemy=4 posted=0
+posted,66411,2,current,5413121,656640,metal.stand patch=26 kind=gold tower=33557073 own=14 enemy=4 posted=0
+posted,66411,2,current,5443901,687420,metal.stand patch=26 kind=gold tower=33557073 own=13 enemy=5 posted=0
+posted,66411,2,current,5474681,718200,metal.stand patch=26 kind=gold tower=33557073 own=5 enemy=3 posted=0
+posted,66411,2,current,5623451,866970,metal.stand patch=26 kind=gold tower=33558696 own=26 enemy=2 posted=0
+posted,66411,2,current,5726051,969570,metal.stand patch=26 kind=gold tower=33558696 own=24 enemy=2 posted=0
+posted,66411,2,current,5756831,1000350,metal.stand patch=26 kind=gold tower=33558696 own=44 enemy=2 posted=0
+posted,66411,2,current,5827625,1071144,metal.stand patch=26 kind=gold tower=33558696 own=70 enemy=2 posted=1
+twelve,66601,2,previous,4385069,261320,relief.alternate army=4 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66601,2,previous,4407641,283892,relief.alternate army=1 class=inf02_spearman horizon=370 draw=food rebuild=1
+twelve,66601,2,previous,4430213,306464,relief.alternate army=2 class=inf02_spearman horizon=336 draw=food rebuild=1
+twelve,66601,2,previous,4452785,329036,relief.alternate army=3 class=inf02_spearman horizon=310 draw=food rebuild=1
+twelve,66601,2,previous,4475357,351608,relief.alternate army=4 class=inf02_spearman horizon=333 draw=food rebuild=1
+twelve,66601,2,previous,4497929,374180,relief.alternate army=5 class=inf02_spearman horizon=244 draw=food rebuild=1
+twelve,66601,2,previous,6073865,1950116,relief.alternate army=2 class=gun_spear04_stone_thrower horizon=553 draw=none
+twelve,66601,2,previous,6124139,2000390,relief.alternate army=4 class=gun_spear04_stone_thrower horizon=600 draw=none
+twelve,66601,2,previous,6191855,2068106,relief.alternate army=2 class=gun_spear04_stone_thrower horizon=600 draw=none
+twelve,66601,2,previous,6260597,2136848,relief.alternate army=1 class=gun_spear04_stone_thrower horizon=540 draw=none
+twelve,66601,2,current,4123749,0,relief.alternate army=11 class=inf02_spearman horizon=345 draw=food rebuild=1
+twelve,66601,2,current,4239377,115628,relief.alternate army=11 class=inf02_spearman horizon=283 draw=food rebuild=1
+twelve,66601,2,current,4261949,138200,relief.alternate army=1 class=inf02_spearman horizon=337 draw=food rebuild=1
+twelve,66601,2,current,4284521,160772,relief.alternate army=2 class=inf02_spearman horizon=366 draw=food rebuild=1
+twelve,66601,2,current,4307093,183344,relief.alternate army=2 class=inf02_spearman horizon=434 draw=food rebuild=1
+twelve,66601,2,current,4329665,205916,relief.alternate army=2 class=inf02_spearman horizon=523 draw=food rebuild=1
+twelve,66601,2,current,4352237,228488,relief.alternate army=2 class=inf02_spearman horizon=571 draw=food rebuild=1
+twelve,66601,2,current,4374809,251060,relief.alternate army=2 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66601,2,current,4397381,273632,relief.alternate army=3 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66601,2,current,4419953,296204,relief.alternate army=4 class=inf02_spearman horizon=430 draw=food rebuild=1
+twelve,66601,2,current,4442525,318776,relief.alternate army=5 class=inf02_spearman horizon=465 draw=food rebuild=1
+twelve,66601,2,current,4465097,341348,relief.alternate army=6 class=inf02_spearman horizon=477 draw=food rebuild=1
+twelve,66601,2,current,4487669,363920,relief.alternate army=7 class=inf02_spearman horizon=464 draw=food rebuild=1
+twelve,66601,2,current,4510241,386492,relief.alternate army=8 class=inf02_spearman horizon=494 draw=food rebuild=1
+twelve,66601,2,current,4532813,409064,relief.alternate army=9 class=inf02_spearman horizon=516 draw=food rebuild=1
+twelve,66601,2,current,4555385,431636,relief.alternate army=10 class=inf02_spearman horizon=367 draw=food rebuild=1
+twelve,66601,2,current,4577957,454208,relief.alternate army=11 class=inf02_spearman horizon=382 draw=food rebuild=1
+twelve,66601,2,current,4629257,505508,relief.alternate army=11 class=inf02_spearman horizon=563 draw=food rebuild=1
+twelve,66601,2,current,4651829,528080,relief.alternate army=1 class=inf02_spearman horizon=324 draw=food rebuild=1
+twelve,66601,2,current,4674401,550652,relief.alternate army=2 class=inf02_spearman horizon=258 draw=food rebuild=1
+twelve,66601,2,current,4696973,573224,relief.alternate army=1 class=inf02_spearman horizon=311 draw=food rebuild=1
+twelve,66601,2,current,4719545,595796,relief.alternate army=2 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66601,2,current,4742117,618368,relief.alternate army=3 class=inf02_spearman horizon=399 draw=food rebuild=1
+twelve,66601,2,current,4764689,640940,relief.alternate army=4 class=inf02_spearman horizon=379 draw=food rebuild=1
+twelve,66601,2,current,4787261,663512,relief.alternate army=5 class=inf02_spearman horizon=362 draw=food rebuild=1
+twelve,66601,2,current,4809833,686084,relief.alternate army=6 class=inf02_spearman horizon=473 draw=food rebuild=1
+twelve,66601,2,current,4832405,708656,relief.alternate army=7 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66601,2,current,4854977,731228,relief.alternate army=7 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66601,2,current,4877549,753800,relief.alternate army=8 class=inf02_spearman horizon=447 draw=food rebuild=1
+twelve,66601,2,current,4900121,776372,relief.alternate army=9 class=inf02_spearman horizon=381 draw=food rebuild=1
+twelve,66601,2,current,4922693,798944,relief.alternate army=10 class=inf02_spearman horizon=381 draw=food rebuild=1
+twelve,66601,2,current,4945265,821516,relief.alternate army=11 class=inf02_spearman horizon=340 draw=food rebuild=1
+twelve,66602,1,previous,3775929,15323,relief.alternate army=7 class=arch02_slinger horizon=348 draw=none
+twelve,66602,1,previous,3810660,50054,relief.alternate army=3 class=inf03_maceman horizon=358 draw=food rebuild=1
+twelve,66602,1,previous,3812703,52097,relief.alternate army=2 class=inf03_maceman horizon=364 draw=food rebuild=1
+twelve,66602,1,previous,3843348,82742,relief.alternate army=1 class=inf03_maceman horizon=265 draw=food rebuild=1
+twelve,66602,1,previous,3845391,84785,relief.alternate army=2 class=inf03_maceman horizon=281 draw=food rebuild=1
+twelve,66602,1,previous,3866842,106236,relief.alternate army=1 class=arch03_simple_bowman horizon=208 draw=none rebuild=1
+twelve,66602,1,previous,3876036,115430,relief.alternate army=2 class=inf03_maceman horizon=209 draw=food rebuild=1
+twelve,66602,1,previous,3881143,120537,relief.alternate army=2 class=inf03_maceman horizon=301 draw=food rebuild=1
+twelve,66602,1,previous,3905659,145053,relief.alternate army=2 class=arch03_simple_bowman horizon=387 draw=none rebuild=1
+twelve,66602,1,previous,3944476,183870,relief.alternate army=5 class=arch03_simple_bowman horizon=600 draw=none
+twelve,66602,1,previous,3979207,218601,relief.alternate army=3 class=inf03_maceman horizon=245 draw=food rebuild=1
+twelve,66602,1,previous,3990444,229838,relief.alternate army=4 class=arch03_simple_bowman horizon=263 draw=none
+twelve,66602,1,previous,4053777,293171,relief.alternate army=8 class=arch03_simple_bowman horizon=600 draw=none
+twelve,66602,1,previous,4094637,334031,relief.alternate army=2 class=arch03_simple_bowman horizon=600 draw=none rebuild=1
+twelve,66602,1,previous,4115067,354461,relief.alternate army=1 class=inf03_maceman horizon=271 draw=iron rebuild=1
+twelve,66602,1,previous,4116088,355482,relief.alternate army=1 class=inf03_maceman horizon=294 draw=iron rebuild=1
+twelve,66602,1,previous,4138561,377955,relief.alternate army=2 class=arch03_simple_bowman horizon=244 draw=none rebuild=1
+twelve,66602,1,current,3760606,0,relief.alternate army=11 class=inf03_maceman horizon=333 draw=food rebuild=1
+twelve,66602,1,current,3762649,2043,relief.alternate army=10 class=inf03_maceman horizon=339 draw=food rebuild=1
+twelve,66602,1,current,3766735,6129,relief.alternate army=9 class=arch02_slinger horizon=517 draw=none rebuild=1
+twelve,66602,1,current,3793294,32688,relief.alternate army=7 class=inf03_maceman horizon=587 draw=food rebuild=1
+twelve,66602,1,current,3795337,34731,relief.alternate army=8 class=inf03_maceman horizon=600 draw=food rebuild=1
+twelve,66602,1,current,3805552,44946,relief.alternate army=7 class=arch02_slinger horizon=584 draw=none rebuild=1
+twelve,66602,1,current,3825982,65376,relief.alternate army=2 class=inf03_maceman horizon=276 draw=food rebuild=1
+twelve,66602,1,current,3828025,67419,relief.alternate army=4 class=inf03_maceman horizon=297 draw=food rebuild=1
+twelve,66602,1,current,3858670,98064,relief.alternate army=3 class=inf03_maceman horizon=190 draw=food rebuild=1
+twelve,66602,1,current,3860713,100107,relief.alternate army=4 class=inf03_maceman horizon=228 draw=food rebuild=1
+twelve,66602,1,current,3891358,130752,relief.alternate army=4 class=inf03_maceman horizon=427 draw=food rebuild=1
+twelve,66602,1,current,3893401,132795,relief.alternate army=4 class=inf03_maceman horizon=465 draw=food rebuild=1
+twelve,66602,1,current,3897487,136881,relief.alternate army=4 class=arch03_simple_bowman horizon=487 draw=none rebuild=1
+twelve,66602,1,current,3940390,179784,relief.alternate army=7 class=arch03_simple_bowman horizon=600 draw=none rebuild=1
+twelve,66602,1,current,3958777,198171,relief.alternate army=6 class=inf03_maceman horizon=545 draw=food rebuild=1
+twelve,66602,1,current,3959799,199193,relief.alternate army=6 class=inf03_maceman horizon=572 draw=food rebuild=1
+twelve,66602,1,current,3979207,218601,relief.alternate army=6 class=arch03_simple_bowman horizon=346 draw=none rebuild=1
+twelve,66602,1,current,3991465,230859,relief.alternate army=6 class=inf03_maceman horizon=334 draw=food rebuild=1
+twelve,66602,1,current,3992487,231881,relief.alternate army=7 class=inf03_maceman horizon=351 draw=food rebuild=1
+twelve,66602,1,current,4018024,257418,relief.alternate army=8 class=arch03_simple_bowman horizon=253 draw=none rebuild=1
+twelve,66602,1,current,4032325,271719,relief.alternate army=9 class=inf03_maceman horizon=233 draw=food rebuild=1
+twelve,66602,1,current,4039476,278870,relief.alternate army=8 class=inf03_maceman horizon=246 draw=food rebuild=1
+twelve,66602,1,current,4056841,296235,relief.alternate army=5 class=arch03_simple_bowman horizon=289 draw=none rebuild=1
+twelve,66602,1,current,4065013,304407,relief.alternate army=2 class=inf03_maceman horizon=490 draw=food rebuild=1
+twelve,66602,1,current,4072164,311558,relief.alternate army=2 class=inf03_maceman horizon=394 draw=food rebuild=1
+twelve,66602,1,current,4095658,335052,relief.alternate army=3 class=arch03_simple_bowman horizon=600 draw=none rebuild=1
+twelve,66602,1,current,4107916,347310,relief.alternate army=5 class=inf03_maceman horizon=490 draw=food rebuild=1
+twelve,66602,1,current,4108938,348332,relief.alternate army=5 class=inf03_maceman horizon=515 draw=food rebuild=1
+twelve,66602,1,current,4134475,373869,relief.alternate army=6 class=arch03_simple_bowman horizon=361 draw=none rebuild=1
+twelve,66602,1,current,4140604,379998,relief.alternate army=7 class=inf03_maceman horizon=373 draw=food rebuild=1
+twelve,66602,1,current,4141626,381020,relief.alternate army=8 class=inf03_maceman horizon=392 draw=food rebuild=1
+twelve,66603,2,previous,3651816,-32688,relief.alternate army=0 class=inf03_maceman horizon=272 draw=food rebuild=1
+twelve,66603,2,previous,3731493,46989,relief.alternate army=2 class=inf03_maceman horizon=398 draw=food rebuild=1
+twelve,66603,2,previous,3789719,105215,relief.alternate army=3 class=inf03_maceman horizon=198 draw=food rebuild=1
+twelve,66603,2,current,3651816,-32688,relief.alternate army=0 class=inf03_maceman horizon=272 draw=food rebuild=1
+twelve,66603,2,current,3684504,0,relief.alternate army=1 class=inf03_maceman horizon=328 draw=food rebuild=1
+twelve,66603,2,current,3717192,32688,relief.alternate army=3 class=inf03_maceman horizon=394 draw=food rebuild=1
+twelve,66603,2,current,3749880,65376,relief.alternate army=3 class=inf03_maceman horizon=400 draw=food rebuild=1
+twelve,66603,2,current,3782568,98064,relief.alternate army=3 class=inf03_maceman horizon=205 draw=food rebuild=1
+twelve,66603,2,current,3815256,130752,relief.alternate army=5 class=inf03_maceman horizon=206 draw=food rebuild=1
+twelve,66603,2,current,3847944,163440,relief.alternate army=7 class=inf03_maceman horizon=254 draw=food rebuild=1
+twelve,66603,2,current,3880632,196128,relief.alternate army=7 class=inf03_maceman horizon=265 draw=food rebuild=1
+twelve,66603,2,current,3893912,209408,relief.alternate army=5 class=arch03_simple_bowman horizon=212 draw=none rebuild=1
+twelve,66603,2,current,3932729,248225,relief.alternate army=4 class=arch03_simple_bowman horizon=130 draw=none
+twelve,66603,2,current,3971546,287042,relief.alternate army=6 class=arch03_simple_bowman horizon=102 draw=none
+twelve,66614,1,previous,3028191,-1774973,relief.alternate army=9 class=arch02_slinger horizon=223 draw=none
+twelve,66614,1,previous,3067008,-1736156,relief.alternate army=9 class=arch02_slinger horizon=135 draw=none
+twelve,66614,1,previous,3105825,-1697339,relief.alternate army=4 class=arch02_slinger horizon=279 draw=none
+twelve,66614,1,previous,3144642,-1658522,relief.alternate army=4 class=arch02_slinger horizon=397 draw=none
+twelve,66614,1,previous,3183459,-1619705,relief.alternate army=3 class=arch02_slinger horizon=387 draw=none
+twelve,66614,1,previous,4758020,-45144,relief.alternate army=1 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66614,1,previous,4760072,-43092,relief.alternate army=1 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66614,1,previous,4764176,-38988,relief.alternate army=1 class=arch03_simple_bowman horizon=600 draw=none rebuild=1
+twelve,66614,1,previous,4790852,-12312,relief.alternate army=2 class=inf02_spearman horizon=456 draw=food rebuild=1
+twelve,66614,1,previous,4792904,-10260,relief.alternate army=2 class=inf02_spearman horizon=462 draw=food rebuild=1
+twelve,66614,1,previous,5013494,210330,relief.alternate army=6 class=arch03_simple_bowman horizon=176 draw=none
+twelve,66614,1,previous,5052482,249318,relief.alternate army=9 class=arch03_simple_bowman horizon=284 draw=none
+twelve,66614,1,previous,5091470,288306,relief.alternate army=8 class=arch03_simple_bowman horizon=170 draw=none
+twelve,66614,1,previous,5228954,425790,relief.alternate army=11 class=arch03_simple_bowman horizon=122 draw=none
+twelve,66614,1,previous,5268968,465804,relief.alternate army=12 class=arch03_simple_bowman horizon=38 draw=none
+twelve,66614,1,previous,5657822,854658,relief.alternate army=2 class=inf02_spearman horizon=600 draw=food
+twelve,66614,1,previous,5658848,855684,relief.alternate army=2 class=inf02_spearman horizon=600 draw=food
+twelve,66614,1,previous,5725538,922374,relief.alternate army=2 class=arch04_chariot_archer horizon=600 draw=gold
+twelve,66614,1,previous,5764526,961362,relief.alternate army=3 class=arch04_chariot_archer horizon=599 draw=gold
+twelve,66614,1,previous,5835320,1032156,relief.alternate army=3 class=inf02_spearman horizon=600 draw=food
+twelve,66614,1,previous,5923556,1120392,relief.alternate army=1 class=inf02_spearman horizon=600 draw=food
+twelve,66614,1,previous,5933816,1130652,relief.alternate army=1 class=inf02_spearman horizon=600 draw=food
+twelve,66614,1,current,3028191,-1774973,relief.alternate army=9 class=arch02_slinger horizon=223 draw=none
+twelve,66614,1,current,3067008,-1736156,relief.alternate army=9 class=arch02_slinger horizon=135 draw=none
+twelve,66614,1,current,3105825,-1697339,relief.alternate army=4 class=arch02_slinger horizon=279 draw=none
+twelve,66614,1,current,3144642,-1658522,relief.alternate army=4 class=arch02_slinger horizon=397 draw=none
+twelve,66614,1,current,3183459,-1619705,relief.alternate army=3 class=arch02_slinger horizon=387 draw=none
+twelve,66614,1,current,4758020,-45144,relief.alternate army=1 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66614,1,current,4760072,-43092,relief.alternate army=1 class=inf02_spearman horizon=600 draw=food rebuild=1
+twelve,66614,1,current,4764176,-38988,relief.alternate army=1 class=arch03_simple_bowman horizon=600 draw=none rebuild=1
+twelve,66614,1,current,4790852,-12312,relief.alternate army=2 class=inf02_spearman horizon=456 draw=food rebuild=1
+twelve,66614,1,current,4792904,-10260,relief.alternate army=2 class=inf02_spearman horizon=462 draw=food rebuild=1
+twelve,66614,1,current,4803164,0,relief.alternate army=3 class=arch03_simple_bowman horizon=407 draw=none rebuild=1
+twelve,66614,1,current,4823684,20520,relief.alternate army=5 class=inf01_clubman horizon=552 draw=food rebuild=1
+twelve,66614,1,current,4825736,22572,relief.alternate army=6 class=inf01_clubman horizon=558 draw=food rebuild=1
+twelve,66614,1,current,4842152,38988,relief.alternate army=7 class=arch03_simple_bowman horizon=600 draw=none rebuild=1
+twelve,66614,1,current,4856516,53352,relief.alternate army=8 class=inf01_clubman horizon=566 draw=food rebuild=1
+twelve,66614,1,current,4858568,55404,relief.alternate army=9 class=inf01_clubman horizon=522 draw=food rebuild=1
+twelve,66614,1,current,5013494,210330,relief.alternate army=12 class=arch03_simple_bowman horizon=193 draw=none
+twelve,66614,1,current,5034014,230850,relief.alternate army=10 class=inf01_clubman horizon=247 draw=food rebuild=1
+twelve,66614,1,current,5041196,238032,relief.alternate army=9 class=inf01_clubman horizon=243 draw=food rebuild=1
+twelve,66614,1,current,5059664,256500,relief.alternate army=9 class=arch03_simple_bowman horizon=293 draw=none
+twelve,66614,1,current,5066846,263682,relief.alternate army=8 class=inf01_clubman horizon=248 draw=food rebuild=1
+twelve,66614,1,current,5098652,295488,relief.alternate army=10 class=arch03_simple_bowman horizon=170 draw=none
+twelve,66614,1,current,5614730,811566,relief.alternate army=3 class=arch04_chariot_archer horizon=541 draw=gold
+twelve,66614,1,current,5653718,850554,relief.alternate army=2 class=arch04_chariot_archer horizon=532 draw=gold
+twelve,66614,1,current,5700914,897750,relief.alternate army=3 class=inf04_phalanx horizon=600 draw=food
+twelve,66614,1,current,5732720,929556,relief.alternate army=3 class=arch04_chariot_archer horizon=480 draw=gold
+twelve,66614,1,current,5771708,968544,relief.alternate army=3 class=arch04_chariot_archer horizon=442 draw=gold
+twelve,66614,1,current,5875334,1072170,relief.alternate army=2 class=inf04_phalanx horizon=600 draw=food
+twelve,66614,1,current,5977934,1174770,relief.alternate army=2 class=inf04_phalanx horizon=600 draw=food
+twelve,66614,1,current,6010766,1207602,relief.alternate army=1 class=inf04_phalanx horizon=600 draw=food
