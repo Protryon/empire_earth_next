@@ -103,6 +103,51 @@ Use a simulator built with `5220baf754` or newer. Preserve the
 `summary.csv`, traces and startup logs. The `ms` column ends on
 tower loss or the last sample, relative to the scheduled launch.
 
+## What the last ship should do
+
+The first tests exposed ships to return fire while repairs prolonged
+the fight. Withdrawing at 75%, 50% or 33% HP on the 64 repair cases
+gave 33, 38 and 34 tower kills and four, zero and six ship losses.
+We chose half health, then checked four more maps. Each run depends
+on the map geometry, depth, upgrades and repair work. These cases
+do not represent 128 independent maps.
+
+The [second table](results/classic_pace_shore_guns_crews.csv)
+contains three policies on each setup. `stay` can interrupt repairs
+but cannot pull a damaged ship back. `focus` can pull back but leaves
+the repair crew alone. `interrupt` has both options. We ran that
+policy twice on each setup and checked every field before retaining
+one row. `pulled` counts accepted moves under fire.
+
+| With repairs | Pairs | Towers destroyed | Ships sunk | Workers killed |
+| --- | ---: | ---: | ---: | ---: |
+| Development, focus → both | 64 | 24 → 38 | 10 → 0 | 41 → 61 |
+| Four more maps, focus → both | 64 | 11 → 29 | 8 → 4 | 30 → 53 |
+| Development, stay → both | 64 | 35 → 38 | 23 → 0 | 56 → 61 |
+| Four more maps, stay → both | 64 | 28 → 29 | 32 → 4 | 53 → 53 |
+
+With pulling back available, targeting a worker gained a tower
+in 34 cases, lost one in two and tied 92. Mean gain +0.25, median
+zero. With worker targeting available, pulling back gained a tower
+in seven cases, lost one in three and tied 118. Mean gain +0.031,
+median zero. Fewer ships sank in 46 cases and more in one.
+All 64 cases with no workers were unchanged by the targeting rule.
+Pulling back in those cases saved 20 ships, with 54 towers down
+either way.
+
+The defender has a reason to send one worker. Against both options,
+of 64 towers per crew size, 54 fell unstaffed, 38 with one worker
+and 29 with two. The second worker cost 40 extra civilian deaths
+across these tests. Crews started within two tiles. The experiment
+omits the danger of a long walk from a mine.
+
+Run the command above on `2e18c182ca` in separate directories for
+`--control focus` and `--control stay`, each with
+`--seeds 3534 3535 3537 3538 3541 3501 3506 3516`. The earlier
+192-fight table uses `613f26f4fa`. A full-game test caught an
+intermediate version saving a floating-point rally distance.
+Those runs were discarded. The corrected version saves integers.
+
 ## Independent match plan
 
 Freeze `0d14565edd` and `613f26f4fa` on the same profile-guided
