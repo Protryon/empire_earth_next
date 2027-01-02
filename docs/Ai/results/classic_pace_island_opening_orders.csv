@@ -1,0 +1,183 @@
+policy,run,seed,seat,ms,event
+previous,port0307,67001,2,3725194,"army.cross id=8 start units=14 to=21,85"
+previous,port0307,67001,2,4025515,army.cross id=8 end=no_ships
+previous,port0307,67001,2,4876352,"army.cross id=10 start units=12 to=21,85"
+previous,port0307,67001,2,4876352,army.cross id=10 end=plan_no_shore
+previous,port0307,67001,2,5586344,"army.cross id=14 start units=58 to=21,85"
+previous,port0307,67001,1,5826086,"army.cross id=17 start units=40 to=97,104"
+previous,port0307,67001,2,5886962,army.cross id=14 end=no_ships
+previous,port0307,67001,3,6066854,"army.cross id=15 start units=21 to=93,103"
+previous,port0307,67001,1,6126704,army.cross id=17 end=no_ships
+previous,port0307,67001,3,6367472,army.cross id=15 end=no_ships
+previous,port0307,67001,2,6426638,"army.cross id=16 start units=50 to=86,45"
+previous,port0307,67001,2,6727256,army.cross id=16 end=no_ships
+previous,port0307,67001,1,6846956,"army.cross id=23 start units=48 to=71,38"
+previous,port0307,67001,3,7031294,"army.cross id=19 start units=38 to=93,103"
+previous,port0307,67001,1,7147574,army.cross id=23 end=no_ships
+previous,port0307,67001,2,7297712,"army.cross id=19 start units=100 to=77,16"
+previous,port0307,67001,3,7331912,army.cross id=19 end=no_ships
+previous,port0307,67001,2,7598330,army.cross id=19 end=no_ships
+previous,port0307,67001,1,7718030,"army.cross id=25 start units=79 to=71,38"
+previous,port0307,67001,3,7867484,"army.cross id=25 start units=47 to=93,103"
+previous,port0307,67001,1,8018648,army.cross id=25 end=no_ships
+previous,port0307,67001,3,8168102,army.cross id=25 end=no_ships
+previous,port0307,67001,2,8498132,"army.cross id=21 start units=108 to=77,16"
+current,spear0309,67001,1,3605338,"army.cross id=6 start units=3 to=96,107"
+current,spear0309,67001,3,3845050,"army.cross id=5 start units=10 to=93,103"
+current,spear0309,67001,1,3905659,army.cross id=6 end=no_ships
+current,spear0309,67001,3,4145371,army.cross id=5 end=no_ships
+current,spear0309,67001,3,4746392,"army.cross id=8 start units=6 to=93,103"
+current,spear0309,67001,3,5047010,army.cross id=8 end=no_ships
+current,spear0309,67001,1,5166368,"army.cross id=17 start units=14 to=96,107"
+current,spear0309,67001,1,5466986,army.cross id=17 end=no_ships
+current,spear0309,67001,3,5585660,"army.cross id=10 start units=5 to=93,103"
+current,spear0309,67001,3,5886278,army.cross id=10 end=no_ships
+current,spear0309,67001,1,6006662,"army.cross id=19 start units=33 to=70,40"
+current,spear0309,67001,3,6066854,"army.cross id=13 start units=24 to=93,103"
+current,spear0309,67001,1,6307280,army.cross id=19 end=no_ships
+current,spear0309,67001,3,6367472,army.cross id=13 end=no_ships
+current,spear0309,67001,1,6697160,"army.cross id=23 start units=78 to=70,40"
+current,spear0309,67001,3,6967682,"army.cross id=17 start units=60 to=93,103"
+current,spear0309,67001,1,6997778,army.cross id=23 end=no_ships
+current,spear0309,67001,3,7268300,army.cross id=17 end=no_ships
+current,spear0309,67001,1,7657496,"army.cross id=25 start units=117 to=70,40"
+current,spear0309,67001,3,7837730,"army.cross id=22 start units=95 to=93,103"
+current,spear0309,67001,1,7958114,army.cross id=25 end=no_ships
+current,spear0309,67001,3,8138348,army.cross id=22 end=no_ships
+previous,bight0307,67003,2,4086975,"army.cross id=5 start units=12 to=45,55"
+previous,bight0307,67003,1,4383530,"army.cross id=11 start units=25 to=64,92"
+previous,bight0307,67003,2,4387121,army.cross id=5 end=no_ships
+previous,bight0307,67003,1,4684148,army.cross id=11 end=no_ships
+previous,bight0307,67003,2,5147387,"army.cross id=9 start units=12 to=25,57"
+previous,bight0307,67003,2,5416199,army.cross id=9 end=guarded
+previous,bight0307,67003,1,6349346,"army.cross id=21 start units=12 to=64,92"
+previous,bight0307,67003,1,6543260,army.cross id=21 end=guarded
+previous,bight0307,67003,2,6886457,"sea.raid landed n=24 at=107,63"
+previous,bight0307,67003,2,6966485,"army.cross id=15 start units=2 to=25,57"
+previous,bight0307,67003,2,6966485,army.cross id=15 end=guarded
+previous,bight0307,67003,1,7285058,"army.cross id=25 start units=16 to=76,54"
+previous,bight0307,67003,1,7336358,army.cross id=25 end=guarded
+previous,bight0307,67003,2,7449731,"army.cross id=18 start units=12 to=57,33"
+previous,bight0307,67003,2,7501031,army.cross id=18 end=guarded
+previous,bight0307,67003,1,7936568,"army.cross id=25 start units=16 to=64,92"
+previous,bight0307,67003,1,7936568,army.cross id=25 end=guarded
+previous,bight0307,67003,2,8260271,"sea.raid landed n=24 at=107,63"
+previous,bight0307,67003,1,8305928,"army.cross id=30 start units=14 to=64,92"
+previous,bight0307,67003,1,8305928,army.cross id=30 end=guarded
+previous,bight0307,67003,2,8408015,"army.cross id=25 start units=24 to=15,51"
+previous,bight0307,67003,2,8408015,army.cross id=25 end=guarded
+current,bight0311,67003,2,4625153,"army.cross id=11 start units=27 to=43,55"
+current,bight0311,67003,2,4856003,army.cross id=11 end=plan_no_shore
+current,bight0311,67003,2,5945615,"army.cross id=13 start units=1 to=25,57"
+current,bight0311,67003,2,5945615,army.cross id=13 end=guarded
+current,bight0311,67003,2,6486317,"army.cross id=15 start units=15 to=25,57"
+current,bight0311,67003,2,6486317,army.cross id=15 end=guarded
+current,bight0311,67003,2,6693569,"sea.raid landed n=20 at=57,48"
+current,bight0311,67003,2,7094735,"sea.raid landed n=20 at=57,48"
+current,bight0311,67003,2,7476407,"army.cross id=19 start units=19 to=25,57"
+current,bight0311,67003,2,7476407,army.cross id=19 end=plan_no_shore
+current,bight0311,67003,2,7639541,"sea.raid landed n=14 at=57,48"
+current,bight0311,67003,2,8089955,"sea.raid landed n=26 at=57,34"
+current,bight0311,67003,2,8467523,"army.cross id=23 start units=41 to=17,53"
+current,bight0311,67003,2,8621423,army.cross id=23 end=guarded
+current,bight0311,67003,2,8646047,"sea.raid landed n=11 at=57,34"
+previous,bay0307,67004,2,4625153,"army.cross id=10 start units=19 to=70,32"
+previous,bay0307,67004,2,4925771,army.cross id=10 end=no_ships
+previous,bay0307,67004,2,5292053,"sea.raid landed n=12 at=41,72"
+previous,bay0307,67004,1,5560352,"sea.raid landed n=12 at=47,41"
+previous,bay0307,67004,1,5765552,"army.cross id=13 start units=5 to=46,49"
+previous,bay0307,67004,1,5765552,"army.cross id=13 board ships=1 units=5 screen=0 islands=4,8 beach=63,48"
+previous,bay0307,67004,2,5832755,"sea.raid landed n=23 at=41,72"
+previous,bay0307,67004,1,5871230,army.cross id=13 landed n=5 screen=0
+previous,bay0307,67004,2,6456563,"army.cross id=18 start units=35 to=70,32"
+previous,bay0307,67004,1,6531974,"sea.raid landed n=9 at=63,45"
+previous,bay0307,67004,1,6700238,"army.cross id=17 start units=12 to=34,91"
+previous,bay0307,67004,1,6700238,army.cross id=17 end=guarded
+previous,bay0307,67004,2,6757181,army.cross id=18 end=no_ships
+previous,bay0307,67004,1,7327124,"army.cross id=20 start units=29 to=34,91"
+previous,bay0307,67004,2,7327637,"army.cross id=20 start units=25 to=70,32"
+previous,bay0307,67004,2,7327637,army.cross id=20 end=guarded
+previous,bay0307,67004,1,7378424,army.cross id=20 end=guarded
+previous,bay0307,67004,1,7981712,"sea.raid landed n=12 at=28,58"
+previous,bay0307,67004,2,8317727,"army.cross id=23 start units=23 to=90,39"
+previous,bay0307,67004,2,8317727,army.cross id=23 end=guarded
+previous,bay0307,67004,1,8347994,"army.cross id=25 start units=21 to=34,91"
+previous,bay0307,67004,1,8450594,army.cross id=25 end=guarded
+current,bay0311,67004,2,3112464,"sea.raid landed n=10 at=51,62"
+current,bay0311,67004,1,3582865,"army.cross id=8 start units=13 to=34,62"
+current,bay0311,67004,1,3883186,army.cross id=8 end=no_ships
+current,bay0311,67004,2,4468175,"sea.raid landed n=8 at=64,51"
+current,bay0311,67004,1,4625666,"army.cross id=14 start units=10 to=34,62"
+current,bay0311,67004,1,4668758,"sea.raid landed n=12 at=85,45"
+current,bay0311,67004,2,4811885,"army.cross id=8 start units=2 to=79,43"
+current,bay0311,67004,1,4926284,army.cross id=14 end=no_ships
+current,bay0311,67004,2,4947317,army.cross id=8 end=guarded
+current,bay0311,67004,2,5033501,"sea.raid landed n=17 at=63,46"
+current,bay0311,67004,1,5269994,"sea.raid landed n=23 at=53,43"
+current,bay0311,67004,2,5510591,"army.cross id=15 start units=6 to=79,43"
+current,bay0311,67004,2,5524955,"sea.raid landed n=20 at=39,46"
+current,bay0311,67004,2,5525981,army.cross id=15 end=guarded
+current,bay0311,67004,1,5586002,"army.cross id=18 start units=8 to=45,51"
+current,bay0311,67004,1,5586002,"army.cross id=18 board ships=2 units=8 screen=0 islands=4,8 beach=63,48"
+current,bay0311,67004,1,5678342,army.cross id=18 landed n=8 screen=0
+current,bay0311,67004,1,5990246,"army.cross id=18 start units=8 to=36,90"
+current,bay0311,67004,1,5990246,army.cross id=18 end=guarded
+current,bay0311,67004,2,6111827,"army.cross id=19 start units=28 to=79,43"
+current,bay0311,67004,1,6187238,"army.cross id=21 start units=16 to=45,51"
+current,bay0311,67004,1,6187238,"army.cross id=21 board ships=2 units=16 screen=0 islands=4,8 beach=63,48"
+current,bay0311,67004,1,6238538,army.cross id=21 landed n=16 screen=0
+current,bay0311,67004,1,6253928,"army.cross id=21 start units=16 to=36,90"
+current,bay0311,67004,1,6253928,army.cross id=21 end=guarded
+current,bay0311,67004,2,6308819,army.cross id=19 end=guarded
+current,bay0311,67004,1,7237862,"army.cross id=25 start units=12 to=36,90"
+current,bay0311,67004,1,7237862,army.cross id=25 end=guarded
+current,bay0311,67004,2,7432289,"army.cross id=26 start units=11 to=64,25"
+current,bay0311,67004,2,7732907,army.cross id=26 end=no_ships
+current,bay0311,67004,2,7852949,"army.cross id=29 start units=12 to=64,25"
+current,bay0311,67004,2,8153567,army.cross id=29 end=no_ships
+current,bay0311,67004,1,8198198,"army.cross id=28 start units=21 to=36,90"
+current,bay0311,67004,1,8498816,army.cross id=28 end=no_ships
+previous,mouth0315,67006,1,4985792,"army.cross id=3 start units=20 to=37,38"
+previous,mouth0315,67006,1,5286410,army.cross id=3 end=no_ships
+previous,mouth0315,67006,1,6204680,"army.cross id=7 start units=12 to=37,38"
+previous,mouth0315,67006,1,6204680,army.cross id=7 end=guarded
+current,mouthnext0315,67006,2,5796845,"army.cross id=16 start units=12 to=85,30"
+current,mouthnext0315,67006,2,6097463,army.cross id=16 end=no_ships
+current,mouthnext0315,67006,2,6547877,"army.cross id=20 start units=48 to=85,30"
+previous,shoal0315,67007,1,5166368,"army.cross id=11 start units=17 to=89,57"
+previous,shoal0315,67007,1,5321294,"army.cross id=11 board ships=2 units=17 screen=0 islands=6,2 beach=88,56"
+previous,shoal0315,67007,1,5434154,army.cross id=11 landed n=17 screen=0
+previous,shoal0315,67007,1,5436206,"army.cross id=11 start units=17 to=63,31"
+previous,shoal0315,67007,1,5436206,army.cross id=11 end=guarded
+previous,shoal0315,67007,1,5647562,"sea.raid landed n=20 at=52,22"
+previous,shoal0315,67007,2,5683985,"army.cross id=13 start units=11 to=92,58"
+previous,shoal0315,67007,2,5683985,"army.cross id=13 board ships=1 units=11 screen=0 islands=4,2 beach=98,68"
+previous,shoal0315,67007,2,5864561,army.cross id=13 back why=too_few_aboard
+previous,shoal0315,67007,2,5922017,army.cross id=13 returned n=11
+previous,shoal0315,67007,2,5922017,army.cross id=13 end=home
+previous,shoal0315,67007,2,6081047,"army.cross id=15 start units=12 to=92,58"
+previous,shoal0315,67007,2,6081047,"army.cross id=15 board ships=1 units=12 screen=0 islands=4,2 beach=89,60"
+previous,shoal0315,67007,1,6216992,"army.cross id=16 start units=24 to=55,17"
+previous,shoal0315,67007,1,6216992,"army.cross id=16 board ships=2 units=24 screen=0 islands=6,4 beach=54,30"
+previous,shoal0315,67007,2,6234947,army.cross id=15 landed n=12 screen=0
+previous,shoal0315,67007,2,6323183,"army.cross id=15 start units=4 to=62,50"
+previous,shoal0315,67007,2,6323183,"army.cross id=15 board ships=1 units=4 screen=0 islands=2,5 beach=46,50"
+previous,shoal0315,67007,2,6353963,"sea.raid landed n=12 at=90,61"
+previous,shoal0315,67007,2,6410393,army.cross id=15 end=aborted_no_ships
+previous,shoal0315,67007,1,6465284,army.cross id=16 landed n=3 screen=0
+current,shoalnext0315,67007,2,3904127,"army.cross id=7 start units=2 to=38,81"
+current,shoalnext0315,67007,2,3955202,"army.cross id=7 board ships=1 units=2 screen=0 islands=4,6 beach=37,80"
+current,shoalnext0315,67007,2,3978696,army.cross id=7 end=aborted_no_ships
+current,shoalnext0315,67007,1,4450220,"army.cross id=7 start units=6 to=67,33"
+current,shoalnext0315,67007,1,4501520,army.cross id=7 end=guarded
+current,shoalnext0315,67007,2,4745195,"army.cross id=9 start units=11 to=38,81"
+current,shoalnext0315,67007,2,4847795,"army.cross id=9 board ships=2 units=11 screen=0 islands=4,6 beach=45,80"
+current,shoalnext0315,67007,2,4995539,army.cross id=9 back why=guarded
+current,shoalnext0315,67007,2,5070437,army.cross id=9 returned n=11
+current,shoalnext0315,67007,2,5070437,army.cross id=9 end=home
+current,shoalnext0315,67007,2,5644997,"army.cross id=11 start units=10 to=34,83"
+current,shoalnext0315,67007,2,5644997,army.cross id=11 end=guarded
+current,shoalnext0315,67007,1,5770682,"army.cross id=14 start units=18 to=67,33"
+current,shoalnext0315,67007,1,5924582,army.cross id=14 end=guarded
+current,shoalnext0315,67007,2,6485291,"army.cross id=13 start units=11 to=34,83"
+current,shoalnext0315,67007,2,6485291,army.cross id=13 end=guarded
