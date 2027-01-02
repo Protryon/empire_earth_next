@@ -1244,6 +1244,22 @@ local function start_production(view, memory, q, count, idle_only, reason)
         count = math.min(count, 1)
     end
     local units = U.producers(view, q.class, true)
+    -- All new boats need a safe launch. After the scouting pair,
+    -- also require a vacant school. Leave blocked requests unpaid.
+    if #units > 0 and P.island_opening(memory) and view.era >= ERA.copper
+            and q.class == T.boat(view) then
+        local jobs = {}
+        for _, d in ipairs(units) do
+            if R.fishing_job(memory, d, q.class, view.boats < 2) then jobs[#jobs+1] = d end
+        end
+        local closed = #jobs == 0 or nil
+        if memory.spears.fishery_closed ~= closed then
+            print(string.format("classic_lua fishing.%s boats=%d docks=%d available=%d",
+                closed and "pause" or "resume", view.boats, #units, #jobs))
+            memory.spears.fishery_closed = closed
+        end
+        units = jobs
+    end
     if #units > 1 and memory.spears and not memory.t.deathmatch and view.era >= ERA.stone and view.era <= ERA.bronze
             and q.class == T.boat(view) then
         units = P.fishing_docks(view, memory.spears, units)

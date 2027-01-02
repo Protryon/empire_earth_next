@@ -401,6 +401,41 @@ ship.x = boat.x+7
 R.begin_step{time=50000}
 assert(not R.fishing_threat(boat))
 
+-- A route checked before a hull exists still needs to match the
+-- hull's vulnerability and a free place at a local school.
+local pier = {id=90, x=57, y=36}
+ships, contact = {}, false
+local load = 0
+ai.gatherers = function() return {[10]=load}, {} end
+local function job(scout)
+    R.begin_step{time=50500}
+    return R.fishing_job(memory, pier, boat.type, scout)
+end
+assert(job())
+load = 6
+assert(not job())
+load = 5
+assert(job())
+units[10].amount = 0
+assert(not job())
+assert(job(true), "a scout can leave safe waters to find schools")
+units[10].amount, units[10].x = 200, 105
+assert(not job())
+units[10].x = 59
+function ai.tile(x, y) return {sea=y > 50 and 2 or 1} end
+assert(not job())
+function ai.tile() return {sea=1} end
+ship.x, ship.y, contact = 58, 45, true
+assert(not job())
+assert(job(true), "the route is blocked but the dock is clear")
+ship.x, ship.y = 58, 40
+assert(not job(true), "a blockaded dock cannot launch even the first replacement")
+contact = false
+ships = {ship}
+assert(not job(true), "a remembered fleet at the dock also blocks a scout")
+ships = {}
+assert(job())
+
 -- A failed explorer order must not occupy the only place. On the
 -- same step the activity snapshot can still show an accepted boat idle.
 local scouts, rm = {}, {}

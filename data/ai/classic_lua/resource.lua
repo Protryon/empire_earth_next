@@ -1826,9 +1826,9 @@ end
 -- A remembered battery covers its route until the site clears.
 -- Mobile threats can break a trip only while they remain in sight.
 -- The wider buffer for choosing new schools stays in exposed_fish.
-local function fishing_guns(boat)
+local function fishing_guns(boat, hull)
     local u = boat and M.unit(boat.id)
-    local name = u and u.type or T.fishing_boat_class(ERA.stone)
+    local name = u and u.type or hull or T.fishing_boat_class(ERA.stone)
     return M.memo("fishing_guns:" .. name, function()
         local guns = require("classic_lua.coast").batteries(name, 2)
         for _, id in ipairs(ai.seen{enemy=true, armed=true, category="ship"}) do
@@ -1905,6 +1905,26 @@ local function same_sea(sea, u)
     if sea == 0 then return true end
     local other = fishing_sea(u)
     return other == 0 or sea == other
+end
+
+-- Use the same local waters as the estimate of demand in econ.lua.
+-- A dock might be on shore, with an unknown sea until a hull sails.
+M.FISHING_RADIUS2 = 30^2
+
+function M.fishing_job(memory, dock, name, scout)
+    local guns = fishing_guns(nil, name)
+    local sea = fishing_sea(dock)
+    if in_range(dock, guns) or exposed_fish(dock) then return false end
+    if scout then return true end
+    for _, id in ipairs(M.state(memory).fish) do
+        local u = M.unit(id)
+        if u and (u.amount or 0) > 0 and d2(dock.x, dock.y, u.x, u.y) <= M.FISHING_RADIUS2
+                and same_sea(sea, u) and has_room(memory, u)
+                and not crossing(dock, u, guns) and not exposed_fish(u) then
+            return true
+        end
+    end
+    return false
 end
 
 -- A sailing boat can report move with no target. Changing schools

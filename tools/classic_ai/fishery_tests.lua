@@ -240,4 +240,33 @@ danger = {}
 assert(#P.fishing_docks(view, plan, docks) == 3 and #records == 4)
 assert(records[4]:find("blocked=0 "))
 print = saved
+-- A ship order must still have a job when the dock is available.
+-- A temporary shortage keeps the unpaid order for the next pass.
+reset()
+memory.t.island, view.era, view.boats = true, ERA.dark, 2
+local jobs = {}
+local hull, book = T.boat(view), U.state(memory)
+book.waiting[hull] = 3
+local request = {class=hull, n=3}
+R.fishing_job = function(player, dock, class, scout)
+    assert(player == memory and class == hull and scout == (view.boats < 2))
+    return jobs[dock.id]
+end
+danger, paid, probes = {}, {}, 0
+assert(start(view, memory, request, 1, false) == 0)
+assert(book.waiting[hull] == 3 and #paid == 0)
+U.producers = function()
+    return {{id=47, x=81, y=12, queue=1}, {id=42, x=8, y=12, queue=0}}
+end
+jobs[47] = true
+assert(start(view, memory, request, 1, true) == 0)
+assert(start(view, memory, request, 1, false) == 1 and paid[1] == 47)
+assert(book.waiting[hull] == 2 and not memory.spears.fishery_closed)
+jobs, view.boats = {}, 1
+assert(start(view, memory, request, 1, true) == 0 and book.waiting[hull] == 2)
+jobs[42] = true
+assert(start(view, memory, request, 1, true) == 1 and paid[2] == 42)
+jobs = {}
+view.boats, memory.t.island = 2, false
+assert(start(view, memory, request, 1, true) == 1 and paid[3] == 42)
 print("Classic fishery purchase checks passed")

@@ -102,12 +102,12 @@ function M.coast_boats_wanted_now(view, memory)
     for _, id in ipairs(rm.fish) do
         local u = R.unit(id)
         if u ~= nil and (u.amount or 0) > 0 then
-            local ok = R.d2(u.x, u.y, tx, ty) <= 900
+            local ok = R.d2(u.x, u.y, tx, ty) <= R.FISHING_RADIUS2
             for k = 1, #docks do
                 if ok then
                     break
                 end
-                ok = R.d2(u.x, u.y, docks[k].x, docks[k].y) <= 900
+                ok = R.d2(u.x, u.y, docks[k].x, docks[k].y) <= R.FISHING_RADIUS2
             end
             if ok then
                 n = n + 1
