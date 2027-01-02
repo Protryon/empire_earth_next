@@ -120,3 +120,70 @@ Use [first differences](results/classic_pace_second_line_current_checks.csv),
 and [finishes](results/classic_pace_second_line_current_ends.csv).
 These replays test whether the rule still acts alongside the other
 changes. The fresh maps remain the comparison for ordinary play.
+
+## What happened on sixteen new maps?
+
+**Extra defenders bought time. They seldom had enough strength to
+turn a loss around.** Keep the paid second line and work on the
+imbalance that preceded it. There is little reason here to increase
+the limit again.
+
+On 65801–65816 each policy won thirteen games and six ran to the
+300 minute limit. No map changed the result of either seat from
+its mirror. The [frozen version](results/classic_pace_second_check_score.csv)
+was `dbfa29e3fa` against `60c0da32a3`. Its Lua policy is identical
+to `cf3136ee27`. All games used the same PGO engine and rules.
+Each seed had an unchanged Classic duel and a switch in each seat.
+All 48 runs finished without runner errors or drift.
+
+The [first change](results/classic_pace_second_check_reason.csv)
+matched a new [paid defender](results/classic_pace_second_check_receipts.csv)
+at the same game millisecond in all fifteen affected seats across
+thirteen maps. Two affected seats hit the time limit, twelve lost
+and one won. Count subsequent purchases separately. There were
+169 purchases in the additional range through the common endpoints.
+
+| Time from first change | Seats still comparable | Citizen deaths, before → after | Change in workers | Change in army | Change in military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two minutes | 15 | 232 → 194 | +31 | +5 | −985 |
+| Five minutes | 14 | 405 → 355 | +52 | +5 | −3,465 |
+| Ten minutes | 14 | 795 → 779 | +1 | +15 | +1,695 |
+| Twenty minutes | 10 | 1,065 → 1,110 | −41 | +1 | −1,890 |
+| Each pair's last shared report | 15 | 2,172 → 2,385 | −54 | −110 | +17,125 |
+
+These are totals for the [affected seats](results/classic_pace_second_check_effects.csv).
+Deaths and trades cover the interval. Worker and army counts are
+levels at the last report in each window. Keeping only the same ten
+seats throughout still gives 38 fewer deaths at five minutes and
+45 more at twenty. The early gain is real on that measure. It does
+not establish a lasting recovery. Over all sixteen maps including
+unchanged pairs, final military exchange improved by 529 on average
+and 48 at the median. After accounting for production less stock
+growth the gains were 510 and 91. Enemy kills of land workers rose
+by 6.7 per seat on average, with a median increase of 5.25 per map. The adjusted
+trade alone would miss the workforce losses.
+
+### Where the defense was already failing
+
+Use the same [unchanged duel](results/classic_pace_second_check_before.csv)
+for both sides at the alarm. Twenty game minutes before the
+purchase, the median affected army had 34 units against 73, with
+134 land workers against 168 and 12 gold miners against 24.
+By the [last sample](results/classic_pace_second_check_cadence.csv)
+before the purchase the medians were 8 against 83 in the army,
+92 against 166 workers and still 12 against 24 on gold. Thirteen
+of fifteen were behind in age. This is a sample selected for severe
+pressure, so the size of these gaps is not an estimate for all towns.
+
+On 65815 P2, the opposing town had already ordered stores by the
+gold at (61,78) and (59,67) by minute 36. It worked four full gold
+crews while P2 worked two. At the last sample before the new purchase,
+P2 had 16,868 food, 1,599 iron and 46 gold. It was still in Dark
+against Renaissance. Check the first claim on shared deposits and
+the cost of replacing support troops on scarce gold before ordering
+more emergency soldiers.
+
+[Games](results/classic_pace_second_check_games.csv) ·
+[Order changes](results/classic_pace_second_check_orders.csv) ·
+[Paired samples](results/classic_pace_second_check_cases.csv) ·
+[Map measures](results/classic_pace_second_check_measures.csv)
