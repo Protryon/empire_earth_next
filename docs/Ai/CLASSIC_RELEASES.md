@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Fishing around fleets](CLASSIC_ISLAND_ROUTES.md) | `ce523cbb42` | Six of seven changed players lost fewer boats. Fish delivered rose 5.4%. Purple alone lost 38 extra boats. Eight linked replays matched every recorded tick. | Default for the spear opening. Check idle crews before replacing losses. |
 | [Island artillery](CLASSIC_ISLAND_GUNS.md) | `c97da677db` | Formation and funding together put 17 guns ashore in four mirrors. Four one-seat changes delivered four guns, all in one attack. | Default on Standard islands. Fewer troops disembarked in mirrors. |
 | [Fishing receipts](CLASSIC_ISLAND_ESCORTS.md#reading-a-playtest-after-b4869bfcb6) | `b4869bfcb6` | Ordinary AI logs record credited fish, dock distance and ID changes. All 475 receipts and 5,422 tick samples matched on 67024. | Logging and measurement only. |
 | [Escort fire](CLASSIC_ISLAND_ESCORTS.md) | `be01c0de2d` | 350 matched contacts, 67 more enemy hulls sunk for 11 more escorts lost. In seven changed seats the hull exchange improved by 10,950. Fish deliveries fell 5.1%. | Default. Fleet combat improved. Fishing protection needs more work. |
