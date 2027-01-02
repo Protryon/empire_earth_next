@@ -458,3 +458,36 @@ in mid-patrol from chasing it under a gun.
 [First change](results/classic_pace_submarine_route_alone_checks.csv) ·
 [Ships](results/classic_pace_submarine_route_alone_fleet.csv) ·
 [Effects](results/classic_pace_submarine_route_alone_effects.csv)
+
+## Count a raft even when nobody requested a scout
+
+The Stone fishery can pay for a war raft before a scout request
+exists. That purchase already debited the player's stock. The
+resource manager missed the corresponding demand for replacement
+wood and iron. A normal request adds its listed cost when queued.
+
+`1a8034e23d` shares the receipt for an immediate purchase with the
+landing fleet. Consume a matching request if there is one. Otherwise
+add its listed cost exactly once, after successful training. A refused
+order changes neither record. The stock price still includes the
+player's discounts. The `raft.train` log now includes `requested`
+in `89c43013e1` so a playtest can distinguish these paths.
+
+Repeat the opening through minute 42 on `5f57809f3a` with the same
+opponent as the [food comparison](CLASSIC_OPENING_CREW.md). Change
+only purchasing for the selected player.
+
+| Map and seat | Order time in ms | Requested | First following needs sample, wood | Iron |
+| --- | ---: | ---: | ---: | ---: |
+| 65905 second | 1,477,724 | 0 | 1,795 → 1,920 | 2,060 → 2,185 |
+| 65901 first | 1,607,229 | 1 | 2,205 → 2,205 | 2,143 → 2,143 |
+
+The unrequested raft now accounts for 125 wood and 125 iron. Each
+comparison matched all 2,957 simulation checks. Commands and samples
+also matched across 2,149 records in the first case and 1,924 in
+the second. The correction concerns the unmet needs reported to the
+planner. Neither replay demonstrates a change in playing strength.
+
+[Purchase tests](../../tools/classic_ai/fishery_tests.lua) include
+a discounted price, a refused order, a repeat call and a request
+already recorded in the ledger.

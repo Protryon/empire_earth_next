@@ -2302,6 +2302,24 @@ function P.fishery_attacker()
     end
 end
 
+do
+-- An immediate purchase can fill a queued request or create a new
+-- one. Training debits the waiting count. Record the listed cost
+-- only when the request had not already put it in the ledger.
+local function pay_priority_unit(view, memory, name, tech, purpose)
+    local order
+    for _, q in ipairs(U.state(memory).req[tech.epoch + 1]) do
+        if q.class == name and q.n > 0 then order = q break end
+    end
+    if start_production(view, memory, order or {class=name}, 1, false, purpose) ~= 1 then return end
+    if order then
+        order.n = order.n - 1
+    else
+        P.add_costs(memory, U.ledger_cost(name), 1)
+    end
+    return true, order ~= nil
+end
+
 -- An exploration order can wait behind the army until the fishery
 -- is gone. Give one war raft priority after workers and home defense.
 -- A partial reserve lives only on this view. Recheck the dock, fleet,
@@ -2341,22 +2359,15 @@ local function first_raft(view, memory, room)
         end
         return
     end
-    -- Training debits the class total. Consume the outstanding
-    -- request as well so the later pass cannot buy another copy.
-    local order
-    for _, q in ipairs(U.state(memory).req[tech.epoch + 1]) do
-        if q.class == WAR_RAFT and q.n > 0 then order = q break end
-    end
-    if start_production(view, memory, order or {class=WAR_RAFT}, 1, false, "fishery") == 1 then
-        if order then order.n = order.n - 1 end
+    local paid, requested = pay_priority_unit(view, memory, WAR_RAFT, tech, "fishery")
+    if paid then
         plan.paid_raft = view.time
-        print(string.format("classic_lua raft.train army=%d boats=%d iron=%d wood=%d raider=%d",
-            view.army_count, view.boats, view.stock.iron, view.stock.wood, attacker or 0))
+        print(string.format("classic_lua raft.train army=%d boats=%d iron=%d wood=%d raider=%d requested=%d",
+            view.army_count, view.boats, view.stock.iron, view.stock.wood, attacker or 0, requested and 1 or 0))
         return true
     end
 end
 
-do
 -- Pay through the ordinary producer and reserve checks. An aircraft
 -- already on the order list fills that request, including its ledger.
 local function order_lift(view, memory, name)
@@ -2364,12 +2375,7 @@ local function order_lift(view, memory, name)
     if not tech or not tech.producible or tech.obsolete then return end
     local price = U.cost(name)
     if U.in_production(view, name) or not P.can_afford(view, memory, price, 1, name) then return end
-    local order
-    for _, q in ipairs(U.state(memory).req[tech.epoch + 1]) do
-        if q.class == name and q.n > 0 then order = q break end
-    end
-    if start_production(view, memory, order or {class=name}, 1, false, "ferry") ~= 1 then return end
-    if order then order.n = order.n - 1 else P.add_costs(memory, U.ledger_cost(name), 1) end
+    if not pay_priority_unit(view, memory, name, tech, "ferry") then return end
     print(string.format("classic_lua ferry.ready class=%s wood=%d gold=%d iron=%d army=%d",
         name, price.wood or 0, price.gold or 0, price.iron or 0, view.army_count))
     return true
@@ -2435,7 +2441,6 @@ function P.prepare_landing(view, memory, room)
         local sub, have = warships(view, require("classic_lua.lift").batteries)
         if have < 2 then return order_lift(view, memory, sub) end
     end
-end
 end
 
 function P.train_units(view, memory)
@@ -2504,6 +2509,7 @@ function P.train_units(view, memory)
         room = room - 1
     end
     wall_gun(view, memory, um, room)
+end
 end
 
 -- Matching open orders to dispatch
