@@ -32,6 +32,9 @@ function D.free_transports(memory)
     local trip = memory.ferry and memory.ferry.trip
     local raid = memory.sea and memory.sea.raid
     reserve(trip and trip.L)
+    if memory.ferry and memory.ferry.returning then
+        for _, plan in ipairs(memory.ferry.returning) do reserve(plan) end
+    end
     -- Once the raiders are ashore they book a new ride for the return.
     if raid and raid.phase ~= "raid" then reserve(raid.L) end
     for _, g in pairs(memory.army and memory.army.groups or {}) do

@@ -191,10 +191,86 @@ end
 -- the citizens on a trip this step, for the builders' list (build.lua available_citizens)
 M.busy_now = {}
 
+-- Loading steers the ship as well as the passengers. After a full
+-- boarding interval without progress, give it time to reach the
+-- pickup before issuing another load. Never extend the trip deadline.
+local function rendezvous(trip, now)
+    local L = trip.L
+    local ship = ai.unit(L.ships[1])
+    if not ship or ship.player ~= ai.me() then return false end
+    local n = ship.cargo or 0
+    if now - L.state_t >= 180000 then
+        -- Don't issue a fresh load on the update that ends boarding.
+        L.order_t = now
+        return false
+    end
+    if n ~= (trip.count or 0) then trip.progress, trip.count = now, n end
+    local far = R.d2(ship.x, ship.y, L.board_wx, L.board_wy) > 4
+    if trip.meeting then
+        if now < trip.meeting and far and n < #L.soldiers then return true end
+        trip.meeting, L.order_t = nil, 0
+    elseif far and n < #L.soldiers and now - L.state_t < 140000
+            and now - (trip.progress or L.state_t) >= 30000 then
+        if ai.move(L.ships, L.board_wx, L.board_wy, {forced=true}) ~= "ok" then return false end
+        local walkers = {}
+        for _, id in ipairs(L.soldiers) do
+            local u = ai.unit(id)
+            if u and u.player == ai.me() and not u.inside and R.d2(u.x,u.y,L.board_x,L.board_y) > 9 then
+                walkers[#walkers+1] = id
+            end
+        end
+        if #walkers > 0 then ai.move(walkers, L.board_x, L.board_y, {forced=true}) end
+        trip.progress, trip.meeting = now, now + 18000
+        print(string.format("classic_lua ferry.retry ship=%d aboard=%d walk=%d", ship.id, n, #walkers))
+        return true
+    end
+    return false
+end
+
+-- A late walker can board an empty ship after the trip has ended.
+-- Only cancel outstanding loads. A worker may have taken cover.
+local function finish_boarding(trip)
+    local L, aboard, stop = trip.L, {}, {}
+    for _, id in ipairs(L.soldiers) do
+        local u = ai.unit(id)
+        if u and u.player == ai.me() and u.inside then
+            aboard[#aboard+1] = id
+        else
+            trip.busy[id] = nil
+            if u and u.player == ai.me() and u.action == "load" then stop[#stop+1] = id end
+        end
+    end
+    if #stop > 0 then ai.stop(stop) end
+    L.soldiers = aboard
+end
+
+-- A failed crossing can still have passengers. Return them to
+-- their own island. Other hulls can take new jobs in the meantime.
+local function recover(f)
+    for i = #f.returning, 1, -1 do
+        local L = f.returning[i]
+        D.claim_crew(L.soldiers, "ferry")
+        local status, reason = N.landing_step(L)
+        if status then
+            if #L.ships == 0 or L.aboard == 0 then
+                print(string.format("classic_lua ferry.returned ship=%d status=%s", L.ships[1] or -1, status))
+                table.remove(f.returning, i)
+            else
+                -- A blocked shore can force a second attempt.
+                local x, y = L.site_x, L.site_y
+                N.return_home(L)
+                N.divert(L, function(a, b) return R.d2(a,b,x,y) > 16 end)
+                print(string.format("classic_lua ferry.retry_home ship=%d why=%s", L.ships[1], reason))
+            end
+        end
+    end
+end
+
 -- every step: the trip's landing; ashore, the citizens gather the far resource
 function M.step(view, memory)
     local f = memory.ferry
     M.busy_now = f ~= nil and f.trip ~= nil and f.trip.busy or {}
+    if f and f.returning then recover(f) end
     if f == nil or f.trip == nil then
         return
     end
@@ -202,7 +278,11 @@ function M.step(view, memory)
     -- Builders and promotions can also recruit idle citizens. Keep
     -- passengers through the decision that unloads or releases them.
     D.claim_crew(trip.L.soldiers, "ferry", trip.far)
-    local res, out = N.landing_step(trip.L)
+    local L = trip.L
+    local boarding = L.state == "board"
+    if boarding and rendezvous(trip, view.time) then return end
+    local res, out = N.landing_step(L)
+    if boarding and (res or L.state ~= "board") then finish_boarding(trip) end
     if res == "landed" then
         local far = R.unit(trip.far)
         local rm = R.state(memory)
@@ -220,6 +300,13 @@ function M.step(view, memory)
             #out, trip.far or -1, working, table.concat(out, ",")))
         f.trip = nil
     elseif res == "aborted" then
+        if #L.ships > 0 and L.aboard > 0 then
+            N.return_home(L)
+            L.tx, L.ty, L.destination = L.board_x, L.board_y, L.origin
+            f.returning = f.returning or {}
+            f.returning[#f.returning+1] = L
+            print(string.format("classic_lua ferry.back ship=%d n=%d", L.ships[1], L.aboard))
+        end
         print(string.format("classic_lua ferry.aborted why=%s", tostring(out)))
         f.trip = nil
     end
