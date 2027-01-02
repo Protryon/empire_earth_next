@@ -16,7 +16,7 @@ local name = "s02_stone_frigate_war_raft"
 local view, memory, price, waiting, ship, available, dock, train, count, stock
 ai = {
     stock=function() return stock end,
-    class=function(class) assert(class == name) return {cost=price} end,
+    class=function(class) assert(class == name) return {cost=price, data_cost={wood=125,iron=125}} end,
     epoch=function(id) assert(id == 2) return {cost={iron=150}} end,
     units=function(q)
         assert(q.category == "ship")
@@ -58,7 +58,10 @@ end
 
 -- A scout request is satisfied by the same training receipt.
 reset()
+local needs = R.state(memory).needs
+needs.iron, needs.wood = 125, 125
 assert(pay(view, memory, 1))
+assert(needs.iron == 125 and needs.wood == 125)
 assert(count == 1 and view.receipts.fishery == 1 and waiting.n == 0 and memory.um.waiting[name] == 0)
 assert(view.stock.wood == 50 and view.stock.iron == 65)
 stock.wood, stock.iron = 500, 500
@@ -66,7 +69,13 @@ assert(not pay(view, memory, 1) and count == 1)
 reset()
 memory.um.req[2], memory.um.waiting = {}, {}
 price.iron = 95
+needs = R.state(memory).needs
+train = false
+assert(not pay(view, memory, 1) and needs.iron == 0 and needs.wood == 0)
+train = true
 assert(pay(view, memory, 1) and view.stock.iron == 95 and memory.um.waiting[name] == 0)
+assert(needs.iron == 125 and needs.wood == 125)
+assert(not pay(view, memory, 1) and needs.iron == 125 and needs.wood == 125)
 
 -- A refusal does not consume either record or the priority.
 reset()
@@ -165,7 +174,7 @@ end
 
 -- The regular producer path handles payments and waiting counts.
 -- Warships can still launch at either dock.
-local start = closure(pay, "start_production")
+local start = closure(closure(pay, "pay_priority_unit"), "start_production")
 local T = require("classic_lua.tune")
 local danger, paid, probes = {}, {}, 0
 ai.seen = function(q)
