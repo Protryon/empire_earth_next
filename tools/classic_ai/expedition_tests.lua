@@ -109,6 +109,28 @@ end
 memories={{id=100,x=32,y=5,type="aa"}}
 local plan=decide()
 assert(view.embark==small.id and plan.sea and #plan.sea.units==8 and not plan.air)
+-- With flight ruled out, the sea lift must wait ashore for its
+-- bombardment. As soon as the beach clears, rebuild the manifest.
+do
+    local check, fire = A.coast.check, A.shore_guns.bombard
+    carriers={80}
+    local called = 0
+    function A.coast.check(L)
+        L.blocker={id=110, x=50, y=5, type="tower", sea=1}
+        return "blocked"
+    end
+    function A.shore_guns.bombard(_,memory,g,L)
+        assert(memory==m and g==small and L.blocker.id==110)
+        called=called+1
+        return true
+    end
+    assert(not decide().sea and not view.embark and called==1)
+    assert(small.crossing.delay=="guarded")
+    A.coast.check, A.shore_guns.bombard = check, fire
+    carriers={80,81}
+    assert(decide().sea and view.embark==small.id)
+end
+
 local beach = N.beach
 function N.beach(g,_,open)
     assert(not open(49,5))
@@ -351,4 +373,45 @@ assert(not spend())
 view.needs={crossing=12}
 m.t.island=false
 assert(not spend())
+-- Ships can be useful on continental maps too. Only buy for an
+-- existing lift and army. Reserve the berth for missing transports.
+local heavy="s10_dreadnought_battleship"
+kinds[heavy]={domain="sea", category="ship", attack=25}
+available(223,heavy)
+m.t.island=true
+assert(spend()=="boat")
+m.t.island=false
+carriers={}
+assert(not spend())
+carriers={80}
+view.army_count=11
+assert(not spend())
+view.army_count=20
+m.dispatch={time=0,alert=100}
+assert(not spend())
+m.dispatch=nil
+assert(spend()==heavy)
+for i=201,203 do add(i,heavy,9,4) end
+local quote={level=1,max=2,wood=50}
+local upgrades=0
+function ai.improve_cost(name,stat)
+    assert(name==heavy and stat=="range")
+    return quote
+end
+function P.can_afford(_,_,q,n,name)
+    assert(n==1 and name==heavy and (q==quote or q==money))
+    return q==quote
+end
+function ai.improve(id,stat)
+    assert(id==201 and stat==11)
+    upgrades=upgrades+1
+    return "ok"
+end
+assert(not spend() and upgrades==1)
+quote.level=3
+assert(not spend() and upgrades==1)
+add(204,heavy,9,4)
+function P.can_afford() error("already at target") end
+assert(not spend() and upgrades==1)
+
 print("Expedition checks passed")

@@ -2578,6 +2578,7 @@ local function end_crossing(view, memory, g, why)
 end
 
 M.coast = require("classic_lua.coast")
+M.shore_guns = require("classic_lua.shore_guns")
 
 function M.cover_landing(view, memory, L)
     -- CoverLanding: air, sea and space groups cover the beach.
@@ -2704,17 +2705,29 @@ local function cross_step(view, memory, g)
         print(string.format("classic_lua army.cross id=%d start units=%d to=%d,%d", g.id, #g.units, g.x, g.y))
     end
     if not c.L and not c.flight then
-        if view.time - c.t >= CROSS_WAIT_MS and view.embark ~= g.id then
+        if view.time >= M.shore_guns.deadline(c, CROSS_WAIT_MS) and view.embark ~= g.id then
             end_crossing(view, memory, g, c.delay or (view.embark ~= nil and "waiting" or "no_ships"))
             return
         end
-        if view.embark ~= nil then
-            if M.dispatch.home_under_attack(memory) then
-                end_crossing(view, memory, g, "home")
+        if (c.fire or view.embark ~= nil) and M.dispatch.home_under_attack(memory) then
+            end_crossing(view, memory, g, "home")
+            return
+        end
+        if c.fire then
+            local L = c.fire
+            if view.time < L.check_after then return end
+            if M.coast.check(L, view.time, g.id) == "blocked" then
+                if not M.shore_guns.bombard(view, memory, g, L) then
+                    end_crossing(view, memory, g, "guarded")
+                end
                 return
             end
-            if view.embark ~= g.id then return end
+            -- Recheck the passengers, the ships and the coast from
+            -- scratch. Other groups could use the transports meanwhile.
+            c.fire, c.delay = nil, nil
+            print(string.format("classic_lua coast.resume id=%d", g.id))
         end
+        if view.embark ~= nil and view.embark ~= g.id then return end
         local ships = M.free_transports(memory)
         local foot, screen = FERRY.passengers(g.units)
         if #foot == 0 then
@@ -2748,6 +2761,11 @@ local function cross_step(view, memory, g)
             end
             local coast = M.coast.check(L, view.time, g.id)
             if coast == "blocked" or plan and plan.air and coast == "divert" then
+                if not plan and not M.dispatch.home_under_attack(memory)
+                        and M.shore_guns.bombard(view, memory, g, L) then
+                    c.fire, c.delay = L, "guarded"
+                    return
+                end
                 end_crossing(view, memory, g, "guarded")
                 return
             end

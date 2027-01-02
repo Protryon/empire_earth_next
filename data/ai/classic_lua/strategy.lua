@@ -1188,6 +1188,11 @@ function M.choose_lift(view, memory, g, foot, pending)
         if potential then scout = "sweep" end
     end
     M.landing_patrol(view, memory, g, dest, scout)
+    if L and L.blocker and not air and not Dispatch.home_under_attack(memory)
+            and ARMY.shore_guns.bombard(view, memory, g, L) then
+        c.delay = "guarded"
+        return
+    end
     if air and c.sweep and not route.swept(status) then
         wait = true
     end
@@ -1218,6 +1223,7 @@ function M.regroup(view, memory)
     if town_orders(view, memory) then M.review_columns(view, memory) end
     M.assemble_crossing(view, memory)
     local returned = ARMY.update_groups(view, memory, M.column_ready)
+    ARMY.shore_guns.release(memory)
     if returned then
         local a = memory.army
         a.cover_n, a.cover_until = returned, view.time + 10 * 60000

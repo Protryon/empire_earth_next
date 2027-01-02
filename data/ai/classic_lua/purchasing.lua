@@ -15,6 +15,7 @@ local D = require("classic_lua.dispatch")
 local G = require("lib.groups")
 local P = {}
 local FIELD_BUDGET_MS = 90000
+local RANGE = 11  -- ai.improve takes the numeric index for "range"
 
 -- Read this list top to bottom. The early rules can spend before the
 -- later ones, but every order sees the stock left by its predecessors.
@@ -2460,6 +2461,37 @@ local function warships(view, classes)
     return current, n
 end
 
+local BATTLESHIPS = {
+    "s13_leviathon_battleship", "s11_bismarck_battleship", "s10_dreadnought_battleship",
+    "s09_royal_battleship", "s08_imperial_battleship", "s07_renaissance_battleship_galleon",
+    "s06_middle_ages_battleship_decereme", "s05_byzantine_battleship_septrireme",
+    "s04_bronze_battleship_pentakonter", "s03_copper_battleship_galley",
+}
+
+-- A field army and a transport make a defended landing plausible.
+-- Count ships on order and older hulls before asking for more. A
+-- paid range improvement covers the whole class and uses no berth.
+local function shore_battery(view, memory)
+    if (view.army_count or 0) < 12 or view.era < ERA.copper or D.home_under_attack(memory)
+            or G.over_share(850) or #require("lib.navy").transports("sea") == 0 then return end
+    local name, n = warships(view, BATTLESHIPS)
+    if not name then return end
+    if n >= 3 then
+        local id = ai.units{type=name, limit=1}[1]
+        local quote = id and ai.improve_cost(name, "range")
+        if quote and quote.level >= 1 and quote.level <= quote.max
+                and P.can_afford(view, memory, quote, 1, name)
+                and issue(view, "ferry", ai.improve, id, RANGE) == "ok" then
+            print(string.format("classic_lua salvo.range class=%s level=%d", name, quote.level))
+            return
+        end
+    end
+    if n < 4 and order_lift(view, memory, name) then
+        print(string.format("classic_lua siege.ship class=%s have=%d", name, n))
+        return true
+    end
+end
+
 function P.prepare_landing(view, memory, room)
     -- On a standard island start an actual shortfall can outrank
     -- routine training. Use the active hull, consume its existing
@@ -2468,6 +2500,7 @@ function P.prepare_landing(view, memory, room)
             and (D.needs(view).crossing or 0) > 0 and not D.home_under_attack(memory) then
         return order_lift(view, memory, require("classic_lua.ferry").transport_class(view))
     end
+    if room >= 2 and shore_battery(view, memory) then return true end
     if room < 2 or view.era < ERA.atomic_modern or not memory.t.island or not memory.t.deathmatch
             or view.army_count < 12 or D.home_under_attack(memory) then return end
     local hull = require("classic_lua.ferry").transport_class(view)
@@ -6262,7 +6295,6 @@ end
 -- A single improvement covers every guard tower and follows the class
 -- through paid line upgrades. The quote gives the next level,
 -- including queued orders. Recheck it in case a purchase was cancelled.
-local RANGE = 11  -- ai.improve takes the numeric index for "range"
 function P.tower_range(view, civ)
     if view.time % 5000 >= 1000 then return end
     local class = T.guard(view)

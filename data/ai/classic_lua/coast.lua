@@ -198,13 +198,13 @@ function M.counterfire(g)
     end
 end
 
--- Send the submarine into firing range through explored water.
--- Search the arc far enough offshore to miss a return shot.
-local function station(u, gun, range)
+-- Find the nearest explored water on the requested arc. The same
+-- search serves submarine firing positions and surface assembly.
+function M.station(u, gun, outer, inner)
     local best, sx, sy
     for _, d in ipairs({{10,0},{7,7},{0,10},{-7,7},{-10,0},{-7,-7},{0,-10},{7,-7},
                        {9,4},{4,9},{-4,9},{-9,4},{-9,-4},{-4,-9},{4,-9},{9,-4}}) do
-        for r=range-2,14,-4 do
+        for r=outer,inner,-4 do
             local x, y = gun.x+d[1]*r//10, gun.y+d[2]*r//10
             local t = ai.tile(x,y)
             if t and t.sea == gun.sea and (t.terrain == 1 or t.terrain == 10) then
@@ -232,7 +232,7 @@ function M.shoot(sub, gun, now)
             local distance = (gun.x-u.x)^2 + (gun.y-u.y)^2
             local go = not (same and u.action == "move") and distance > (range-1)^2
             local sx, sy
-            if go then sx,sy=station(u,gun,range) end
+            if go then sx,sy=M.station(u,gun,range-2,14) end
             if sx then
                 ai.move({id},sx,sy,{forced=true})
             elseif distance <= (range-1)^2 and (u.action ~= "attack" or u.target ~= gun.id) then
