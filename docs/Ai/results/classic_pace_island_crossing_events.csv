@@ -1,0 +1,283 @@
+block,arm,run,seed,seat,ms,event
+development,previous,spear0309,67001,1,3605338,"army.cross id=6 start units=3 to=96,107"
+development,previous,spear0309,67001,3,3845050,"army.cross id=5 start units=10 to=93,103"
+development,previous,spear0309,67001,3,4746392,"army.cross id=8 start units=6 to=93,103"
+development,previous,spear0309,67001,1,5166368,"army.cross id=17 start units=14 to=96,107"
+development,previous,spear0309,67001,3,5585660,"army.cross id=10 start units=5 to=93,103"
+development,previous,spear0309,67001,1,6006662,"army.cross id=19 start units=33 to=70,40"
+development,previous,spear0309,67001,3,6066854,"army.cross id=13 start units=24 to=93,103"
+development,previous,spear0309,67001,1,6697160,"army.cross id=23 start units=78 to=70,40"
+development,previous,spear0309,67001,3,6967682,"army.cross id=17 start units=60 to=93,103"
+development,previous,spear0309,67001,1,7657496,"army.cross id=25 start units=117 to=70,40"
+development,previous,spear0309,67001,3,7837730,"army.cross id=22 start units=95 to=93,103"
+development,current,full0342,67001,1,3605338,"army.cross id=6 start units=3 to=96,107"
+development,current,full0342,67001,1,3605338,convoy.short id=6 units=3 fit=0 ships=0 missing=3 hull=s02_stone_transport
+development,current,full0342,67001,3,3845050,"army.cross id=5 start units=10 to=93,103"
+development,current,full0342,67001,3,3845050,convoy.short id=5 units=10 fit=0 ships=0 missing=10 hull=s02_stone_transport
+development,current,full0342,67001,3,4746392,"army.cross id=8 start units=6 to=93,103"
+development,current,full0342,67001,3,4746392,convoy.short id=8 units=6 fit=0 ships=0 missing=6 hull=s04_bronze_transport
+development,current,full0342,67001,1,5166368,"army.cross id=17 start units=14 to=96,107"
+development,current,full0342,67001,1,5166368,convoy.short id=17 units=14 fit=0 ships=0 missing=14 hull=s04_bronze_transport
+development,current,full0342,67001,3,5585660,"army.cross id=10 start units=5 to=93,103"
+development,current,full0342,67001,3,5585660,convoy.short id=10 units=5 fit=0 ships=0 missing=6 hull=s04_bronze_transport
+development,current,full0342,67001,1,6006662,"army.cross id=19 start units=33 to=70,40"
+development,current,full0342,67001,1,6006662,convoy.short id=19 units=33 fit=0 ships=0 missing=33 hull=s04_bronze_transport
+development,current,full0342,67001,3,6066854,"army.cross id=13 start units=24 to=93,103"
+development,current,full0342,67001,3,6066854,convoy.short id=13 units=24 fit=0 ships=0 missing=24 hull=s04_bronze_transport
+development,current,full0342,67001,1,6139016,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=107
+development,current,full0342,67001,1,6189290,convoy.short id=19 units=33 fit=12 ships=1 missing=21 hull=s04_bronze_transport
+development,current,full0342,67001,1,6268292,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=118
+development,current,full0342,67001,1,6697160,"army.cross id=23 start units=78 to=70,40"
+development,current,full0342,67001,1,6697160,convoy.short id=23 units=78 fit=12 ships=2 missing=73 hull=s04_bronze_transport
+development,current,full0342,67001,3,6967682,"army.cross id=17 start units=60 to=93,103"
+development,current,full0342,67001,3,6967682,convoy.short id=17 units=60 fit=0 ships=0 missing=62 hull=s04_bronze_transport
+development,current,full0342,67001,3,7108244,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=114
+development,current,full0342,67001,3,7158518,convoy.short id=17 units=60 fit=10 ships=1 missing=50 hull=s04_bronze_transport
+development,current,full0342,67001,3,7173908,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=116
+development,current,full0342,67001,3,7224182,"army.shore id=17 phase=board from=87,105 gun=33554648 to=61,105"
+development,current,full0342,67001,3,7224182,convoy.wave id=17 available=60 sail=22 left=38
+development,current,full0342,67001,1,7657496,"army.cross id=25 start units=110 to=70,40"
+development,current,full0342,67001,1,7657496,convoy.short id=25 units=110 fit=12 ships=2 missing=102 hull=s04_bronze_transport
+development,current,full0342,67001,3,7837730,"army.cross id=22 start units=74 to=93,103"
+development,current,full0342,67001,3,7837730,"army.shore id=22 phase=board from=87,105 gun=33554648 to=60,102"
+development,current,full0342,67001,3,7837730,convoy.wave id=22 available=74 sail=16 left=58
+development,previous,bight0311,67003,2,4625153,"army.cross id=11 start units=27 to=43,55"
+development,previous,bight0311,67003,2,5945615,"army.cross id=13 start units=1 to=25,57"
+development,previous,bight0311,67003,2,6486317,"army.cross id=15 start units=15 to=25,57"
+development,previous,bight0311,67003,2,7476407,"army.cross id=19 start units=19 to=25,57"
+development,previous,bight0311,67003,2,8467523,"army.cross id=23 start units=41 to=17,53"
+development,current,edge0342,67003,2,4625153,"army.cross id=11 start units=27 to=43,55"
+development,current,edge0342,67003,2,4625153,convoy.short id=11 units=27 fit=0 ships=0 missing=27 hull=s02_stone_transport
+development,current,edge0342,67003,2,4625153,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=47
+development,current,edge0342,67003,2,4675427,convoy.short id=11 units=27 fit=10 ships=1 missing=17 hull=s02_stone_transport
+development,current,edge0342,67003,2,4705181,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=48
+development,current,edge0342,67003,1,5703992,"army.cross id=11 start units=8 to=62,65"
+development,current,edge0342,67003,1,5703992,convoy.short id=11 units=8 fit=0 ships=0 missing=10 hull=s04_bronze_transport
+development,current,edge0342,67003,1,5703992,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=66
+development,current,edge0342,67003,2,5945615,"army.cross id=13 start units=10 to=46,52"
+development,current,edge0342,67003,2,6486317,"army.cross id=15 start units=31 to=21,53"
+development,current,edge0342,67003,2,6486317,convoy.short id=15 units=31 fit=13 ships=2 missing=18 hull=s04_bronze_transport
+development,current,edge0342,67003,2,6486317,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=81
+development,current,edge0342,67003,2,6536591,"army.shore id=15 phase=board from=19,55 gun=16777819 to=33,64"
+development,current,edge0342,67003,2,6536591,convoy.wave id=15 available=31 sail=25 left=6
+development,current,edge0342,67003,1,6709472,"army.cross id=15 start units=12 to=71,60"
+development,current,edge0342,67003,1,6709472,convoy.short id=15 units=12 fit=11 ships=1 missing=1 hull=s04_bronze_transport
+development,current,edge0342,67003,1,6709472,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=68
+development,current,edge0342,67003,1,7187588,"army.cross id=19 start units=13 to=62,65"
+development,current,edge0342,67003,2,7326611,"army.cross id=20 start units=20 to=16,53"
+development,current,edge0342,67003,2,7326611,"army.shore id=20 phase=board from=27,58 gun=16778742 to=33,64"
+development,current,edge0342,67003,2,7498979,"army.cross id=20 start units=3 to=16,53"
+development,current,edge0342,67003,2,7498979,"army.shore id=20 phase=board from=27,58 gun=16778742 to=33,64"
+development,current,edge0342,67003,2,8196659,"army.cross id=23 start units=15 to=17,53"
+development,current,edge0342,67003,2,8196659,"army.shore id=23 phase=board from=13,49 gun=16778738 to=33,64"
+development,current,edge0342,67003,2,8653229,"army.cross id=23 start units=5 to=55,32"
+development,previous,bay0311,67004,1,3582865,"army.cross id=8 start units=13 to=34,62"
+development,previous,bay0311,67004,1,4625666,"army.cross id=14 start units=10 to=34,62"
+development,previous,bay0311,67004,2,4811885,"army.cross id=8 start units=2 to=79,43"
+development,previous,bay0311,67004,2,5510591,"army.cross id=15 start units=6 to=79,43"
+development,previous,bay0311,67004,1,5586002,"army.cross id=18 start units=8 to=45,51"
+development,previous,bay0311,67004,1,5990246,"army.cross id=18 start units=8 to=36,90"
+development,previous,bay0311,67004,2,6111827,"army.cross id=19 start units=28 to=79,43"
+development,previous,bay0311,67004,1,6187238,"army.cross id=21 start units=16 to=45,51"
+development,previous,bay0311,67004,1,6253928,"army.cross id=21 start units=16 to=36,90"
+development,previous,bay0311,67004,1,7237862,"army.cross id=25 start units=12 to=36,90"
+development,previous,bay0311,67004,2,7432289,"army.cross id=26 start units=11 to=64,25"
+development,previous,bay0311,67004,2,7852949,"army.cross id=29 start units=12 to=64,25"
+development,previous,bay0311,67004,1,8198198,"army.cross id=28 start units=21 to=36,90"
+development,current,dock0342,67004,1,3582865,"army.cross id=8 start units=13 to=34,62"
+development,current,dock0342,67004,1,3582865,convoy.short id=8 units=13 fit=0 ships=0 missing=13 hull=s03_copper_transport
+development,current,dock0342,67004,1,3713617,convoy.short id=8 units=13 fit=10 ships=1 missing=3 hull=s03_copper_transport
+development,current,dock0342,67004,1,3721789,convoy.short id=8 units=13 fit=0 ships=0 missing=13 hull=s03_copper_transport
+development,current,dock0342,67004,1,4625666,"army.cross id=14 start units=10 to=34,62"
+development,current,dock0342,67004,1,4625666,convoy.short id=14 units=10 fit=0 ships=0 missing=18 hull=s04_bronze_transport
+development,current,dock0342,67004,1,4669784,convoy.short id=14 units=10 fit=6 ships=1 missing=6 hull=s04_bronze_transport
+development,current,dock0342,67004,1,4786748,convoy.short id=14 units=10 fit=0 ships=0 missing=18 hull=s04_bronze_transport
+development,current,dock0342,67004,2,4811885,"army.cross id=8 start units=2 to=79,43"
+development,current,dock0342,67004,2,4811885,convoy.short id=8 units=2 fit=0 ships=0 missing=4 hull=s04_bronze_transport
+development,current,dock0342,67004,1,4888322,convoy.short id=14 units=10 fit=6 ships=1 missing=6 hull=s04_bronze_transport
+development,current,dock0342,67004,2,4897043,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=47
+development,current,dock0342,67004,2,5510591,"army.cross id=15 start units=6 to=79,43"
+development,current,dock0342,67004,2,5510591,convoy.short id=15 units=6 fit=0 ships=0 missing=6 hull=s04_bronze_transport
+development,current,dock0342,67004,2,5510591,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=47
+development,current,dock0342,67004,1,5586002,"army.cross id=18 start units=8 to=45,51"
+development,current,dock0342,67004,1,5988194,"army.cross id=18 start units=8 to=47,61"
+development,current,dock0342,67004,2,6111827,"army.cross id=19 start units=29 to=79,43"
+development,current,dock0342,67004,1,6187238,"army.cross id=21 start units=19 to=45,51"
+development,current,dock0342,67004,1,6187238,convoy.short id=21 units=19 fit=0 ships=0 missing=20 hull=s04_bronze_transport
+development,current,dock0342,67004,1,6187238,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=70
+development,current,dock0342,67004,1,6237512,convoy.short id=21 units=19 fit=11 ships=1 missing=8 hull=s04_bronze_transport
+development,current,dock0342,67004,1,6266240,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=72
+development,current,dock0342,67004,1,6555572,"army.cross id=21 start units=17 to=26,61"
+development,current,dock0342,67004,2,7072163,"army.cross id=23 start units=24 to=82,46"
+development,current,dock0342,67004,2,7072163,convoy.short id=23 units=24 fit=6 ships=1 missing=34 hull=s04_bronze_transport
+development,current,dock0342,67004,2,7072163,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=46
+development,current,dock0342,67004,2,7122437,convoy.short id=23 units=24 fit=12 ships=2 missing=22 hull=s04_bronze_transport
+development,current,dock0342,67004,2,7122437,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=46
+development,current,dock0342,67004,1,7155782,"army.cross id=21 start units=10 to=38,83"
+development,current,dock0342,67004,1,7507700,"army.cross id=26 start units=7 to=28,61"
+development,current,dock0342,67004,2,8032499,"army.cross id=28 start units=25 to=64,17"
+development,current,dock0342,67004,1,8078156,"army.cross id=29 start units=20 to=36,90"
+development,previous,mouthnext0315,67006,2,5796845,"army.cross id=16 start units=12 to=85,30"
+development,previous,mouthnext0315,67006,2,6547877,"army.cross id=20 start units=48 to=85,30"
+development,current,mouth0342,67006,2,5796845,"army.cross id=16 start units=12 to=85,30"
+development,current,mouth0342,67006,2,5796845,convoy.short id=16 units=12 fit=0 ships=0 missing=13 hull=s02_stone_transport
+development,current,mouth0342,67006,2,5796845,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=73
+development,current,mouth0342,67006,2,5923043,convoy.short id=16 units=12 fit=9 ships=1 missing=3 hull=s02_stone_transport
+development,current,mouth0342,67006,2,5923043,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=80
+development,current,mouth0342,67006,2,6547877,"army.cross id=20 start units=48 to=88,82"
+development,previous,shoalnext0315,67007,2,3904127,"army.cross id=7 start units=2 to=38,81"
+development,previous,shoalnext0315,67007,1,4450220,"army.cross id=7 start units=6 to=67,33"
+development,previous,shoalnext0315,67007,2,4745195,"army.cross id=9 start units=11 to=38,81"
+development,previous,shoalnext0315,67007,2,4989383,"army.shore id=9 phase=sail from=45,80 gun=16777626 to=32,84"
+development,previous,shoalnext0315,67007,2,5644997,"army.cross id=11 start units=10 to=34,83"
+development,previous,shoalnext0315,67007,1,5770682,"army.cross id=14 start units=18 to=67,33"
+development,previous,shoalnext0315,67007,2,6485291,"army.cross id=13 start units=11 to=34,83"
+development,current,flat0342,67007,2,3904127,"army.cross id=7 start units=2 to=38,81"
+development,current,flat0342,67007,2,3904127,convoy.short id=7 units=2 fit=0 ships=0 missing=2 hull=s02_stone_transport
+development,current,flat0342,67007,2,3904127,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=34
+development,current,flat0342,67007,1,4450220,"army.cross id=7 start units=6 to=67,33"
+development,current,flat0342,67007,1,4450220,convoy.short id=7 units=6 fit=0 ships=0 missing=6 hull=s02_stone_transport
+development,current,flat0342,67007,1,4450220,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=33
+development,current,flat0342,67007,2,4710311,"army.cross id=9 start units=12 to=38,81"
+development,current,flat0342,67007,2,4710311,convoy.short id=9 units=12 fit=0 ships=0 missing=16 hull=s03_copper_transport
+development,current,flat0342,67007,2,4710311,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=43
+development,current,flat0342,67007,2,4760585,convoy.short id=9 units=12 fit=6 ships=1 missing=6 hull=s03_copper_transport
+development,current,flat0342,67007,2,4760585,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=44
+development,current,flat0342,67007,1,5248448,"army.cross id=11 start units=12 to=67,33"
+development,current,flat0342,67007,2,5765039,"army.cross id=11 start units=3 to=34,83"
+development,current,flat0342,67007,1,5951258,"army.cross id=14 start units=18 to=67,33"
+development,current,flat0342,67007,1,5951258,convoy.short id=14 units=18 fit=12 ships=1 missing=6 hull=s04_bronze_transport
+development,current,flat0342,67007,1,5951258,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=68
+development,current,flat0342,67007,2,6361145,"army.cross id=14 start units=12 to=34,83"
+fresh,previous,stock67011,67011,2,4227065,"army.cross id=10 start units=12 to=38,43"
+fresh,previous,stock67011,67011,2,5224337,"army.cross id=14 start units=15 to=43,72"
+fresh,previous,stock67011,67011,1,5439284,"army.cross id=11 start units=12 to=77,37"
+fresh,previous,stock67011,67011,2,6125165,"army.cross id=16 start units=14 to=43,72"
+fresh,previous,stock67011,67011,1,6635600,"army.cross id=13 start units=1 to=84,28"
+fresh,previous,stock67011,67011,2,7085501,"army.cross id=20 start units=26 to=43,72"
+fresh,previous,stock67011,67011,1,7270694,"army.cross id=16 start units=12 to=85,84"
+fresh,previous,stock67011,67011,1,7986842,"army.cross id=18 start units=64 to=85,84"
+fresh,previous,stock67011,67011,2,8136125,"army.cross id=23 start units=89 to=30,86"
+fresh,current,trial67011,67011,2,4227065,"army.cross id=10 start units=12 to=38,43"
+fresh,current,trial67011,67011,2,4227065,convoy.short id=10 units=12 fit=0 ships=0 missing=12 hull=s02_stone_transport
+fresh,current,trial67011,67011,2,4249637,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=66
+fresh,current,trial67011,67011,2,4299911,convoy.short id=10 units=12 fit=10 ships=1 missing=2 hull=s02_stone_transport
+fresh,current,trial67011,67011,2,4366601,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=70
+fresh,current,trial67011,67011,2,5224337,"army.cross id=14 start units=15 to=43,72"
+fresh,current,trial67011,67011,1,5439284,"army.cross id=11 start units=12 to=77,37"
+fresh,current,trial67011,67011,1,5439284,convoy.short id=11 units=12 fit=0 ships=0 missing=12 hull=s02_stone_transport
+fresh,current,trial67011,67011,1,5439284,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=67
+fresh,current,trial67011,67011,1,5513156,convoy.short id=11 units=12 fit=10 ships=1 missing=2 hull=s02_stone_transport
+fresh,current,trial67011,67011,1,5513156,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=70
+fresh,current,trial67011,67011,2,6125165,"army.cross id=16 start units=19 to=43,72"
+fresh,current,trial67011,67011,2,6125165,convoy.short id=16 units=19 fit=12 ships=2 missing=9 hull=s04_bronze_transport
+fresh,current,trial67011,67011,2,6125165,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=104
+fresh,current,trial67011,67011,1,6186212,"army.cross id=13 start units=13 to=84,28"
+fresh,current,trial67011,67011,2,7025993,"army.cross id=20 start units=57 to=43,72"
+fresh,current,trial67011,67011,1,7446140,"army.cross id=18 start units=3 to=85,84"
+fresh,current,trial67011,67011,1,7986842,"army.cross id=21 start units=18 to=85,84"
+fresh,current,trial67011,67011,2,8076617,"army.cross id=23 start units=77 to=35,81"
+fresh,previous,stock67012,67012,2,5464421,"army.cross id=14 start units=3 to=63,26"
+fresh,previous,stock67012,67012,2,5918939,"army.cross id=16 start units=12 to=63,26"
+fresh,previous,stock67012,67012,1,6384230,"army.cross id=14 start units=16 to=43,51"
+fresh,previous,stock67012,67012,2,6845417,"army.cross id=22 start units=18 to=63,26"
+fresh,previous,stock67012,67012,1,7237862,"army.cross id=20 start units=16 to=56,57"
+fresh,previous,stock67012,67012,2,7819091,"army.cross id=25 start units=25 to=63,26"
+fresh,previous,stock67012,67012,1,8241290,"army.cross id=23 start units=20 to=63,98"
+fresh,previous,stock67012,67012,2,8646047,"army.cross id=27 start units=47 to=63,26"
+fresh,current,trial67012,67012,2,5464421,"army.cross id=14 start units=3 to=63,26"
+fresh,current,trial67012,67012,2,5918939,"army.cross id=16 start units=12 to=63,26"
+fresh,current,trial67012,67012,1,6384230,"army.cross id=14 start units=16 to=43,51"
+fresh,current,trial67012,67012,2,6845417,"army.cross id=22 start units=18 to=63,26"
+fresh,current,trial67012,67012,1,7237862,"army.cross id=20 start units=16 to=56,57"
+fresh,current,trial67012,67012,2,7819091,"army.cross id=25 start units=25 to=63,26"
+fresh,current,trial67012,67012,2,7819091,convoy.short id=25 units=25 fit=12 ships=2 missing=13 hull=s04_bronze_transport
+fresh,current,trial67012,67012,2,7819091,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=114
+fresh,current,trial67012,67012,1,8258732,"army.cross id=23 start units=29 to=63,98"
+fresh,current,trial67012,67012,2,8646047,"army.cross id=27 start units=49 to=63,26"
+fresh,previous,stock67013,67013,3,5225534,"army.cross id=13 start units=30 to=106,99"
+fresh,previous,stock67013,67013,2,5855156,"army.cross id=16 start units=74 to=104,79"
+fresh,previous,stock67013,67013,1,6074378,"army.cross id=14 start units=30 to=99,64"
+fresh,previous,stock67013,67013,3,6188948,"army.cross id=15 start units=55 to=60,113"
+fresh,previous,stock67013,67013,2,6695450,"army.cross id=19 start units=103 to=104,79"
+fresh,previous,stock67013,67013,3,6856874,"army.cross id=20 start units=73 to=65,54"
+fresh,previous,stock67013,67013,1,7025480,"army.cross id=23 start units=36 to=99,64"
+fresh,previous,stock67013,67013,2,7326440,"army.cross id=24 start units=12 to=104,79"
+fresh,previous,stock67013,67013,3,7747442,"army.cross id=22 start units=12 to=65,54"
+fresh,previous,stock67013,67013,1,7776512,"army.cross id=27 start units=88 to=99,64"
+fresh,previous,stock67013,67013,3,8648270,"army.cross id=23 start units=14 to=65,54"
+fresh,previous,stock67013,67013,1,8797382,"army.cross id=29 start units=104 to=99,64"
+fresh,previous,stock67013,67013,2,8826452,"army.cross id=27 start units=7 to=109,75"
+fresh,previous,stock67013,67013,2,9239930,"army.cross id=30 start units=1 to=98,66"
+fresh,previous,stock67013,67013,3,9488564,"army.cross id=25 start units=21 to=54,33"
+fresh,current,trial67013,67013,3,5225534,"army.cross id=13 start units=30 to=106,99"
+fresh,current,trial67013,67013,3,5225534,convoy.short id=13 units=30 fit=0 ships=0 missing=30 hull=s02_stone_transport
+fresh,current,trial67013,67013,2,5855156,"army.cross id=16 start units=74 to=104,79"
+fresh,current,trial67013,67013,2,5855156,convoy.short id=16 units=74 fit=0 ships=0 missing=87 hull=s02_stone_transport
+fresh,current,trial67013,67013,2,6045992,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=132
+fresh,current,trial67013,67013,1,6074378,"army.cross id=14 start units=30 to=99,64"
+fresh,current,trial67013,67013,1,6074378,convoy.short id=14 units=30 fit=0 ships=0 missing=33 hull=s02_stone_transport
+fresh,current,trial67013,67013,2,6096266,convoy.short id=16 units=74 fit=6 ships=1 missing=75 hull=s04_bronze_transport
+fresh,current,trial67013,67013,3,6188948,"army.cross id=15 start units=55 to=60,113"
+fresh,current,trial67013,67013,3,6188948,convoy.short id=15 units=55 fit=6 ships=1 missing=67 hull=s04_bronze_transport
+fresh,current,trial67013,67013,2,6695450,"army.cross id=19 start units=103 to=104,79"
+fresh,current,trial67013,67013,2,6695450,convoy.short id=19 units=103 fit=12 ships=2 missing=101 hull=s04_bronze_transport
+fresh,current,trial67013,67013,3,6856874,"army.cross id=20 start units=73 to=65,54"
+fresh,current,trial67013,67013,3,6856874,convoy.short id=20 units=73 fit=6 ships=1 missing=84 hull=s04_bronze_transport
+fresh,current,trial67013,67013,1,7025480,"army.cross id=23 start units=36 to=99,64"
+fresh,current,trial67013,67013,1,7025480,convoy.short id=23 units=36 fit=9 ships=1 missing=27 hull=s04_bronze_transport
+fresh,current,trial67013,67013,2,7326440,"army.cross id=24 start units=12 to=104,79"
+fresh,current,trial67013,67013,3,7747442,"army.cross id=22 start units=12 to=65,54"
+fresh,current,trial67013,67013,3,7747442,convoy.short id=22 units=12 fit=6 ships=1 missing=9 hull=s04_bronze_transport
+fresh,current,trial67013,67013,3,7768988,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=162
+fresh,current,trial67013,67013,1,7776512,"army.cross id=27 start units=88 to=99,64"
+fresh,current,trial67013,67013,1,7776512,convoy.short id=27 units=88 fit=6 ships=1 missing=83 hull=s04_bronze_transport
+fresh,current,trial67013,67013,1,7896554,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=147
+fresh,current,trial67013,67013,1,7946828,convoy.wave id=27 available=88 sail=17 left=71
+fresh,current,trial67013,67013,3,8648270,"army.cross id=23 start units=16 to=65,54"
+fresh,current,trial67013,67013,1,8797382,"army.cross id=30 start units=86 to=97,61"
+fresh,current,trial67013,67013,1,8797382,convoy.short id=30 units=86 fit=12 ships=1 missing=74 hull=s04_bronze_transport
+fresh,current,trial67013,67013,1,8797382,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=159
+fresh,current,trial67013,67013,2,8826452,"army.cross id=27 start units=5 to=109,75"
+fresh,current,trial67013,67013,1,8834318,convoy.wave id=30 available=86 sail=24 left=62
+fresh,current,trial67013,67013,2,9128096,"army.cross id=32 start units=6 to=109,75"
+fresh,previous,stock67014,67014,1,4261436,"army.cross id=9 start units=12 to=43,85"
+fresh,previous,stock67014,67014,2,4505111,"army.cross id=7 start units=9 to=97,51"
+fresh,previous,stock67014,67014,2,4985279,"army.cross id=9 start units=12 to=97,51"
+fresh,previous,stock67014,67014,1,4985792,"army.cross id=14 start units=16 to=43,85"
+fresh,previous,stock67014,67014,1,5855840,"army.cross id=16 start units=25 to=54,100"
+fresh,previous,stock67014,67014,2,6259571,"army.cross id=14 start units=12 to=97,51"
+fresh,previous,stock67014,67014,1,6756668,"army.cross id=18 start units=53 to=54,100"
+fresh,previous,stock67014,67014,2,6770519,"army.cross id=24 start units=42 to=78,85"
+fresh,previous,stock67014,67014,1,7596962,"army.cross id=27 start units=14 to=81,84"
+fresh,previous,stock67014,67014,2,7671347,"army.cross id=31 start units=25 to=97,51"
+fresh,previous,stock67014,67014,1,8021726,"army.cross id=27 start units=11 to=42,88"
+fresh,previous,stock67014,67014,2,8658359,"army.cross id=36 start units=12 to=97,34"
+fresh,previous,stock67014,67014,1,8753264,"army.cross id=32 start units=12 to=45,86"
+fresh,current,trial67014,67014,1,4261436,"army.cross id=9 start units=12 to=43,85"
+fresh,current,trial67014,67014,1,4261436,convoy.short id=9 units=12 fit=0 ships=0 missing=13 hull=s04_bronze_transport
+fresh,current,trial67014,67014,1,4288112,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=50
+fresh,current,trial67014,67014,1,4316840,convoy.short id=9 units=12 fit=11 ships=1 missing=1 hull=s04_bronze_transport
+fresh,current,trial67014,67014,2,4505111,"army.cross id=7 start units=9 to=97,51"
+fresh,current,trial67014,67014,2,4505111,convoy.short id=7 units=9 fit=0 ships=0 missing=10 hull=s02_stone_transport
+fresh,current,trial67014,67014,2,4505111,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=36
+fresh,current,trial67014,67014,2,4985279,"army.cross id=9 start units=12 to=97,51"
+fresh,current,trial67014,67014,1,4985792,"army.cross id=14 start units=16 to=43,85"
+fresh,current,trial67014,67014,1,4985792,convoy.short id=14 units=16 fit=12 ships=1 missing=4 hull=s04_bronze_transport
+fresh,current,trial67014,67014,1,5855840,"army.cross id=16 start units=25 to=54,100"
+fresh,current,trial67014,67014,2,6259571,"army.cross id=14 start units=12 to=97,51"
+fresh,current,trial67014,67014,1,6756668,"army.cross id=18 start units=50 to=54,100"
+fresh,current,trial67014,67014,2,6770519,"army.cross id=23 start units=52 to=78,85"
+fresh,current,trial67014,67014,2,6770519,convoy.short id=23 units=52 fit=10 ships=1 missing=42 hull=s04_bronze_transport
+fresh,current,trial67014,67014,2,6770519,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=108
+fresh,current,trial67014,67014,2,6820793,convoy.wave id=23 available=52 sail=22 left=30
+fresh,current,trial67014,67014,1,7627742,"army.cross id=26 start units=23 to=73,78"
+fresh,current,trial67014,67014,2,7671347,"army.cross id=30 start units=20 to=97,51"
+fresh,current,trial67014,67014,2,8572175,"army.cross id=35 start units=42 to=97,51"
+fresh,current,trial67014,67014,1,8834318,"army.cross id=29 start units=25 to=79,87"
+fresh,current,trial67014,67014,1,8887670,"army.cross id=31 start units=2 to=73,78"
+fresh,current,trial67014,67014,1,8887670,convoy.short id=31 units=2 fit=0 ships=0 missing=2 hull=s04_bronze_transport
+fresh,current,trial67014,67014,1,8887670,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=83
+fresh,current,trial67014,67014,1,9007712,"army.cross id=31 start units=2 to=73,81"
+fresh,current,trial67014,67014,1,9007712,convoy.short id=31 units=2 fit=0 ships=0 missing=2 hull=s04_bronze_transport
+fresh,current,trial67014,67014,1,9007712,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=83
