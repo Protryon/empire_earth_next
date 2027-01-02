@@ -1823,14 +1823,22 @@ local function crosses_fire(a, b, gun)
     return cross * cross <= gun.r2 * length
 end
 
--- A ship can have moved on by the time the crew returns. Keep the
--- existing clearance around a sighting for new jobs. Only a shore
--- battery can close a route or interrupt a working crew.
+-- A remembered battery covers its route until the site clears.
+-- Mobile threats can break a trip only while they remain in sight.
+-- The wider buffer for choosing new schools stays in exposed_fish.
 local function fishing_guns(boat)
     local u = boat and M.unit(boat.id)
     local name = u and u.type or T.fishing_boat_class(ERA.stone)
     return M.memo("fishing_guns:" .. name, function()
-        return require("classic_lua.coast").batteries(name, 2)
+        local guns = require("classic_lua.coast").batteries(name, 2)
+        for _, id in ipairs(ai.seen{enemy=true, armed=true, category="ship"}) do
+            local ship = ai.unit(id)
+            if ship and ship.category == "ship" and (ship.range or 0) > 0 and ai.can_hurt(ship.type, name) then
+                local r = (ship.range + 99) // 100 + 1
+                guns[#guns+1] = {x=ship.x, y=ship.y, r=r, r2=r*r, id=id, type=ship.type}
+            end
+        end
+        return guns
     end)
 end
 
@@ -1928,7 +1936,7 @@ function M.fishing_threat(boat)
     assignments()
     local id = sStep.jobs[boat.id]
     local site = id and M.unit(id)
-    if not id and boat.action ~= "idle" then return end
+    if not id and boat.action ~= "idle" and boat.action ~= "explore" then return end
     local guns = fishing_guns(boat)
     return in_range(boat, guns) or (site and crossing(boat, site, guns))
 end
@@ -2055,6 +2063,28 @@ function M.find_fish(memory, dock, boat, previous)
         end
     end
     return nil, danger
+end
+
+-- One spare fishing boat scouts each sea. The previous scout can be
+-- working again or gone. Accepted orders take effect on the next tick.
+function M.look_for_fish(rm, boat)
+    local sea = fishing_sea(boat)
+    sStep.scouted = sStep.scouted or {}
+    if sStep.scouted[sea] then return end
+    local scouts = rm.sea_scouts or {}
+    local last = scouts[sea]
+    if last and last ~= boat.id then
+        local active = M.unit(last)
+        if active and not active.gathers and active.action ~= "gather" and active.action ~= "idle" then
+            return
+        end
+    end
+    if ai.explore({boat.id}) == "ok" then
+        scouts[sea] = boat.id
+        rm.sea_scouts = scouts
+        sStep.scouted[sea] = true
+        M.touch(boat.id)
+    end
 end
 
 function M.nearest_dock(unit)

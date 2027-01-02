@@ -1105,9 +1105,12 @@ local function assign_gatherers(view, memory)
             elseif b.gun then
                 R.break_trip(b, b.gun)
             elseif b.action == "idle" and not danger then
-                -- New (AI_RESEARCH 8.89; DEVIATION, fog): no fish known, the boat explores the water (the scout)
-                ai.explore({b.id})
-                R.touch(b.id)
+                if memory.spears then
+                    R.look_for_fish(rm, b)
+                else
+                    ai.explore({b.id})
+                    R.touch(b.id)
+                end
             end
         elseif b.gun then
             R.break_trip(b, b.gun)

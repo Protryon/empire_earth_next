@@ -25,6 +25,10 @@ local function reset()
     R.begin_step{time=0}
 end
 ai = {
+    seen = function(q)
+        assert(q.enemy and q.armed and q.category == "ship")
+        return {}
+    end,
     keys = function(t)
         local ids = {}
         for id in pairs(t) do ids[#ids + 1] = id end
@@ -364,4 +368,62 @@ boat.x, boat.y, boat.action = 58, 49, "idle"
 R.nearest_dock = function() return nil end
 step(10000)
 assert(#orders == 1 and orders[1].y > boat.y, "even after losing the dock, do not flee into a second gun")
+-- A sighting can break a gathering route. Recheck as soon as the
+-- ship is gone. The normal new-job buffer still uses old sightings.
+fishery()
+local contact, queries = true, 0
+ships = {}
+function ai.seen(q)
+    assert(q.enemy and q.armed and q.category == "ship")
+    queries = queries + 1
+    return contact and {2} or {}
+end
+function ai.can_hurt(attacker, target)
+    assert(attacker == ship.type and target == boat.type)
+    return fires
+end
+ship.x, ship.y = 58, 45
+boat.action = "move"
+ai.gatherers = function() return {[10]=1}, {[1]=10} end
+local crossing = assert(R.fishing_threat(boat))
+assert(crossing.id == 2 and R.fishing_threat(boat) == crossing and queries == 1)
+contact = false
+R.begin_step{time=20000}
+assert(not R.fishing_threat(boat))
+contact, fires = true, false
+R.begin_step{time=30000}
+assert(not R.fishing_threat(boat))
+ai.gatherers = function() return {}, {} end
+boat.action, ship.x, ship.y, fires = "explore", boat.x+6, boat.y, true
+R.begin_step{time=40000}
+assert(R.fishing_threat(boat).id == 2)
+ship.x = boat.x+7
+R.begin_step{time=50000}
+assert(not R.fishing_threat(boat))
+
+-- A failed explorer order must not occupy the only place. On the
+-- same step the activity snapshot can still show an accepted boat idle.
+local scouts, rm = {}, {}
+local other = {id=40, x=boat.x+3, y=boat.y, action="idle"}
+local second = {id=41, x=boat.x+9, y=boat.y, action="idle"}
+units[40], units[41], boat.action = other, second, "idle"
+function ai.explore(ids)
+    scouts[#scouts+1] = ids[1]
+    return #scouts == 1 and "refused" or "ok"
+end
+function ai.tile(x) return {sea = x == second.x and 2 or 1} end
+R.begin_step{time=60000}
+R.look_for_fish(rm, boat)
+R.look_for_fish(rm, other)
+R.look_for_fish(rm, boat)
+R.look_for_fish(rm, second)
+assert(#scouts == 3 and scouts[2] == other.id and scouts[3] == second.id)
+other.action = "explore"
+R.begin_step{time=70000}
+R.look_for_fish(rm, boat)
+assert(#scouts == 3)
+other.action = "gather"
+R.begin_step{time=80000}
+R.look_for_fish(rm, boat)
+assert(#scouts == 4 and scouts[4] == boat.id)
 print("Classic boat withdrawal and fishing checks passed")
