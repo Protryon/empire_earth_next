@@ -14,6 +14,28 @@ use crate::world::{ClassView, PlayerView, UnitView};
 use crate::World;
 pub(super) use report::{Happened, Report};
 
+/// An upgrade can retire the old unit while its replacement is waiting
+/// for a roster ID. During that tick the owner can read the new state
+/// through the old ID. Never follow a conversion across owners.
+pub(super) fn pending_upgrade<'w>(world: &'w World, owner: PlayerHandle, old: UnitView<'w>) -> Option<UnitView<'w>> {
+    if !old.queued_for_delete() || old.id() == u32::MAX || old.player_in(world)?.key() != owner {
+        return None;
+    }
+    let mut unit = old;
+    for &[from, to] in crate::app::active::queued_swaps(world) {
+        if from != unit.key() {
+            continue;
+        }
+        unit = UnitView::from_world_handle(world, to)?;
+        if unit.player_in(world)?.key() != owner {
+            return None;
+        }
+    }
+    // Once the replacement is on the roster, the ordinary Swaps notice
+    // owns ID forwarding, held status and the Lua event.
+    (unit.id() == u32::MAX && unit.valid() && !unit.queued_for_delete() && unit.hit_points() > 0).then_some(unit)
+}
+
 /// `EEUnitClass::IsBuilding`: the class body table's answer for its category.
 pub(super) fn is_building(c: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_building(c.category())
@@ -321,6 +343,52 @@ mod tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId, TilePos};
     use crate::world::{Map, Player, Unit, UnitClass};
+
+    #[test]
+    fn only_the_owner_can_follow_an_upgrade_before_the_new_id_is_published() {
+        use crate::world::outputs::UnitSwap;
+
+        let mut world = World::new();
+        let me = PlayerId::new(1).unwrap();
+        let other = PlayerId::new(2).unwrap();
+        for id in [me, other] {
+            world.set_player(id, Box::new(Player::new_computer()));
+        }
+        let owner = world.player_key(me).unwrap();
+        let enemy = world.player_key(other).unwrap();
+        let mut add = |id, player, dead| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+            unit.rts.unit_id = id;
+            unit.rts.is_valid = true;
+            unit.rts.is_queued_for_delete = dead;
+            unit.rts.player = Some(player);
+            unit.unit.hit_points = if dead { 0 } else { 625 };
+            world.units_mut().insert(unit, false)
+        };
+        let (old, hull) = add(41, me, true);
+        let (mid, _) = add(u32::MAX, me, true);
+        let (new, upgrade) = add(u32::MAX, me, false);
+        let (lost, captured) = add(42, me, true);
+        let (converted, _) = add(u32::MAX, other, false);
+        let (named, _) = add(43, me, false);
+        let (prior, retired) = add(44, me, true);
+        let lookup = |world: &World, player, handle| {
+            let before = UnitView::from_world_handle(world, handle).unwrap();
+            pending_upgrade(world, player, before).map(|u| (u.key(), u.hit_points()))
+        };
+        assert_eq!(lookup(&world, owner, hull), None);
+        assert!(world.queue_unit_swap(UnitSwap { old, new: mid }));
+        assert_eq!(lookup(&world, owner, hull), None);
+        assert!(world.queue_unit_swap(UnitSwap { old: mid, new }));
+        assert_eq!(lookup(&world, owner, hull), Some((upgrade, 625)));
+        assert_eq!(lookup(&world, enemy, hull), None);
+        assert!(world.queue_unit_swap(UnitSwap { old: lost, new: converted }));
+        assert_eq!(lookup(&world, owner, captured), None);
+        assert_eq!(lookup(&world, enemy, captured), None);
+        assert!(world.queue_unit_swap(UnitSwap { old: prior, new: named }));
+        assert_eq!(lookup(&world, owner, retired), None);
+    }
 
     #[test]
     fn swapped_handles_follow_ownership_and_order_before_callbacks() {

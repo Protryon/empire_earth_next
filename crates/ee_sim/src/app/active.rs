@@ -315,6 +315,11 @@ struct Transfers {
     deactivate: Option<std::vec::IntoIter<u32>>,
 }
 
+/// Replacement pairs still held by the world, in notification order.
+pub(crate) fn queued_swaps(world: &crate::World) -> &[[UnitHandle; 2]] {
+    &world.active_lists.swaps
+}
+
 /// Capture only the notification batch. Each recipient is looked up again
 /// when its turn arrives, and the live queue can grow during notification.
 fn swap_notifications(world: &crate::World) -> (usize, Vec<[UnitHandle; 2]>) {

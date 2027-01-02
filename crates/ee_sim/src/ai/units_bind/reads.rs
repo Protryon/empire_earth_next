@@ -1,6 +1,7 @@
 //! What a script reads of the world: players, units, resources, tiles.
 
 use super::*;
+use crate::ai::units_events::pending_upgrade;
 use crate::unit_ids::EEUnitActionID;
 
 /// `ai.me()`
@@ -120,6 +121,10 @@ pub(super) fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let len = s.list(|world, st, sorted| {
         for u in me.units_in(world) {
             tested += 1;
+            // An upgrading unit still occupies its original roster slot.
+            // Filter by the living replacement, and return the usable ID.
+            let id = u.id() as i32;
+            let u = pending_upgrade(world, me.key(), u).unwrap_or(u);
             // The filter's type or category turns most units away, before their other records are read.
             let class = u.class_in(world);
             let Some(key) = passes(&u, &f, class, || u.tile_xy().is_some() && u.tile_in(world).is_some()) else {
@@ -138,7 +143,7 @@ pub(super) fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 continue;
             }
             if let Some(held) = f.held {
-                if (held == c"lua") != st.held.contains(&(u.id() as i32)) {
+                if (held == c"lua") != st.held.contains(&id) {
                     continue;
                 }
             }
@@ -147,7 +152,7 @@ pub(super) fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     continue;
                 }
             }
-            sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+            sorted.push(EeAiUnitsSortEntry { key, id });
         }
         sorted.len()
     });
@@ -326,8 +331,25 @@ impl<'t> CommandSeat<'t> {
         .then_some(id)
     }
 
+    /// Keep this bridge local to reads. A pending unit has no ID the
+    /// command path can use yet, and enemies still use normal sight.
+    fn observed_in<'w>(&self, world: &'w crate::World, state: &UnitsState, id: i32) -> Option<(i32, KnownUnit<'w>)> {
+        if let Some(record) = self.known_in(world, state, id) {
+            return Some((record.unit.id() as i32, record));
+        }
+        if crate::app::active::queued_swaps(world).is_empty() {
+            return None;
+        }
+        let id = state.forward_id(id);
+        let unit = pending_upgrade(world, self.me.key(), self.lookup_in(world, id)?)?;
+        if projectile_class(Some(unit.class_in(world)?)) {
+            return None;
+        }
+        Some((id, KnownUnit { unit, gaia: self.gaia_in(world).map(|p| p.key()) }))
+    }
+
     fn report_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<UnitReport> {
-        let record = self.known_in(world, state, id)?;
+        let (id, record) = self.observed_in(world, state, id)?;
         let u = &record.unit;
         let owner = u.player_in(world);
         let class = u.class_in(world)?;
@@ -373,7 +395,7 @@ impl<'t> CommandSeat<'t> {
             resource,
             complex,
             handle: u.key(),
-            id: u.id() as i32,
+            id,
             tile: u.tile_or_far(),
             gaia: record.gaia,
             hp: u.hit_points() as i32,
@@ -950,7 +972,11 @@ pub(super) fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (s, n) = StateRef::with_ids(l, input.player);
     l.charge(COST_CALL + n as i64 * COST_FIELD);
     let sum: i64 = s.read(|world, st| {
-        st.ids[..n].iter().filter_map(|&id| g.known_in(world, st, id)).map(|u| i64::from(strength(&u.unit))).sum()
+        st.ids[..n]
+            .iter()
+            .filter_map(|&id| g.observed_in(world, st, id))
+            .map(|(_, u)| i64::from(strength(&u.unit)))
+            .sum()
     });
     l.push_integer(sum);
     1
