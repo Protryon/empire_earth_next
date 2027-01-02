@@ -172,8 +172,12 @@ def delayed(worker=False):
         hp, reach = int(cls["mHitPoints"]), round(100*float(cls["mRange"]))
         records = later if due else rows
         stamp = 7100 if due else 2000
+        # Use the observed Bronze German crew after civilization and age upgrades.
+        maximum, attack = hp, cls["mAttack"]
+        if u == "citizen":
+            hp, maximum, attack = 130, 129, 8
         records.append(f"EE-AI {stamp} p{p} next next.print battle.unit id={uid} type={u} x={40+x} y={50+y} "
-                       f"hp={hp} max={hp} range={reach} attack={cls['mAttack']}" + (" due=6000" if due else ""))
+                       f"hp={hp} max={maximum} range={reach} attack={attack}" + (" due=6000" if due else ""))
         roster[p].append(f"{uid}:{hp}:{40+x}:{50+y}")
 
     def pulse(stamp, p, ids):
@@ -193,7 +197,7 @@ def delayed(worker=False):
             "EE-AI 3400 p1 combat hit source=10 victim=11 owner=2 hp=100",
             "EE-AI 4000 p2 next next.cmd repair n=1 first=12 a=11 result=ok",
             "EE-AI 4000 p2 next next.print battle.repair tower=11 hp=1350 n=1",
-            "EE-AI 4200 p1 combat hit source=10 victim=12 owner=2 hp=65",
+            "EE-AI 4200 p1 combat hit source=10 victim=12 owner=2 hp=130",
             "EE-AI 4200 p2 next next.death id=12 unit=citizen killer=1:gun_siege04_catapult:s",
         ]
     return case, rows
