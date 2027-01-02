@@ -299,6 +299,21 @@ difference occurred at 13,426,466 ms, before the first failure.
 This is a separate regression run. It does not replace the original
 observation or prove that later decisions followed the same path.
 
+Two more diagnostic replays isolated the failing updates.
+
+* Enable the guards only from 15,221,168 ms. At the first
+  failure construction saw 1,765,905 instructions used and waited.
+  One update later the count after site and wall planning was
+  1,087,426. The recorded ticks remained identical through all
+  three early incidents. The first change was at 15,346,796 ms.
+  This run reached 300 minutes with no Lua errors.
+* Enable the guards only from 17,062,868 ms. The first three
+  failures reproduced as expected. At the fourth update
+  construction saw 1,692,925 used and waited. The update completed
+  and the following one used 1,283,104 through wall planning.
+  All 21,096 recorded tick lines matched the original. The three
+  earlier errors still fail validation for that diagnostic run.
+
 ## Independent match plan
 
 Freeze `0d14565edd` and `613f26f4fa` on the same profile-guided
@@ -322,3 +337,103 @@ with `2e18c182ca` to measure the revised assembly and withdrawal.
 Report both policy comparisons. The two sets reuse the same maps
 and opponents and are dependent. The earlier four-map screens with
 all seats switched together guide development only.
+
+## Independent results
+
+Both versions put more troops ashore in total. On the median map
+the gain was about one soldier per changed seat. The clearest gain
+was military exchange. In the revised version the AI lost less
+military capital while its opponent also lost slightly less. It
+still struggled to keep a landing force alive on High starts.
+
+All 80 games reached the 300-minute limit, with no wins or losses.
+The 16 controls and 64 substitutions use the profile-guided simulator
+at `5220baf754`. This holds the upgrade behavior fixed before the
+later roster, ferry, tower repair and construction fixes. Standard
+Classic used its usual vision and garrison settings with full prices,
+zero resource bonus and no lobby cheats. Bronze times agreed in every
+pair. All 32 seats reached Renaissance on each policy. At the limit,
+14, 13 and 14 had reached Space, in the order shown below.
+
+| Total over 32 seats | Prior | First | Revised |
+| --- | ---: | ---: | ---: |
+| First landings per group and objective | 106 | 123 | 121 |
+| Troops on first landings | 1,561 | 1,786 | 1,824 |
+| Distinct arrivals across all unloads | 1,481 | 1,763 | 1,801 |
+| Known artillery on first landings | 79 | 83 | 90 |
+| Troops observed for five minutes | 1,545 | 1,733 | 1,771 |
+| Alive five minutes later | 450 | 348 | 410 |
+| Of the lost, killed by towers | 394 | 406 | 407 |
+| Enemy units killed by those forces | 665 | 906 | 953 |
+| Enemy buildings destroyed | 112 | 105 | 112 |
+| Attempts ending at a guarded beach | 216 | 186 | 192 |
+| Land workers killed in combat | 1,928 | 2,218 | 1,912 |
+| Boats lost to enemies | 1,195 | 1,119 | 1,120 |
+| Metal delivered | 3,147,747 | 3,213,636 | 3,181,796 |
+| All deliveries less final stores | 6,648,180 | 6,806,918 | 6,686,843 |
+| Charged purchases | 7,466,984 | 7,656,366 | 7,512,766 |
+| Military replacement cost lost | 1,340,895 | 1,212,245 | 1,227,135 |
+| Enemy military replacement cost lost | 1,340,895 | 1,351,270 | 1,313,580 |
+
+Use [the crossing records](../../tools/classic_ai/crossings.py)
+to count a group's first landing at each objective. Every first
+landing had an arrival roster. Twenty-two control arrivals had an
+unknown class. A soldier can appear at more than one objective.
+The distinct count follows identities through upgrades and includes
+later trips. Only complete windows enter the five-minute counts.
+On Low, survivors went from 238 to 239 and 248. On High they went
+from 212 to 109 and 162. There were more enemy unit kills on High
+(387 to 586 and 570) but fewer buildings down (56 to 38 and 40).
+
+| Bombardments | First | Revised |
+| --- | ---: | ---: |
+| Crossings that assigned guns | 69 | 67 |
+| Ships selected, unique within crossing | 202 | 197 |
+| Ships lost on assignment | 113 | 137 |
+| Lost before first accepted attack or scouting order | 40 | 46 |
+| Ships lost to towers | 62 | 67 |
+| Blocking towers destroyed by assigned ships | 14 | 18 |
+| Orders to shoot a repairer | 1 | 0 |
+| Crossings resuming / boarding / landing | 7 / 6 / 3 | 11 / 10 / 6 |
+| Soldiers landing from those crossings | 32 | 100 |
+
+Stop attributing combat to the ships five seconds after resuming
+or ending a crossing, whichever happens first. This allows shots
+already in flight. The only explicit repairer attack was on 68514
+in the first version. The isolated drills establish what to do
+when a worker is exposed. They do not explain the full-game gain.
+
+### How broadly did it help?
+
+Average the two seat differences on each map, then compare the 16
+maps. The numbers below are per seat. The intervals resample whole
+maps 10,000 times with seed 48001 using [the release panel](../../tools/classic_ai/release_panel.py).
+They are descriptive across many related metrics. The adjusted
+exchange weights military losses by the opponent's share of the
+two economies, using deliveries less all final stores for each.
+The raw measure prices the units directly. Charged purchases can
+use starting resources, which are absent from deliveries.
+
+| Change vs prior | Mean | Median | Maps up / even / down | 95% interval for mean |
+| --- | ---: | ---: | ---: | ---: |
+| First, troops ashore | +7.03 | +1.25 | 8 / 1 / 7 | −8 to +23 |
+| Revised, troops ashore | +8.22 | +0.75 | 8 / 1 / 7 | −8 to +25 |
+| First, military exchange | +4,345 | +4,598 | 13 / 0 / 3 | +2,257 to +6,361 |
+| Revised, military exchange | +2,701 | +2,920 | 12 / 0 / 4 | −1,152 to +6,318 |
+| First, adjusted exchange | +5,328 | +3,726 | 15 / 0 / 1 | +3,070 to +7,830 |
+| Revised, adjusted exchange | +3,157 | +2,868 | 13 / 0 / 3 | −1,194 to +7,170 |
+
+The four failed updates on 68514 are marked in the first seat
+table. Removing that entire map gives a mean raw gain of 4,858
+and an adjusted gain of 5,865 in the first comparison. The revised
+games had no Lua errors. Keep both results and the original sample.
+The revision completed more contested landings at higher fleet
+cost. The next tactical questions are how to avoid losing ships
+to another tower and how to sustain the troops ashore.
+
+* First version [seats](results/classic_pace_shore_guns_initial_seats.csv),
+  [map effects](results/classic_pace_shore_guns_initial_effects.csv)
+  and [ages](results/classic_pace_shore_guns_initial_advance.csv)
+* Revised version [seats](results/classic_pace_shore_guns_revised_seats.csv),
+  [map effects](results/classic_pace_shore_guns_revised_effects.csv)
+  and [ages](results/classic_pace_shore_guns_revised_advance.csv)
