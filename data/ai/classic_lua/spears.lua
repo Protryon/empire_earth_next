@@ -10,7 +10,9 @@ local SPEAR = "inf02_spearman"
 
 function M.start(view, memory)
     local t = memory.t
-    if view.era ~= ERA.prehistoric or t.era_end < ERA.stone or t.island or t.planets or t.deathmatch or not t.personality.demand_split
+    -- Island towns also need food to unlock the dock. Keep the
+    -- island economy's own fishing, ferry and hiring rules.
+    if view.era ~= ERA.prehistoric or t.era_end < ERA.stone or t.planets or t.deathmatch or not t.personality.demand_split
         or #R.of_type(C.capitol) == 0 then
         return
     end
