@@ -148,6 +148,47 @@ Run the command above on `2e18c182ca` in separate directories for
 intermediate version saving a floating-point rally distance.
 Those runs were discarded. The corrected version saves integers.
 
+## Island development games
+
+[Per-seat results](results/classic_pace_shore_guns_screens.csv) at
+200 game minutes use the [four fishing maps](CLASSIC_ISLAND_FISHING.md#earlier-probes),
+including the game 9 lobby with Classic playing Blue. We changed
+all players together. The 11 seats interact and the maps were used
+for development. This screen checks the orders in live play.
+
+| Version | Missions | Ships assigned / sunk | Finished towers / foundations destroyed | Guarded stops | Landing reports / troops | Metal spent | Epoch sum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `0d14565edd` | 0 | 0 / 0 | 0 / 0 | 45 | 32 / 426 | 520,759 | 89 |
+| `613f26f4fa` | 14 | 35 / 17 | 0 / 0 | 43 | 30 / 384 | 488,739 | 85 |
+| `2e18c182ca` | 12 | 35 / 15 | 3 / 2 | 37 | 37 / 418 | 505,757 | 87 |
+| `9a3be5c0e4` | 12 | 37 / 20 | 2 / 1 | 42 | 35 / 445 | 503,281 | 87 |
+
+Count each crossing that requested fire support once, including
+its replacement ships. Attribute hits and kills by that detachment
+on designated targets until boarding resumes or the attempt ends,
+plus five seconds for projectiles. Sunk ships include other causes
+during the same exposure. Only the last two columns on landings
+in the CSV count all `army.cross landed` reports and troops. Of
+445 in the last run, just **one** was on a crossing that had called
+in the guns. The fleet has demonstrated it can destroy a blocker.
+It has yet to turn that into reliable follow-through. No escort
+ordered fire on an active repairer in these four games per version.
+
+One failed order was especially misleading. On the game 9 map
+a tower fell at 6,211,007 ms. After another 171 ms the coast report
+still named that tower and the next shot was refused. `9a3be5c0e4`
+gives a just-damaged target one fresh coast check in this case.
+The guns then engaged a second tower. The landing was still unsafe
+and the transports stayed out.
+
+Metal spent here is gold and iron deposited plus starting metal
+less stocks. Army strength at the cutoff fell from 44.66 million
+to 30.07 million in the final comparison. Enemy kills of land
+workers fell from 438 to 326 and fishing losses from 258 to 227.
+The small net change in troops landed masks very different games.
+Keep the ability to clear defended beaches, track its fleet cost
+and test transport allocation separately.
+
 ## Independent match plan
 
 Freeze `0d14565edd` and `613f26f4fa` on the same profile-guided

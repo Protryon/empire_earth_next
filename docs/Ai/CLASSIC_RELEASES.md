@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Clear a guarded landing](CLASSIC_SHORE_GUNS.md) | `613f26f4fa`, `2e18c182ca`, `9a3be5c0e4` | In 128 paired battles against repairs, sending one ship after a worker raised towers destroyed from 35 to 67. Pulling a damaged ship back cut losses from 55 to four with targeting enabled. | Default in all modes with a sea crossing. Four island maps showed costly fleets and few landings after bombardment. Independent games in progress. |
 | [Interrupt repairs with one gun](CLASSIC_SIEGE_LIVE.md#interrupting-visible-repairs) | `a142038d76` | Across 168 pairs with active crews, four more towers and three more barracks fell. Four fewer guns lost. The median military exchange was unchanged. | Default when one volley cannot finish the building. All 24 idle controls kept their orders. |
 | [Visible building repairs](CLASSIC_NAVAL_COUNTERS.md#spotting-repairs) | `5220baf754` | On seed 3534 both Lua reads report the current tower during repairs. Walking and lost sight hide the target. The old build missed the repair. | Observation available to every Lua player. Requires a rebuilt simulator. |
 | [Naval counters](CLASSIC_NAVAL_COUNTERS.md) | `c1a146e744` | 75 classes and 912 matched encounters. One battleship with two fire galleys beat pure heavies 55 times in 56, tied once and lost every fight against pure fire galleys. | Measurement only. Check live combat stats before comparing hulls. |
