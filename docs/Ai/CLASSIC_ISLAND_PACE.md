@@ -174,3 +174,115 @@ order or a settlement foundation earns no credit. The nearest
 regular sample supplies `metal` and can differ by one delivery.
 `granted` counts successful free garrison places. These tests do
 not measure what a player with normal sight could have discovered.
+
+## Independent results on all sixteen maps
+
+The new opening reached Bronze earlier on 24 of 32 seats. It also
+spent more of its income and took more seats into the late game.
+It did little to change total metal deliveries. High-resource
+starts lost ground at sea. Keep the opening and investigate how
+to get a large army across before a shore fills up with towers.
+
+All 16 control mirrors and all 32 head-to-head matches reached
+the time limit. Among the head-to-head games the count was **0
+wins, 0 losses and 32 open** at each of 150, 210 and 300 minutes.
+Each game ran from Prehistoric with the profile-guided build at
+`b4869bfcb6`. The two policies had identical opponent scripts,
+civilizations, bonuses and lobby settings within each seat pair.
+Both paid list prices before civilization discounts and used no
+extra resources. Both had the existing computer map knowledge and
+automatic garrison setting. Read the checks on free garrison places
+in the opening above. There was no normal-sight treatment here.
+
+* [Per-seat observations](results/classic_pace_island_review_seats.csv)
+  contain both seats of each mirror, each compared to the same seat
+  after changing only that player. The 64 rows describe 48 games.
+  All share a last sample at 18,000,028 ms. `prefix` counts identical
+  tick records before divergence.
+* [Advance times](results/classic_pace_island_review_advance.csv)
+  count every arrival by each cutoff. The timing difference in
+  seconds uses pairs where both seats arrived. Blank arrival times
+  are censored. Earlier is negative.
+* [Paired effects](results/classic_pace_island_review_effects.csv)
+  give totals, then the mean and median of each map's average
+  change across both seats. The intervals resample maps 10,000
+  times using [the same summary](../../tools/classic_ai/release_panel.py).
+  The omit columns drop one map at a time. The subgroups each
+  contain eight maps.
+
+| Epoch | Reached by 300 before / now | Both | Mean change | Median change | Reached sooner |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stone | 32 / 32 | 32 | −2m26s | −2m41s | 26 |
+| Copper | 32 / 32 | 32 | −2m45s | −2m52s | 24 |
+| Bronze | 32 / 32 | 32 | −3m48s | −4m21s | 24 |
+| Dark | 32 / 32 | 32 | −4m07s | −5m03s | 22 |
+| Middle | 32 / 32 | 32 | −4m37s | −5m23s | 19 |
+| Renaissance | 32 / 32 | 32 | −14m11s | −10m30s | 22 |
+| Industrial | 27 / 28 | 25 | −17m26s | −11m02s | 16 |
+| Digital | 9 / 17 | 9 | −16m21s | −14m03s | 6 |
+| Space | 7 / 12 | 7 | −13m58s | −11m18s | 6 |
+
+At 120 minutes, 24 seats had reached Middle, up from 17.
+By 210 minutes all 32 had reached Renaissance, up from 27,
+and 16 had reached World War I, up from 8. The average final
+epoch gain of 0.84 had a map median of 0.5. The Bronze median
+improved on both Low and High. For Middle the Low median moved
+three seconds later and High moved 6m20s earlier.
+
+### Where the resources went
+
+| Metric | Previous total | Current total | Mean change per seat | Map median |
+| --- | ---: | ---: | ---: | ---: |
+| Land workers | 4,699 | 4,816 | +3.7 | +0.8 |
+| Gold delivered | 1,567,920 | 1,582,750 | +463 | −305 |
+| Iron delivered | 1,638,088 | 1,637,557 | −17 | +1,051 |
+| All deliveries | 10,681,970 | 10,460,700 | −6,915 | −13,387 |
+| Added stores | 4,299,276 | 3,731,864 | −17,732 | −26,149 |
+| Added wood stores | 1,120,110 | 872,074 | −7,751 | −5,421 |
+| Deliveries less added stores | 6,382,694 | 6,728,836 | +10,817 | +7,110 |
+| Recorded purchases | 6,810,448 | 7,485,090 | +21,083 | +13,651 |
+| Army count | 9,238 | 7,897 | −41.9 | −50.5 |
+| Reported strength | 392,929,546 | 567,085,989 | +5,442,389 | +3,738,272 |
+| Citizens killed on land by enemies | 1,449 | 1,476 | +0.8 | +6.2 |
+| Military lost | 1,408,960 | 1,480,295 | +2,229 | +189 |
+| Enemy military lost | 1,408,960 | 1,519,085 | +3,441 | +1,490 |
+| Raw exchange | 0 | +38,790 | +1,212 | −180 |
+| Income-adjusted exchange | 0 | +15,254 | +477 | −2,894 |
+| Exchange adjusted for deliveries less stores | 0 | +15,515 | +485 | −2,180 |
+
+Added stores count only positive growth since the start, capped
+at deliveries for that resource. `paid` subtracts those stores
+from deliveries. `charged` sums the actual spending trace,
+including purchases paid for out of starting resources. Of the
+674,642 increase in purchases, 360,492 went to epochs and 146,400
+to the soldier category. Metal grew 0.45% overall, up 32,150
+on Low and down 17,851 on High.
+
+The mirror exchange totals are zero by symmetry. The treatment
+totals compare each changed player with its opponent in that
+game. The mean raw gain changes sign if the strongest map is
+omitted. Both adjusted medians are negative. There is no clear
+exchange or match result advantage here.
+
+### Coastal losses
+
+| Metric | Low before / now | High before / now |
+| --- | ---: | ---: |
+| Food delivered by fishing boats | 149,197 / 142,796 | 145,254 / 136,144 |
+| Boats killed by enemies | 502 / 573 | 512 / 738 |
+| Crossing reports | 235 / 236 | 216 / 223 |
+| Stopped at a guarded beach | 117 / 103 | 115 / 99 |
+| Stopped for lack of ships | 47 / 53 | 23 / 34 |
+| First landings per group and objective | 40 / 47 | 34 / 27 |
+| Troops on those landings | 597 / 645 | 793 / 339 |
+
+Use [the arrival accounting](CLASSIC_ISLAND_REMATCHES.md)
+for repeated landings. Across all maps there were 74 first
+landings in each arm. The number of distinct troops arriving
+fell from 1,376 to 972. First landings included 41 guns, down
+from 49. Of the troops with a full five minutes of follow-up,
+716 of 965 died, compared with 1,055 of 1,390 before. The High
+starts lost both frequency and size, from 23.3 troops per first
+landing to 12.6. Low starts sent more troops overall. Check
+transport loads, repairs under fire and the ability to suppress a
+guarded coast independently of advancement in the next trials.
