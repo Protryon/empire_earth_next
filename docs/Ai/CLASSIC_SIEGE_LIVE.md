@@ -206,3 +206,65 @@ The [seven reloads](results/classic_siege_live_saves.csv) matched
 4,393 simulation checks through the ends of the runs. The two
 full-match checkpoints bracket the first adjustment. Some intervals
 overlap. They test replay fidelity, not additional games.
+
+## Interrupting visible repairs
+
+At `a142038d76`, a battery of two or more guns can use one to
+[interrupt a repair](CLASSIC_NAVAL_COUNTERS.md#spotting-repairs).
+The worker has to be visible, repairing this exact damaged building
+and within the gun's present range. Pulling a damaged gun to safety
+still takes priority. The other guns stay on the building. Everyone
+fires at the building if a full volley could finish it. This uses
+attack and the damage multiplier as an estimate before armor and
+misses. The log records accepted diversions as `fort.crew`.
+
+[Each order comparison](results/classic_pace_repair_guns_orders.csv)
+lasts up to 315 seconds. The first panel uses one, two or four
+Trebuchets, two guard towers and three relief waves. The second
+uses two, four or six guns, 24 melee troops and six ranged troops
+in Bronze, Middle and Industrial. Six riders arrive on 1982 and
+twelve on 1991. The third swaps the player seats on the second
+panel, changing which civilization attacks. These are related
+formations on two maps. Counts below compare `26fd68701d` to
+the finishing-volley rule, with one column per objective or cost.
+
+| Active crews | Orders changed | Towers destroyed | Barracks destroyed | Attackers lost | Guns lost (included) | Military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Relief waves, 24 pairs | 3 | 48 → 48 | 23 → 22 | 104 → 101 | 26 → 25 | 33,770 → 34,190 |
+| Broader lines, 72 pairs | 32 | 120 → 124 | 49 → 53 | 549 → 535 | 125 → 125 | 9,750 → 11,410 |
+| Reversed, 72 pairs | 30 | 118 → 118 | 51 → 51 | 492 → 495 | 122 → 119 | 13,390 → 13,870 |
+
+In all 168 pairs the mean change in military exchange was +15.2
+resources per attack. Twelve improved, five worsened and 151 tied,
+so the median was zero. Counting structures and workers as well,
+the mean was +27.0, with 19 better and eight worse. The lower bound on
+HP repaired fell by 30,628. It measures damage beyond tower health
+and misses repairs on surviving towers. All 24 extra idle controls
+kept identical commands. There is no full-game win estimate here.
+
+The unrestricted pilot let a gun leave the final volley. It reduced
+military exchange by 980 in the broader lines and gained two towers.
+Keep the finishing check. One fewer barracks fell in the relief
+waves under either version. In the reversed panel the three saved
+guns came at a cost of six other attackers.
+
+To repeat the paired test, use a separate checkout of `a142038d76`
+with the rebuilt simulator, preserve the new module in the output
+directory and put the reference module in the checkout. Use absolute
+paths for `OUT`, `DATA` and `SIM`.
+
+```sh
+mkdir -p "$OUT"
+c=data/ai/classic_lua/siege.lua
+b=tools/classic_ai/battles
+cp "$c" "$OUT/volley.lua"
+git show 26fd68701d:"$c" > "$c"
+for p in repairs repair-lines repair-reverse
+do
+    python3 -IB "$b/bombardment.py" "$p" "$OUT/$p.json"
+    python3 -IB "$b/run.py" "$OUT/$p" --replay "$OUT/$p.json" \
+        --data "$DATA" --exe "$SIM" --trial-siege "$OUT/volley.lua" --seconds 315 --jobs 4
+    python3 -IB "$b/bombardment.py" "$p" "$OUT/$p.csv" --rescore "$OUT/$p" --name volley
+done
+cp "$OUT/volley.lua" "$c"
+```
