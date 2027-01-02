@@ -155,7 +155,7 @@ fn sample_snapshot() -> Snapshot {
 
 fn small_snapshot() -> Snapshot {
     let mut snapshot = sample_snapshot();
-    snapshot.slots.truncate(VISIBLE_SLOTS);
+    snapshot.slots.truncate(LEGACY_SLOTS);
     snapshot
 }
 
@@ -440,7 +440,7 @@ fn layout_rects_scale_with_viewport() {
 // ---- Level 2: interaction
 
 #[test]
-fn page_two_edits_the_sixteenth_player_and_survives_live_updates() {
+fn editing_the_sixteenth_player_survives_live_updates() {
     fn click(s: &mut RandomMap, at: iced_core::Point, expected: Message) -> Option<Action> {
         let mut ui = simulator(s);
         ui.point_at(at);
@@ -451,15 +451,7 @@ fn page_two_edits_the_sixteenth_player_and_survives_live_updates() {
     }
 
     let mut s = screen();
-    let mut ui = simulator(&s);
-    ui.click("Players 9–16").expect("second page");
-    let messages: Vec<_> = ui.into_messages().collect();
-    assert_eq!(messages, [Message::PlayerPage(1)]);
-    assert_eq!(s.update(messages.into_iter().next().unwrap()), None);
-    assert_eq!(s.player_page, 1);
-
     let last = seat(15);
-    // The last dropdown covers the page selector. A selection must stay on the current page.
     for (choice, rect, line) in [
         (Choice::PlayerType(last), player_type_rect(last, SIZE), 1),
         (Choice::Engine(last), engine_rect(last, SIZE), 2),
@@ -467,12 +459,13 @@ fn page_two_edits_the_sixteenth_player_and_survives_live_updates() {
         (Choice::Citizens(last), citizens_rect(last, SIZE), 7),
     ] {
         assert_eq!(click(&mut s, rect.center(), Message::ToggleCombo(choice)), None);
+        s.refresh_snapshot(s.snapshot.clone());
+        assert_eq!(s.open_combo(), Some(choice));
         let y = rect.y + rect.height + LIST_BEVEL + (line as f32 + 0.5) * LIST_LINE_PITCH;
         let at = iced_core::Point::new(rect.center().x, y);
         let command = click(&mut s, at, Message::SelectCombo(choice, line));
         assert_eq!(command, Some(Action::Select { choice, line: line as u32 }));
         s.refresh_snapshot(s.snapshot.clone());
-        assert_eq!(s.player_page, 1);
         assert_eq!(s.snapshot.selected(choice), Some(line));
     }
     assert_eq!(s.snapshot.slots[15].kind, PlayerKind::Computer);
@@ -480,22 +473,12 @@ fn page_two_edits_the_sixteenth_player_and_survives_live_updates() {
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let found = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let keys: Vec<_> = found.iter().map(|p| p.key).collect();
-    for key in ["player_type_8", "player_type_15", "team_15", "citizens_15", "engine_15"] {
+    for key in ["engine_1", "player_type_7", "player_type_8", "player_type_15", "team_15", "citizens_15", "engine_15"] {
         assert!(keys.contains(&key), "{key}");
     }
-    assert!(!keys.contains(&"player_type_7"));
     s.update(Message::ToggleCombo(Choice::Team(last)));
-    let mut ui = simulator(&s);
-    ui.click("Players 1–8").expect("first page");
-    let messages: Vec<_> = ui.into_messages().collect();
-    assert_eq!(messages, [Message::PlayerPage(0)]);
-    assert_eq!(s.update(messages.into_iter().next().unwrap()), None);
+    s.refresh_snapshot(small_snapshot());
     assert_eq!(s.open_combo(), None);
-    assert_eq!(s.player_page, 0);
-    assert_eq!(s.snapshot.slots[15].engine, 2);
-    s.update(Message::PlayerPage(1));
-    s.set_snapshot(sample_snapshot());
-    assert_eq!(s.player_page, 0);
 }
 
 #[test]
@@ -587,7 +570,6 @@ fn automatic_colors_follow_the_active_players_and_are_read_only() {
     assert_eq!(s.snapshot.slots[15].color_rgb, player_rgb(15));
     s.update(Message::SelectCombo(Choice::PlayerType(seat(2)), 2));
     assert_eq!(s.snapshot.slots[15].color_rgb, player_rgb(14));
-    s.update(Message::PlayerPage(1));
     let at = color_rect(last, SIZE).center();
     let mut ui = simulator(&s);
     ui.point_at(at);
@@ -629,21 +611,18 @@ fn right_clicking_color_swatch_steps_back_on_release() {
 }
 
 #[test]
-fn long_localized_player_tabs_fit_at_800_by_600() {
-    let mut s = screen();
-    let size = Size::new(800.0, 600.0);
+fn all_sixteen_players_have_separate_rows_on_one_screen() {
+    let s = screen();
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
-    // The Spanish and Brazilian Portuguese catalogs have the longest player headings.
-    // Check the unshrunk button font, before the browser's narrow-window fallback.
-    for heading in ["Jugadores", "Jogadores"] {
-        s.snapshot.header_players = heading.into();
+    for size in crate::iced_ui::golden::LAYOUT_VIEWPORTS {
         let controls = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
-        for (key, range) in [("players_1_8", "1–8"), ("players_9_16", "9–16")] {
-            let tab = controls.iter().find(|p| p.key == key).unwrap();
-            assert_eq!(tab.label, format!("{heading} {range}"));
-            let font = s.text_layout(size).font(s.font(Control::StartGame), tab.bounds, 2.).unwrap();
-            assert!(font.measure(&tab.label) as f32 + 9. <= tab.bounds.width, "{}", tab.label);
-            assert!(font.line_height() as f32 + 4. <= tab.bounds.height);
+        // The local player's name is read-only, so use the team control for the first row.
+        let mut previous = controls.iter().find(|p| p.key == "team_0").unwrap().bounds;
+        for key in &TYPE_KEYS[1..] {
+            let row = controls.iter().find(|p| p.key == *key).unwrap().bounds;
+            assert!(row.y > previous.y + previous.height, "{key} at {size:?}");
+            assert!(row.y + row.height <= size.height, "{key} at {size:?}");
+            previous = row;
         }
     }
 }
@@ -666,6 +645,14 @@ fn fixture_probe_lists_controls_in_toolkit_order() {
             "player_type_5",
             "player_type_6",
             "player_type_7",
+            "player_type_8",
+            "player_type_9",
+            "player_type_10",
+            "player_type_11",
+            "player_type_12",
+            "player_type_13",
+            "player_type_14",
+            "player_type_15",
             "team_0",
             "team_1",
             "color_0",
@@ -687,8 +674,6 @@ fn fixture_probe_lists_controls_in_toolkit_order() {
             "lock_speed",
             "cheat_codes",
             "engine_1",
-            "players_1_8",
-            "players_9_16",
         ]
     );
     assert_eq!(found[0].bounds, theme::scale_rect(START_GAME_RECT, SIZE));
@@ -704,10 +689,8 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 #[test]
 fn pixels_plain_and_combo_open() {
     let mut s = screen();
-    // A single page uses the original eight-row layout.
+    // Preserve the original eight-row reference images.
     s.set_snapshot(small_snapshot());
-    s.update(Message::PlayerPage(1));
-    assert_eq!(s.player_page, 0);
     let plain = {
         let mut ui = simulator(&s);
         check_snapshot(&mut ui, "random_map_plain")
@@ -721,14 +704,13 @@ fn pixels_plain_and_combo_open() {
 }
 
 #[test]
-fn pixels_desktop_pages() {
+fn pixels_all_sixteen_slots() {
     let mut s = screen();
-    check_snapshot(&mut simulator(&s), "random_map_first_page");
-    s.update(Message::PlayerPage(1));
+    check_snapshot(&mut simulator(&s), "random_map_sixteen_slots");
     for seat in Seat::all().skip(1) {
         s.update(Message::SelectCombo(Choice::PlayerType(seat), 1));
     }
-    check_snapshot(&mut simulator(&s), "random_map_second_page");
+    check_snapshot(&mut simulator(&s), "random_map_fifteen_opponents");
 }
 
 #[test]
@@ -756,10 +738,7 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
     for seat in Seat::all().skip(1) {
         s.update(Message::SelectCombo(Choice::PlayerType(seat), 1));
     }
-    for page in [0, 1] {
-        s.update(Message::PlayerPage(page));
-        crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("random_map", |size| s.view::<Cpu>(size));
-    }
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("random_map", |size| s.view::<Cpu>(size));
 }
 
 #[test]
