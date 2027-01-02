@@ -149,3 +149,34 @@ python3 -IB tools/classic_ai/battles/fleet_mix.py --out build/other-fleets \
   --eras copper dark middle renaissance imperial industrial \
   --own hh gggg ffff ghg --foe hh gggg ffff
 ```
+
+## Spotting repairs
+
+A player can see a citizen hammering a damaged building. As of
+`5220baf754`, [the Lua unit binding](../../crates/ee_sim/src/ai/units_bind/reads.rs)
+reports the same event to an opponent. Check `u.action == "repair"`
+and `u.target == building.id` for a visible enemy citizen. Both
+`ai.unit` and `ai.get` return these fields. Scripts must recheck
+the observation before assigning fire. Neither the field nor the
+ID implies that a ship can reach the worker.
+
+The engine looks for the active repair animation on a finished
+building. Both the worker and the target must pass the player's
+unit visibility check. A queued order, a citizen walking to work,
+a gatherer beside a tower or a new foundation cannot supply this
+pair of fields. There is no change to the owner's orders, to allied
+unit records or to the information stored under fog.
+
+[The simulator test](../../tools/classic_ai/battles/repair_sight.py)
+runs [a scout, a fleet and one repairer](../../tools/classic_ai/battles/repair_sight.lua)
+on seed 3534. The defender orders repairs at 84,431 ms. At 84,942
+the enemy sees a busy citizen with no target. Both lookup methods
+first expose the repair and the correct tower ID at 91,079.
+After the fleet pulls back both lose the worker at 110,512.
+The defender confirms that tower and citizen are still alive
+at 215,334. The previous executable failed to report the repair.
+
+```sh
+python3 -IB tools/classic_ai/battles/repair_sight.py \
+  --data "$DATA" --exe "$SIM" --out build/repair-sight
+```
