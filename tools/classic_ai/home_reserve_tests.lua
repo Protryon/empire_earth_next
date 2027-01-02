@@ -77,6 +77,26 @@ reset(); view.threat_strength=150; check(nil)
 reset(); memory.dispatch.alert=view.time; check(nil)
 reset(); memory.civ.advancing=false; check(nil)
 reset(); memory.t.island=true; check(nil)
+-- Game nine. Yellow's Middle Age guard collapsed while reserving the
+-- Renaissance price. All the metal was available for a first defender.
+local function landing()
+    reset()
+    memory.spears, memory.t.island = {}, true
+    view.epoch, view.era, view.army_count = 5, ERA.middle, 3
+    view.stock = {food=7859,wood=13325,stone=94,gold=1328,iron=1395}
+    goal = {food=4356,gold=2178,iron=2178}
+    view.income.gold, view.income.iron = 0, 0
+end
+local previous = goal
+landing(); check(troop)
+landing(); paid = 9; check(nil)
+landing(); busy = 1; check(nil)
+landing(); view.stock.iron = 20; check(nil)
+landing(); memory.dispatch.alert = nil; check(nil)
+landing(); view.threat_strength = 0; check(nil)
+landing(); memory.t.planets = true; check(nil)
+landing(); memory.t.deathmatch = true; check(nil)
+goal = previous
 reset(); used=721; check(nil)
 reset(); people=11; check(nil)
 reset(); view.era=ERA.industrial; check(troop)

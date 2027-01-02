@@ -1483,7 +1483,8 @@ local function choose_defender(view, memory, um, goal, deadline, rebuild)
 end
 
 function P.alternate_defender(view, memory, um)
-    if view.era < ERA.copper or view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
+    if view.era < ERA.copper or view.time % 5000 > 1050
+            or not (U.hire_for_jobs(memory) or P.island_opening(memory))
             or view.army_count >= 8 or not D.home_under_attack(memory)
             or view.threat_strength <= view.army_strength or U.military_in_production_now(view, "land") > 0 then return end
     local share, goal = P.reserve_share(view, memory)
@@ -1492,7 +1493,9 @@ function P.alternate_defender(view, memory, um)
 end
 
 local function relief(view, memory, um)
-    if view.era < ERA.stone or not U.hire_for_jobs(memory) then return end
+    -- After a landing, an island can lose its home force with enough
+    -- resources for replacements still tied up in an unpaid advance.
+    if view.era < ERA.stone or not (U.hire_for_jobs(memory) or P.island_opening(memory)) then return end
     -- A later town can lose its entire guard while saving for the
     -- next age. Only extend the alert for an outmatched home force.
     local saving = view.era >= ERA.bronze and view.era <= ERA.industrial
@@ -1963,7 +1966,8 @@ function P.rebuild_barracks(view, memory, defending)
         memory.barracks_lost = nil
         return
     end
-    if view.era < ERA.stone or not U.hire_for_jobs(memory) or not defending and view.army_count >= 8 then return end
+    if view.era < ERA.stone or not (U.hire_for_jobs(memory) or P.island_opening(memory))
+            or not defending and view.army_count >= 8 then return end
     local tech = U.class_tech(view, C.barracks)
     if not tech or not tech.producible or tech.obsolete then return end
     if P.request_building(view, memory, C.barracks, false, true) then
