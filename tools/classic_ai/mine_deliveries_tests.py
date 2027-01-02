@@ -21,6 +21,46 @@ def deposit(ms, worker, resource=5, amount=19):
             f"amount={amount} bonus=0.250 store=31 t={ms}")
 
 
+class ReturningCrews(unittest.TestCase):
+    @staticmethod
+    def resume(ms, worker, kind="gold"):
+        return (f"EE-AI {ms} p1 next next.print classic_lua metal.resume "
+                f"worker={worker} patch=42 kind={kind} tower=55")
+
+    def test_handoff_stops_deposits_but_preserves_later_death(self):
+        lines = [
+            order(10, 7), self.resume(10, 7), deposit(15, 7), order(16, 7), self.resume(16, 7),
+            deposit(18, 7), order(19, 7, verb="move", result="refused"), deposit(20, 7),
+            order(21, 7, verb="repair"), order(23, 7), deposit(24, 7),
+            "EE-AI 30 p1 next next.death unit=female_citizen id=7 x=33 y=14 doing=repair killer=2:ship:n",
+            REPORT, order(300010, 8),
+        ]
+        rows = audit.resumptions(iter(lines), 1)
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row["complete"], row["distance_sq"], row["tower"]), (1, 349, 55))
+        self.assertEqual((row["change_ms"], row["change"], row["death_distance_sq"]), (21, "repair", 25))
+        self.assertEqual((row["death_ms"], row["doing"], row["killer"]), (30, "repair", "2:ship:n"))
+        self.assertEqual((row["first_ms"], row["credited"], row["later_credited"]), (15, 57, 38))
+        self.assertFalse(audit.resumptions(lines, 1, start=11))
+        self.assertFalse(audit.resumptions(lines, 2))
+
+    def test_uncertain_location_short_trace_and_garrison(self):
+        lines = [order(10, 7), self.resume(10, 7),
+                 "EE-AI 25 p1 next next.death unit=citizen id=7 x=-10000 y=-10000 doing=gold", REPORT]
+        row, = audit.resumptions(iter(lines), 1, stop=25)
+        self.assertEqual((row["complete"], row["exit_ms"]), (0, 25))
+        self.assertIsNone(row.get("death_ms"))
+        self.assertIsNone(row.get("distance_sq"))
+        self.assertIsNone(audit.resumptions(lines, 1)[0].get("credited"))
+
+    def test_receipt_and_mineral_must_match(self):
+        with self.assertRaisesRegex(ValueError, "matching gather"):
+            audit.resumptions([order(10, 7, patch=43), self.resume(10, 7)], 1)
+        with self.assertRaisesRegex(ValueError, "mineral mismatch"):
+            audit.resumptions([order(10, 7), self.resume(10, 7, "iron"), REPORT], 1)
+
+
 class MineReceipts(unittest.TestCase):
     def test_observe_existing_crew_and_late_site_reports(self):
         sites, traced = audit.read([

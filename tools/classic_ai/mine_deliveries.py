@@ -51,7 +51,7 @@ class Mine:
         return row
 
 
-def read(lines, player, *, through_ms=None, known=None):
+def read(lines, player, *, through_ms=None, known=None, jobs=None):
     """Return known deposits and whether this seat logged any delivery.
 
     The log identifies the worker and store, but a delivery can contain
@@ -100,6 +100,8 @@ def read(lines, player, *, through_ms=None, known=None):
                 if data["ids"] != game_log.selection_hash(ids):
                     raise ValueError(f"selection disagrees with single command at {ms}")
             for worker in ids:
+                if jobs is not None:
+                    jobs[worker].append((ms, action, int(data["a"])))
                 old = working.pop(worker, None)
                 if action == "gather":
                     patch = int(data["a"])
@@ -126,16 +128,105 @@ def read(lines, player, *, through_ms=None, known=None):
     return mines, traced
 
 
+CREW_WINDOW = 300_000
+CREWS = ("player", "ms", "worker", "patch", "tower", "kind", "x", "y", "distance_sq",
+         "complete", "change_ms", "change", "first_ms", "credited", "later_credited",
+         "death_ms", "killer", "doing", "death_distance_sq", "exit_ms")
+
+
+def resumptions(lines, player, start=0, stop=None):
+    """Follow each worker's first tower-backed metal order for five minutes.
+
+    The delivery window ends at the first different order. A later
+    death is still counted, with its position and the job at death.
+    """
+    starts, ends, reports = {}, {}, []
+    actions = defaultdict(list)
+    last = 0
+
+    def observe():
+        nonlocal last
+        for line in lines:
+            m = orders.EVENT.match(line)
+            if not m or int(m[2]) != player:
+                continue
+            ms = int(m[1])
+            if stop is not None and ms > stop:
+                continue
+            last = max(last, ms)
+            verb, body = m[4], m[5].partition(" |")[0]
+            if verb == "next.print" and body.startswith("classic_lua metal.resume "):
+                data = game_log.kv(body)
+                starts.setdefault(int(data["worker"]), (ms, int(data["patch"]), int(data["tower"]), data["kind"]))
+            elif verb == "next.print" and body.startswith("classic_lua supply.mines "):
+                reports.append(line)
+            elif verb in ("next.death", "unit.death") and "citizen " in body:
+                data = game_log.kv(body)
+                if "id" in data and data["unit"] in ("citizen", "female_citizen"):
+                    ends[int(data["id"])] = ms, data, game_log.off_map_citizen(body)
+            yield line
+
+    mines, traced = read(observe(), player, jobs=actions)
+    origins = defaultdict(list)
+    for site in supply.mines(supply.records(reports, player)):
+        origins[site["patch"]].append((site["ms"], site["origin"]))
+    rows = []
+    for worker, (ms, patch, tower, kind) in starts.items():
+        if ms < start:
+            continue
+        end = ms + CREW_WINDOW
+        history = actions[worker]
+        try:
+            i = history.index((ms, "gather", patch))
+        except ValueError:
+            raise ValueError(f"no matching gather order for {worker} at {ms}") from None
+        change, action = next(((t, a) for t, a, target in history[i+1:]
+                               if t <= end and (a != "gather" or target != patch)), (None, None))
+        row = dict(player=player, worker=worker, ms=ms, complete=int(last >= end),
+                   patch=patch, tower=tower, kind=kind, change_ms=change, change=action)
+        mine = mines.get(patch)
+        if mine:
+            if mine.kind != kind:
+                raise ValueError(f"mineral mismatch for {patch} at {ms}")
+            _, origin = min(origins[patch], key=lambda pair: abs(ms - pair[0]))
+            x, y = map(int, origin.split(","))
+            row.update(x=mine.x, y=mine.y, distance_sq=(mine.x-x)**2 + (mine.y-y)**2)
+            if traced:
+                drops = [(t, n, repeat) for t, uid, n, repeat in mine.drops
+                         if uid == worker and ms < t <= end and (change is None or t < change)]
+                row.update(first_ms=drops[0][0] if drops else None,
+                           credited=sum(n for _, n, _ in drops),
+                           later_credited=sum(n for _, n, again in drops if again))
+        if worker in ends:
+            at, data, off_map = ends[worker]
+            if ms <= at <= end:
+                if off_map:
+                    row["exit_ms"] = at
+                else:
+                    row.update(death_ms=at, killer=data.get("killer"), doing=data.get("doing"))
+                    if mine and "x" in data and "y" in data:
+                        row["death_distance_sq"] = (mine.x-int(data["x"]))**2 + (mine.y-int(data["y"]))**2
+        rows.append(row)
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--player", type=int, required=True)
     parser.add_argument("--from-ms", type=int, default=0)
     parser.add_argument("--through-ms", type=int)
+    parser.add_argument("--crews", action="store_true", help="follow the first metal.resume per worker for five minutes")
     args = parser.parse_args()
     if args.through_ms is not None and args.from_ms > args.through_ms:
         parser.error("the interval ends before it begins")
     try:
+        if args.crews:
+            rows = resumptions(game_log.path_lines(args.log), args.player, args.from_ms, args.through_ms)
+            out = csv.DictWriter(sys.stdout, fieldnames=CREWS, lineterminator="\n")
+            out.writeheader()
+            out.writerows(rows)
+            return
         mines, traced = read(game_log.path_lines(args.log), args.player, through_ms=args.through_ms)
     except ValueError as error:
         parser.error(str(error))
