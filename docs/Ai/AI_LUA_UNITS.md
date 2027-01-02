@@ -594,9 +594,15 @@ pays nothing for it.
   tells it once.
 - **Swaps and conversions** give a new id: `EEPhysics::SwapUnit` (EEPhysics.cpp:822, `ReplaceUnit(old, new)` :836)
   and an owner change (`AddUnit` without keepID).
-  - **Forwarding:** C++ keeps a forwarding map `old → new` for the player's own units (saved; entries older than 10
-    minutes dropped). Every call that takes an id follows it, so a group in the memory keeps working through a
-    tower's epoch upgrade.
+  - **Pending upgrades.** The old unit can already have zero HP while its living replacement
+    is waiting for a roster ID. In that interval the owner reads the new unit under the
+    old ID through `ai.unit`, `ai.get`, `ai.units` and `ai.strength`. Filters use the new
+    class. The held set still uses the old ID. No command can address an unpublished ID.
+    This read access ends at an ownership change, including a conversion followed by
+    another replacement. Enemy sight and ordinary deaths are unchanged.
+  - **Forwarding.** After the swap notification, the saved forwarding map resolves the old ID
+    to the new ID. The engine moves the held entry to the new ID for a unit that remains
+    ours and expires old mappings after ten minutes.
   - **The event:** `swapped` lets the lib rewrite its lists.
 - **Saves.** Units keep their ids across a save (the players chunk saves the units with their ids and
   `mNextUniqueID`; L0 checks it with the save check: the ids of a group before and after a save and load must be

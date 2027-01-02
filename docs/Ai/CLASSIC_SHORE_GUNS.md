@@ -237,6 +237,37 @@ games. Keep the allocation fix and investigate failed embarkation
 and actual deposits separately. An accepted gather order says
 nothing about a crew surviving its first trip to the store.
 
+## Keeping a group through an upgrade
+
+A frigate disappeared at 7,130,018 ms in a simulation on the game 9
+map. Its group dissolved. Just 171 ms later the replacement was
+published and the next lookup by the old ID showed a live frigate
+with 625 HP. The player roster still contained the retired unit
+during the gap. Its replacement already had a position, owner
+and health but no public ID.
+
+`d6f4e9af14` keeps [the owner's reads](AI_LUA_UNITS.md) consistent
+through this interval, including land units. The usual swap notification
+still updates groups, transfers the held entry and forwards IDs.
+Actions and enemy sight use their ordinary checks.
+
+[The upgrade test](../../tools/classic_ai/battles/upgrade_roster.py)
+starts in Stone with one held war raft and the [prerequisite buildings](../../tools/classic_ai/battles/upgrade_roster.lua).
+Pay for Copper and the frigate upgrade. Vary the research start
+time over 13 games to sample different alignments of the simulation
+and AI callbacks. In the earlier simulator five of these runs had
+a missing ship during an update. In the corrected simulator the same
+five read the new class under the old ID. All 13 kept a single ship
+with positive health and strength through the upgrade. In the first
+case the owner could read it at 160,396 ms and had the new ID at
+160,623 ms. This test isolates the handoff. An entire game can
+diverge on a much earlier upgrade.
+
+```sh
+python3 -IB tools/classic_ai/battles/upgrade_roster.py \
+  --data "$DATA" --exe "$SIM" --out build/upgrade-roster
+```
+
 ## Independent match plan
 
 Freeze `0d14565edd` and `613f26f4fa` on the same profile-guided
