@@ -118,8 +118,10 @@ do
     for n=0,40 do
         local a,b = S.wanted(n), S.wanted(n, true)
         assert(b.food+b.wood+b.iron==n and b.iron==a.iron)
-        assert(b.wood==math.min(2,a.wood) and b.food>=a.food)
+        assert(b.wood==(n >= 27 and 2 or a.wood) and b.food>=a.food)
     end
+    assert(S.wanted(26,true).wood==6, "a hunting crew still needs the cutters")
+    assert(S.wanted(27,true).food==21 and S.wanted(27,true).iron==4)
     v.income.food=250
     assert(not can_switch(), "do not pull workers if food is nearly ready")
     v.income.food, v.stock.wood = 200, 295

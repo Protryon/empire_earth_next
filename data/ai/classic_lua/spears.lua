@@ -24,8 +24,13 @@ function M.start(view, memory)
     end
 end
 
+local CREW, HUNT_FOOD_LIMIT = 6, 21
+
 function M.wanted(n, opening_food)
-    local wood = math.max(0, math.min(opening_food and 2 or 6, (n - 7) // 2))
+    -- A hunt still needs six non-food workers. Until the town can
+    -- spare a crew alongside a full food shift, keep the usual split.
+    local help = opening_food and n >= HUNT_FOOD_LIMIT + CREW
+    local wood = math.max(0, math.min(help and 2 or 6, (n - 7) // 2))
     local iron = math.max(0, math.min(4, (n - 11) // 4))
     return {food = n - wood - iron, wood = wood, stone = 0, gold = 0, iron = iron}
 end
@@ -148,12 +153,10 @@ local function game_near_home(view, memory)
     return target
 end
 
-local CREW = 6
-
 function M.home(view, memory, ids, records, idle)
     scout(view, memory, idle)
     local plan = memory.spears
-    if #ids < 18 or #R.state(memory).lists.food >= 21 or view.time < (plan.next_hunt or 0) then return end
+    if #ids < 18 or #R.state(memory).lists.food >= HUNT_FOOD_LIMIT or view.time < (plan.next_hunt or 0) then return end
     plan.next_hunt = view.time + 20000
     local target = game_near_home(view, memory)
     if not target then return end
