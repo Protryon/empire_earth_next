@@ -103,6 +103,140 @@ Use a simulator built with `5220baf754` or newer. Preserve the
 `summary.csv`, traces and startup logs. The `ms` column ends on
 tower loss or the last sample, relative to the scheduled launch.
 
+## What the last ship should do
+
+The first tests exposed ships to return fire while repairs prolonged
+the fight. Withdrawing at 75%, 50% or 33% HP on the 64 repair cases
+gave 33, 38 and 34 tower kills and four, zero and six ship losses.
+We chose half health, then checked four more maps. Each run depends
+on the map geometry, depth, upgrades and repair work. These cases
+do not represent 128 independent maps.
+
+The [second table](results/classic_pace_shore_guns_crews.csv)
+contains three policies on each setup. `stay` can interrupt repairs
+but cannot pull a damaged ship back. `focus` can pull back but leaves
+the repair crew alone. `interrupt` has both options. We ran that
+policy twice on each setup and checked every field before retaining
+one row. `pulled` counts accepted moves under fire.
+
+| With repairs | Pairs | Towers destroyed | Ships sunk | Workers killed |
+| --- | ---: | ---: | ---: | ---: |
+| Development, focus → both | 64 | 24 → 38 | 10 → 0 | 41 → 61 |
+| Four more maps, focus → both | 64 | 11 → 29 | 8 → 4 | 30 → 53 |
+| Development, stay → both | 64 | 35 → 38 | 23 → 0 | 56 → 61 |
+| Four more maps, stay → both | 64 | 28 → 29 | 32 → 4 | 53 → 53 |
+
+With pulling back available, targeting a worker gained a tower
+in 34 cases, lost one in two and tied 92. Mean gain +0.25, median
+zero. With worker targeting available, pulling back gained a tower
+in seven cases, lost one in three and tied 118. Mean gain +0.031,
+median zero. Fewer ships sank in 46 cases and more in one.
+All 64 cases with no workers were unchanged by the targeting rule.
+Pulling back in those cases saved 20 ships, with 54 towers down
+either way.
+
+The defender has a reason to send one worker. Against both options,
+of 64 towers per crew size, 54 fell unstaffed, 38 with one worker
+and 29 with two. The second worker cost 40 extra civilian deaths
+across these tests. Crews started within two tiles. The experiment
+omits the danger of a long walk from a mine.
+
+Run the command above on `2e18c182ca` in separate directories for
+`--control focus` and `--control stay`, each with
+`--seeds 3534 3535 3537 3538 3541 3501 3506 3516`. The earlier
+192-fight table uses `613f26f4fa`. A full-game test caught an
+intermediate version saving a floating-point rally distance.
+Those runs were discarded. The corrected version saves integers.
+
+## Island development games
+
+[Per-seat results](results/classic_pace_shore_guns_screens.csv) at
+200 game minutes use the [four fishing maps](CLASSIC_ISLAND_FISHING.md#earlier-probes),
+including the game 9 lobby with Classic playing Blue. We changed
+all players together. The 11 seats interact and the maps were used
+for development. This screen checks the orders in live play.
+
+| Version | Missions | Ships assigned / sunk | Finished towers / foundations destroyed | Guarded stops | Landing reports / troops | Metal spent | Epoch sum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `0d14565edd` | 0 | 0 / 0 | 0 / 0 | 45 | 32 / 426 | 520,759 | 89 |
+| `613f26f4fa` | 14 | 35 / 17 | 0 / 0 | 43 | 30 / 384 | 488,739 | 85 |
+| `2e18c182ca` | 12 | 35 / 15 | 3 / 2 | 37 | 37 / 418 | 505,757 | 87 |
+| `9a3be5c0e4` | 12 | 37 / 20 | 2 / 1 | 42 | 35 / 445 | 503,281 | 87 |
+
+Count each crossing that requested fire support once, including
+its replacement ships. Attribute hits and kills by that detachment
+on designated targets until boarding resumes or the attempt ends,
+plus five seconds for projectiles. Sunk ships include other causes
+during the same exposure. Only the last two columns on landings
+in the CSV count all `army.cross landed` reports and troops. Of
+445 in the last run, just **one** was on a crossing that had called
+in the guns. The fleet has demonstrated it can destroy a blocker.
+It has yet to turn that into reliable follow-through. No escort
+ordered fire on an active repairer in these four games per version.
+
+One failed order was especially misleading. On the game 9 map
+a tower fell at 6,211,007 ms. After another 171 ms the coast report
+still named that tower and the next shot was refused. `9a3be5c0e4`
+gives a just-damaged target one fresh coast check in this case.
+The guns then engaged a second tower. The landing was still unsafe
+and the transports stayed out.
+
+Metal spent here is gold and iron deposited plus starting metal
+less stocks. Army strength at the cutoff fell from 44.66 million
+to 30.07 million in the final comparison. Enemy kills of land
+workers fell from 438 to 326 and fishing losses from 258 to 227.
+The small net change in troops landed masks very different games.
+Keep the ability to clear defended beaches, track its fleet cost
+and test transport allocation separately.
+
+## One transport per job
+
+An empty deck can already be booked. A transport can also change
+unit ID between selection and pickup when the player upgrades it.
+In `35a12d7afc`, [dispatch](../../data/ai/classic_lua/dispatch.lua)
+checks the current voyages of worker ferries, raiders and every
+army group. It resolves their IDs through `ai.unit` before offering
+an empty ship to anyone. The reservations come from the plans
+themselves, so two requests in the same update see each other.
+A raiding party on land must request fresh ships to come home.
+
+The [transport tests](../../tools/classic_ai/naval_transport_tests.lua)
+exercise these cases. For a live example on 67026, seat one
+sent a miner to gold patch 45 at 4,212,188 ms. Ship 16777611
+upgraded to 16777861. The army selected the same ship during
+boarding, the worker trip failed and ten of 16 soldiers reached
+their destination. With dispatch tracking that booking, the worker
+arrived at 4,404,050 ms. The army used 16777862 and 16777887 and
+landed all 16 at 4,538,456 ms, 24.6 game seconds earlier.
+
+We compared `9a3be5c0e4` with `35a12d7afc` on the same four maps.
+[Worker trips](results/classic_pace_transport_trips.csv) join
+`ferry.start` with `ferry.landed` or `ferry.aborted`. The ship
+column tracks the original hull across upgrades. Check every
+accepted load against the size of the reserved party and the
+first passenger. The earlier logs only establish a lower bound
+on conflicts. The revised `army.cross` and `sea.raid` records also
+list transport IDs at boarding and pickup. Release the reservation
+on a landing, return, cancellation or loss of the group.
+
+| Through minute 200 | Before | Shared dispatch |
+| --- | ---: | ---: |
+| Worker trips | 127 | 118 |
+| Landed / failed / in progress | 79 / 45 / 3 | 73 / 44 / 1 |
+| Overlapping loads detected | 3 | 0 |
+| Workers ashore / sent to gather | 252 / 229 | 250 / 230 |
+| Army troops ashore | 445 | 443 |
+
+All three conflicts were on 67026. The other three maps had
+the same worker journeys on both sides. The new logs also showed
+17 worker departures with an army or raid already using ships.
+None reused a reserved ship. The [seat totals](results/classic_pace_transport_screen.csv)
+show a small decline in metal spent (503,281 to 501,625) and a
+drop in land worker losses (326 to 314). These are development
+games. Keep the allocation fix and investigate failed embarkation
+and actual deposits separately. An accepted gather order says
+nothing about a crew surviving its first trip to the store.
+
 ## Independent match plan
 
 Freeze `0d14565edd` and `613f26f4fa` on the same profile-guided
