@@ -124,3 +124,48 @@ against `716ee7084c` on 66701–66716.
   [first commands](results/classic_pace_fleet_price_first.csv),
   [fish and food](results/classic_pace_fleet_price_catch.csv)
   and [matched follow-up](results/classic_pace_fleet_price_follow.csv)
+
+## Did the replacement reach the boats in time?
+
+We ran the final check of the Copper and Bronze rule (`bbdbbfe460`)
+against `716ee7084c` alone on Continental starts 66701–66716. As in
+the first panel we played both seats against an unchanged opponent
+and ran a control mirror. We kept the first iron settlement unchanged.
+
+The new policy finished 12–14 with six games open after five hours.
+There were two better maps, ten tied and four worse. Commands changed
+in 12 of 32 seats. Ten of those first differences involved a repair
+and two involved building. All twelve had logged a reason to protect
+wood for a warship. Only four logged a special purchase. All four
+filled existing requests for Copper frigates.
+
+| Changed seats at minute 90 | Control | Trial | Median paired change |
+| --- | ---: | ---: | ---: |
+| Fishing boats lost | 140 | 93 | −3.5 |
+| Boats working or available | 148 | 165 | +1.5 |
+| Fish delivered | 68,500 | 71,052 | +170 |
+| All food delivered | 329,476 | 337,111 | +327 |
+| Land workers | 1,973 | 2,050 | +4.5 |
+| Army | 604 | 604 | −5 |
+
+Use the first saved-wood log as the shared warning time in each
+pair. Count newly completed warships from that point. The same five
+towns launched a ship within five minutes in both versions. In the
+four special purchases the next ship arrived 2.1 seconds later, at
+the same time twice and 40.7 seconds later. Across all 12 changes
+the mean wait fell by 107 seconds and the median paired wait by
+6.2 seconds. One town accounts for nearly 13 minutes of the saving.
+
+The boat losses are worth following up. Eight of the twelve changed
+seats lost fewer boats, three lost more and one tied. The payment
+rule failed its immediate test of bringing help sooner. In a future
+test, track whether existing ships protect nearby boats and how long
+they spend away. Keep this extra wood reservation out of the default
+for now. The existing Stone order stays in place. This study did
+not test island policies.
+
+See the [first launches](results/classic_pace_fleet_price_alarms.csv),
+[boat snapshots](results/classic_pace_fleet_price_fish.csv),
+[command differences](results/classic_pace_fleet_price_changes.csv),
+[seats](results/classic_pace_fleet_price_alarm_cases.csv) and
+[map comparison](results/classic_pace_fleet_price_comparison.csv).
