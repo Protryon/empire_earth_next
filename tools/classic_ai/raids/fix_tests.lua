@@ -132,7 +132,7 @@ do
     local N = require("lib.navy")
     local ferry = require("classic_lua.ferry")
     N.landing_step = function() return "landed", {1} end
-    m.ferry = {trip={far=184, busy={[1]=true}}}
+    m.ferry = {trip={far=184, busy={[1]=true}, L={soldiers={1},state="unload"}}}
     ai.gather = function() error("sent a landed worker back to an unsafe mine") end
     ferry.step({time=3000}, m)
     assert(not m.ferry.trip and m.rm.lists.idle[1] == 1)
