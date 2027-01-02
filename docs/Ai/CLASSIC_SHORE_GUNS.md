@@ -268,6 +268,37 @@ python3 -IB tools/classic_ai/battles/upgrade_roster.py \
   --data "$DATA" --exe "$SIM" --out build/upgrade-roster
 ```
 
+## Late-game construction budget
+
+On the high-resource Small Islands map 68514, player one in
+`613f26f4fa` exceeded the two-million-instruction limit at
+15,221,168, 15,251,948, 15,282,728 and 17,062,868 ms. These were four
+failed updates in one match. The simulation reached its time limit.
+Keep the failure in the independent results.
+
+A diagnostic replay that logged `ai.used()` at each strategy and
+purchasing stage matched all 21,096 recorded ticks, including the
+four failures. The first three were 30.78 game seconds apart.
+On the first, the economy used about 726,000 instructions and
+military orders 457,000. Construction began at 1,765,000, then took
+another 227,000. Research hit the limit. On the fourth failure the
+search for a tower site itself crossed the limit.
+
+`eec7ffb534` checks the remaining budget in [the purchasing step](../../data/ai/classic_lua/purchasing.lua).
+Above 80% used, leave the construction queue due for the next
+update. Check again before planning walls and defer them above 85%.
+Emergency production and upgrades still run first. Research and
+maintenance can still use the remaining time. The engine limit stays
+at two million. [The test](../../tools/classic_ai/purchasing_tests.lua)
+exercises all three paths including a construction pass that uses
+enough budget to delay walls.
+
+Replaying the original matchup with only these two checks added to
+`613f26f4fa` reached 300 minutes without a Lua error. The first tick
+difference occurred at 13,426,466 ms, before the first failure.
+This is a separate regression run. It does not replace the original
+observation or prove that later decisions followed the same path.
+
 ## Independent match plan
 
 Freeze `0d14565edd` and `613f26f4fa` on the same profile-guided
