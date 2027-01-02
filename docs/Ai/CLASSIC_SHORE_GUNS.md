@@ -32,21 +32,29 @@ underway keeps its own return and diversion rules.
   ordinary naval groups. Transports, allied aid missions, dedicated escorts and
   wonder missions stay separate. These ships assemble on explored
   water. All can go immediately once together, or at least three
-  quarters after a minute. At 100 seconds an incomplete assembly
-  without that quorum cancels. The ships return to ordinary service
-  on cancellation or boarding.
+  quarters after a minute. The initial version cancelled after 100
+  seconds without that quorum. In `2e18c182ca` two thirds (at least
+  two ships) can commit after 100 seconds. A smaller group can keep
+  closing until it stops making progress for 35 seconds or the crossing
+  expires. Ships return to ordinary service on cancellation or boarding.
 * One ship can shoot a [visible active repairer](CLASSIC_NAVAL_COUNTERS.md#spotting-repairs)
   within its own range. An existing shot gets priority, then the
   quickest estimated kill. The last gun stays on the tower. A ship
   with a repair target is reassigned when the worker stops, changes
   buildings or leaves reach. A stale tower ID under fog allows a
   scouting approach on the same sea. Only a sighting supplies a new ID.
+* In the revised version a ship at or below half health that just
+  took a hit from the tower can move out of reach. This requires
+  at least one tile of range advantage, another ship in the group
+  and a tower with at least a fifth of its HP. Give the ship six
+  seconds to move. Leave the others in action.
 
 Use `army.shore` for the site check, `coast.fire` for the assigned
 hulls, `coast.ready` for the assembly, `coast.volley` for firing
 or scouting, `coast.seen` for health and `coast.resume` for a new
 boarding attempt. `coast.crew` records an accepted attack order.
-`coast.keep` records leaving an existing target in place. An order,
+`coast.keep` records leaving an existing target in place. `coast.pull`
+records a move under fire and `coast.stall` a failed assembly. An order,
 a hit, a tower lost and a transport reaching land are separate events.
 
 ## Controlled repair test
@@ -112,3 +120,9 @@ Track resource levels separately. Report wins, losses and games still
 open, epoch timing, productive spending, metal, worker losses and
 military exchange. Keep means and map medians separate. A tactical
 gain can coexist with a weak economy or a failed follow-up attack.
+
+Run a second set of the 32 substitutions on these same baselines
+with `2e18c182ca` to measure the revised assembly and withdrawal.
+Report both policy comparisons. The two sets reuse the same maps
+and opponents and are dependent. The earlier four-map screens with
+all seats switched together guide development only.
