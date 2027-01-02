@@ -1,0 +1,13 @@
+key,n,seed,size,kind,resource,duration,level,seat,reference,pol,old
+dock0342,2,67004,Small,small,high,145,Medium,0,,full0342/data/ai/classic_lua,
+tally0422,2,67004,Small,small,high,145,Medium,0,,islet0422/data/ai/classic_lua,
+trial67012,2,67012,Small,small,low,148,Medium,0,,full0342/data/ai/classic_lua,
+count0422,2,67012,Small,small,low,148,Medium,0,,islet0422/data/ai/classic_lua,
+trial67014,2,67014,Medium,small,high,152,Hard,0,,full0342/data/ai/classic_lua,
+audit0422,2,67014,Medium,small,high,152,Hard,0,,islet0422/data/ai/classic_lua,
+open67022,2,67022,Small,small,high,205,Medium,0,,full0342/data/ai/classic_lua,
+tend0422,2,67022,Small,small,high,205,Medium,0,,islet0422/data/ai/classic_lua,
+open67024,2,67024,Small,small,low,205,Medium,0,,full0342/data/ai/classic_lua,
+staff0422,2,67024,Small,small,low,205,Medium,0,,islet0422/data/ai/classic_lua,
+open67026,3,67026,Medium,small,high,205,Hard,0,,full0342/data/ai/classic_lua,
+post0422,3,67026,Medium,small,high,205,Hard,0,,islet0422/data/ai/classic_lua,

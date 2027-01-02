@@ -1,0 +1,176 @@
+block,arm,run,seed,player,group,start_ms,objective,start_units,joined,guns_added,last_survey,sea_threat,air_threat,patrols,alternate,salvo_reports,board_ms,ships,helicopters,sea_units,air_units,recall,result,end_ms,landed,route,roster,observed_lost,wiped_ms,casualties,killers,lost_60,lost_300,units_300,buildings_300
+development,previous,full0342,67001,p1,6,3605338,"96,107",3,0,0,,,,0,0,0,,0,0,0,0,,no_ships,3905659,0,,,,,,,,,,
+development,previous,full0342,67001,p3,5,3845050,"93,103",10,0,0,,,,0,0,0,,0,0,0,0,,no_ships,4145371,0,,,,,,,,,,
+development,previous,full0342,67001,p3,8,4746392,"93,103",6,0,0,,,,0,0,0,,0,0,0,0,,no_ships,5047010,0,,,,,,,,,,
+development,previous,full0342,67001,p1,17,5166368,"96,107",14,0,0,,,,0,0,0,,0,0,0,0,,no_ships,5466986,0,,,,,,,,,,
+development,previous,full0342,67001,p3,10,5585660,"93,103",5,0,0,,,,0,0,0,,0,0,0,0,,no_ships,5886278,0,,,,,,,,,,
+development,previous,full0342,67001,p1,19,6006662,"70,40",33,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6307280,0,,,,,,,,,,
+development,previous,full0342,67001,p3,13,6066854,"93,103",24,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6367472,0,,,,,,,,,,
+development,previous,full0342,67001,p1,23,6697160,"70,40",78,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6997778,0,,,,,,,,,,
+development,previous,full0342,67001,p3,17,6967682,"93,103",60,0,0,,,,0,0,0,7224182,2,0,22,0,,landed,7423226,22,sea,arrived,22,47025,20*inf06_pikeman 2*cav05_cataphract,20*arch04_chariot_archer 1*b_guard_tower_bronze 1*inf04_phalanx,22,22,13,0
+development,previous,full0342,67001,p1,25,7657496,"70,40",110,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7958114,0,,,,,,,,,,
+development,previous,full0342,67001,p3,22,7837730,"93,103",74,0,0,,,,0,0,0,7837730,2,0,16,0,,landed,8097308,15,sea,arrived,13,,6*inf05_barbarian 4*cav05_persian_cavalry 3*gun_spear06_balistae,8*inf04_phalanx 2*arch04_chariot_archer 2*cav05_cataphract 1*inf05_barbarian,3,13,15,1
+development,current,work67001,67001,p1,6,3605338,"96,107",3,0,0,,,,0,0,0,,0,0,0,0,,no_ships,3905659,0,,,,,,,,,,
+development,current,work67001,67001,p3,5,3845050,"93,103",10,0,0,,,,0,0,0,,0,0,0,0,,no_ships,4145371,0,,,,,,,,,,
+development,current,work67001,67001,p3,8,4746392,"93,103",6,0,0,,,,0,0,0,,0,0,0,0,,no_ships,5047010,0,,,,,,,,,,
+development,current,work67001,67001,p1,17,5166368,"96,107",14,0,0,,,,0,0,0,,0,0,0,0,,no_ships,5466986,0,,,,,,,,,,
+development,current,work67001,67001,p3,10,5585660,"93,103",5,0,0,,,,0,0,0,,0,0,0,0,,no_ships,5886278,0,,,,,,,,,,
+development,current,work67001,67001,p1,19,6006662,"70,40",33,0,0,,,,0,0,0,,0,0,0,0,,guarded,6261110,0,,,,,,,,,,
+development,current,work67001,67001,p3,13,6066854,"93,103",24,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6367472,0,,,,,,,,,,
+development,current,work67001,67001,p1,23,6876710,"70,40",70,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7177328,0,,,,,,,,,,
+development,current,work67001,67001,p3,17,6967682,"93,103",72,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7268300,0,,,,,,,,,,
+development,current,work67001,67001,p3,24,7767962,"93,103",58,0,0,,,,0,0,0,7860302,2,0,24,0,,landed,8012150,24,sea,arrived,16,,16*inf05_barbarian,14*b_guard_tower_middle 2*inf05_barbarian,4,16,10,2
+development,current,work67001,67001,p1,26,7777538,"70,40",57,0,0,,,,0,0,0,,0,0,0,0,,guarded,7777538,0,,,,,,,,,,
+development,current,work67001,67001,p1,30,8438282,"70,40",103,0,0,,,,0,0,0,,0,0,0,0,,guarded,8438282,0,,,,,,,,,,
+development,previous,edge0342,67003,p2,11,4625153,"43,55",27,0,0,,,,0,0,0,,0,0,0,0,,plan_no_shore,4755455,0,,,,,,,,,,
+development,previous,edge0342,67003,p1,11,5703992,"62,65",8,0,0,,,,0,0,0,,0,0,0,0,,guarded,5828138,0,,,,,,,,,,
+development,previous,edge0342,67003,p2,13,5945615,"46,52",10,0,0,,,,0,0,0,5945615,2,0,10,0,,landed,6114905,10,sea,arrived,10,37335,10*cav05_cataphract,5*cav05_cataphract 4*inf04_phalanx 1*cav04_bronze_spear_cavalry,10,10,1,0
+development,previous,edge0342,67003,p2,15,6486317,"21,53",31,0,0,,,,0,0,0,6536591,3,0,25,0,,landed,6698699,24,sea,arrived,24,97356,13*inf06_longsword 11*cav06_knight,7*cav04_bronze_spear_cavalry 5*cav05_cataphract 5*arch04_chariot_archer 4*arch05_composite_bow 3*inf04_phalanx,4,24,21,1
+development,previous,edge0342,67003,p1,15,6709472,"71,60",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,6759746,0,,,,,,,,,,
+development,previous,edge0342,67003,p1,19,7187588,"62,65",13,0,0,,,,0,0,0,,0,0,0,0,,guarded,7187588,0,,,,,,,,,,
+development,previous,edge0342,67003,p2,20,7326611,"16,53",20,0,0,,,,0,0,0,7326611,2,0,20,0,,landed,7432289,20,sea,arrived,20,66918,11*inf06_longsword 9*inf06_pikeman,8*cav06_knight 6*inf06_pikeman 5*b_guard_tower_middle 1*cav05_persian_cavalry,12,20,1,0
+development,previous,edge0342,67003,p2,20,7498979,"16,53",3,0,0,,,,0,0,0,7498979,1,0,1,0,,open,,0,sea,,,,,,,,,
+development,previous,edge0342,67003,p2,23,8196659,"17,53",15,0,0,,,,0,0,0,8196659,2,0,15,0,,landed,8466497,10,sea,arrived,10,220248,10*inf07_arquebus,6*b_guard_tower_middle 3*arch06_long_bow 1*inf07_arquebus,0,,,
+development,previous,edge0342,67003,p2,23,8653229,"55,32",5,0,0,,,,0,0,0,,0,0,0,0,,plan_same_island,8653229,0,,,,,,,,,,
+development,current,work67003,67003,p1,8,4566158,"62,65",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,4766228,0,,,,,,,,,,
+development,current,work67003,67003,p2,11,5044787,"43,55",11,0,0,,,,0,0,0,,0,0,0,0,,plan_no_shore,5145335,0,,,,,,,,,,
+development,current,work67003,67003,p1,11,5703992,"62,65",1,0,0,,,,0,0,0,,0,0,0,0,,guarded,5703992,0,,,,,,,,,,
+development,current,work67003,67003,p2,13,6005123,"43,55",3,0,0,,,,0,0,0,,0,0,0,0,,plan_no_shore,6005123,0,,,,,,,,,,
+development,current,work67003,67003,p1,14,6724862,"62,65",4,0,0,,,,0,0,0,,0,0,0,0,,guarded,6724862,0,,,,,,,,,,
+development,current,work67003,67003,p2,16,7025993,"16,53",10,0,0,,,,0,0,0,7064981,2,0,10,0,,landed,7169633,10,sea,arrived,10,31635,10*cav05_persian_cavalry,5*inf06_pikeman 3*arch06_long_bow 2*s06_middle_age_frigate,10,10,1,0
+development,current,work67003,67003,p1,18,7187588,"62,65",15,0,0,,,,0,0,0,,0,0,0,0,,guarded,7187588,0,,,,,,,,,,
+development,current,work67003,67003,p2,20,7572851,"16,53",17,0,0,,,,0,0,0,7572851,3,0,17,0,,landed,7714439,16,sea,arrived,16,56658,9*inf07_arquebus 7*cav05_persian_cavalry,7*inf06_pikeman 5*b_guard_tower_middle 2*arch06_long_bow 2*cav06_knight,16,16,0,0
+development,current,work67003,67003,p2,20,7766765,"16,53",3,0,0,,,,0,0,0,7766765,1,0,2,0,,open,,0,sea,,,,,,,,,
+development,current,work67003,67003,p1,22,8130482,"62,65",13,0,0,,,,0,0,0,,0,0,0,0,,guarded,8130482,0,,,,,,,,,,
+development,current,work67003,67003,p2,25,8592695,"17,53",20,0,0,,,,0,0,0,8592695,3,0,20,0,,open,,0,sea,,,,,,,,,
+development,previous,dock0342,67004,p1,8,3582865,"34,62",13,0,0,,,,0,0,0,,0,0,0,0,,no_ships,3883186,0,,,,,,,,,,
+development,previous,dock0342,67004,p1,14,4625666,"34,62",10,0,0,,,,0,0,0,,0,0,0,0,,no_ships,4926284,0,,,,,,,,,,
+development,previous,dock0342,67004,p2,8,4811885,"79,43",2,0,0,,,,0,0,0,,0,0,0,0,,guarded,4947317,0,,,,,,,,,,
+development,previous,dock0342,67004,p2,15,5510591,"79,43",6,0,0,,,,0,0,0,,0,0,0,0,,guarded,5525981,0,,,,,,,,,,
+development,previous,dock0342,67004,p1,18,5586002,"45,51",8,0,0,,,,0,0,0,5586002,2,0,8,0,,landed,5677316,8,sea,arrived,0,,,,0,0,0,1
+development,previous,dock0342,67004,p1,18,5988194,"47,61",8,0,0,,,,0,0,0,,0,0,0,0,,guarded,5988194,0,,,,,,,,,,
+development,previous,dock0342,67004,p2,19,6111827,"79,43",29,0,0,,,,0,0,0,,0,0,0,0,,guarded,6111827,0,,,,,,,,,,
+development,previous,dock0342,67004,p1,21,6187238,"45,51",19,0,0,,,,0,0,0,6282656,2,0,19,0,,landed,6444764,19,sea,arrived,9,,8*inf05_barbarian 1*arch05_composite_bow_flaming,9*b_guard_tower_bronze,0,9,0,4
+development,previous,dock0342,67004,p1,21,6555572,"26,61",17,0,0,,,,0,0,0,,0,0,0,0,,guarded,6555572,0,,,,,,,,,,
+development,previous,dock0342,67004,p2,23,7072163,"82,46",24,0,0,,,,0,0,0,,0,0,0,0,,guarded,7172711,0,,,,,,,,,,
+development,previous,dock0342,67004,p1,21,7155782,"38,83",10,0,0,,,,0,0,0,,0,0,0,0,,guarded,7155782,0,,,,,,,,,,
+development,previous,dock0342,67004,p1,26,7507700,"28,61",7,0,0,,,,0,0,0,,0,0,0,0,,guarded,7507700,0,,,,,,,,,,
+development,previous,dock0342,67004,p2,28,8032499,"64,17",25,0,0,,,,0,0,0,8032499,3,0,25,0,,landed,8325935,18,sea,arrived,18,49647,13*inf06_pikeman 5*arch05_cross_bow,10*arch06_cavalry_archer 5*inf05_barbarian 2*arch06_long_bow_flaming 1*inf06_pikeman,18,18,21,0
+development,previous,dock0342,67004,p1,29,8078156,"36,90",20,0,0,,,,0,0,0,,0,0,0,0,,plan_wrong_shore,8078156,0,,,,,,,,,,
+development,current,work67004,67004,p1,8,3582865,"34,62",13,0,0,,,,0,0,0,,0,0,0,0,,no_ships,3883186,0,,,,,,,,,,
+development,current,work67004,67004,p1,14,4625666,"51,59",9,0,0,,,,0,0,0,,0,0,0,0,,no_ships,4926284,0,,,,,,,,,,
+development,current,work67004,67004,p2,8,4762637,"79,43",2,0,0,,,,0,0,0,,0,0,0,0,,guarded,4762637,0,,,,,,,,,,
+development,current,work67004,67004,p2,13,5509565,"79,43",6,0,0,,,,0,0,0,,0,0,0,0,,guarded,5603957,0,,,,,,,,,,
+development,current,work67004,67004,p1,19,5586002,"42,82",8,0,0,,,,0,0,0,,0,0,0,0,,guarded,5771708,0,,,,,,,,,,
+development,current,work67004,67004,p2,17,5938433,"79,43",17,0,0,,,,0,0,0,,0,0,0,0,,guarded,5988707,0,,,,,,,,,,
+development,current,work67004,67004,p1,21,6606872,"45,51",4,0,0,,,,0,0,0,6606872,1,0,4,0,,landed,6657146,4,sea,arrived,4,90516,2*inf05_pilum 2*cav05_persian_cavalry,2*s05_byzantine_frigate 1*b_guard_tower_bronze 1*inf05_viking,1,4,1,0
+development,current,work67004,67004,p2,22,6951095,"89,41",15,0,0,,,,0,0,0,,0,0,0,0,,guarded,6951095,0,,,,,,,,,,
+development,current,work67004,67004,p1,25,7114742,"45,51",12,0,0,,,,0,0,0,7114742,1,0,12,0,,landed,7241966,12,sea,arrived,12,121695,12*inf05_viking,7*b_guard_tower_bronze 3*s05_byzantine_frigate 2*s05_byzantine_battleship_septrireme,3,12,0,0
+development,current,work67004,67004,p1,29,7958114,"45,51",12,0,0,,,,0,0,0,7958114,2,0,12,0,,landed,8114066,11,sea,arrived,2,,2*arch06_cavalry_archer,1*inf01_rock_thrower 1*b_guard_tower_bronze,0,2,17,2
+development,current,work67004,67004,p2,24,8312597,"100,55",12,0,0,,,,0,0,0,8312597,2,0,12,0,,landed,8493173,8,sea,arrived,3,,3*cav05_cataphract,2*b_guard_tower_middle 1*s06_middle_age_frigate,0,,,
+development,current,work67004,67004,p2,20,8405963,"46,53",40,0,0,,,,0,0,0,,0,0,0,0,,open,,0,,,,,,,,,,
+development,previous,mouth0342,67006,p2,16,5796845,"85,30",12,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6097463,0,,,,,,,,,,
+development,previous,mouth0342,67006,p2,20,6547877,"88,82",48,0,0,,,,0,0,0,,0,0,0,0,,guarded,6547877,0,,,,,,,,,,
+development,current,work67006,67006,p2,14,4867289,"72,53",31,0,0,,,,0,0,0,,0,0,0,0,,guarded,4967837,0,,,,,,,,,,
+development,current,work67006,67006,p2,16,5707583,"85,30",25,0,0,,,,0,0,0,,0,0,0,0,,guarded,5707583,0,,,,,,,,,,
+development,current,work67006,67006,p1,16,6006662,"29,86",19,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6307280,0,,,,,,,,,,
+development,current,work67006,67006,p2,20,6547877,"85,30",33,0,0,,,,0,0,0,,0,0,0,0,,guarded,6598151,0,,,,,,,,,,
+development,previous,flat0342,67007,p2,7,3904127,"38,81",2,0,0,,,,0,0,0,3954180,1,0,2,0,,aborted_no_ships,3971546,0,sea,,,,,,,,,
+development,previous,flat0342,67007,p1,7,4450220,"67,33",6,0,0,,,,0,0,0,,0,0,0,0,,guarded,4500494,0,,,,,,,,,,
+development,previous,flat0342,67007,p2,9,4710311,"38,81",12,0,0,,,,0,0,0,4810859,2,0,12,0,,landed,4930901,12,sea,arrived,12,34029,4*cav03_horseman 4*inf04_phalanx 4*arch03_simple_bowman,8*inf04_phalanx 2*b_guard_tower_bronze 2*arch03_simple_bowman_flaming,12,12,0,0
+development,previous,flat0342,67007,p1,11,5248448,"67,33",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,5248448,0,,,,,,,,,,
+development,previous,flat0342,67007,p2,11,5765039,"34,83",3,0,0,,,,0,0,0,,0,0,0,0,,guarded,5765039,0,,,,,,,,,,
+development,previous,flat0342,67007,p1,14,5951258,"67,33",18,0,0,,,,0,0,0,,0,0,0,0,,guarded,6001532,0,,,,,,,,,,
+development,previous,flat0342,67007,p2,14,6361145,"34,83",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,6361145,0,,,,,,,,,,
+development,current,work67007,67007,p2,7,3904127,"38,81",2,0,0,,,,0,0,0,3954180,1,0,2,0,,aborted_no_ships,3971546,0,sea,,,,,,,,,
+development,current,work67007,67007,p1,7,4450220,"67,33",6,0,0,,,,0,0,0,,0,0,0,0,,guarded,4500494,0,,,,,,,,,,
+development,current,work67007,67007,p2,9,4717493,"38,81",12,0,0,,,,0,0,0,4892939,2,0,12,0,,landed,5022215,12,sea,arrived,12,20577,4*inf04_phalanx 4*cav03_horseman 4*arch03_simple_bowman,7*inf04_phalanx 3*arch03_simple_bowman_flaming 2*arch04_chariot_archer,12,12,1,0
+development,current,work67007,67007,p1,11,5350022,"67,33",11,0,0,,,,0,0,0,,0,0,0,0,,guarded,5400296,0,,,,,,,,,,
+development,current,work67007,67007,p1,14,6352424,"48,61",5,0,0,,,,0,0,0,6352424,1,0,5,0,,landed,6510428,5,sea,arrived,5,85215,3*inf05_pilum 1*cav04_bronze_spear_cavalry 1*cav05_cataphract,5*b_guard_tower_bronze,1,,,
+development,current,work67007,67007,p1,14,6548390,"67,33",5,0,0,,,,0,0,0,,0,0,0,0,,guarded,6548390,0,,,,,,,,,,
+fresh,previous,trial67011,67011,p2,10,4227065,"38,43",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,4403537,0,,,,,,,,,,
+fresh,previous,trial67011,67011,p2,14,5224337,"43,72",15,0,0,,,,0,0,0,,0,0,0,0,,guarded,5224337,0,,,,,,,,,,
+fresh,previous,trial67011,67011,p1,11,5439284,"77,37",12,0,0,,,,0,0,0,5563430,2,0,12,0,,landed,5672186,12,sea,arrived,12,48393,12*arch05_composite_bow,7*b_guard_tower_bronze 5*s05_byzantine_frigate,12,12,0,0
+fresh,previous,trial67011,67011,p2,16,6125165,"43,72",19,0,0,,,,0,0,0,,0,0,0,0,,guarded,6180569,0,,,,,,,,,,
+fresh,previous,trial67011,67011,p1,13,6186212,"84,28",13,0,0,,,,0,0,0,,0,0,0,0,,guarded,6186212,0,,,,,,,,,,
+fresh,previous,trial67011,67011,p2,20,7025993,"43,72",57,0,0,,,,0,0,0,,0,0,0,0,,guarded,7025993,0,,,,,,,,,,
+fresh,previous,trial67011,67011,p1,18,7446140,"85,84",3,0,0,,,,0,0,0,,0,0,0,0,,guarded,7446140,0,,,,,,,,,,
+fresh,previous,trial67011,67011,p1,21,7986842,"85,84",18,0,0,,,,0,0,0,,0,0,0,0,,guarded,7986842,0,,,,,,,,,,
+fresh,previous,trial67011,67011,p2,23,8076617,"35,81",77,0,0,,,,0,0,0,,0,0,0,0,,plan_no_shore,8076617,0,,,,,,,,,,
+fresh,current,work67011,67011,p2,10,4227065,"38,43",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,4403537,0,,,,,,,,,,
+fresh,current,work67011,67011,p2,14,5249987,"43,72",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,5249987,0,,,,,,,,,,
+fresh,current,work67011,67011,p1,11,5449544,"74,68",12,0,0,,,,0,0,0,5620886,2,0,12,0,,aborted_no_ships,5698862,0,sea,,,,,,,,,
+fresh,current,work67011,67011,p1,14,6557624,"74,68",12,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6858242,0,,,,,,,,,,
+fresh,current,work67011,67011,p2,16,6564293,"43,72",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,6564293,0,,,,,,,,,,
+fresh,current,work67011,67011,p2,18,7146035,"43,72",53,0,0,,,,0,0,0,,0,0,0,0,,guarded,7146035,0,,,,,,,,,,
+fresh,current,work67011,67011,p1,21,7926308,"72,60",18,0,0,,,,0,0,0,7926308,2,0,18,0,,landed,8156132,17,sea,arrived,17,103455,17*inf07_arquebus,8*b_guard_tower_middle 6*inf07_arquebus 2*cav07_carabineers_gun 1*s07_renaissance_battleship_galleon,6,17,1,1
+fresh,current,work67011,67011,p2,21,8060201,"43,72",14,0,0,,,,0,0,0,,0,0,0,0,,guarded,8060201,0,,,,,,,,,,
+fresh,previous,trial67012,67012,p2,14,5464421,"63,26",3,0,0,,,,0,0,0,,0,0,0,0,,guarded,5464421,0,,,,,,,,,,
+fresh,previous,trial67012,67012,p2,16,5918939,"63,26",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,5918939,0,,,,,,,,,,
+fresh,previous,trial67012,67012,p1,14,6384230,"43,51",16,0,0,,,,0,0,0,6384230,3,0,16,0,too_few_aboard,returned,6567884,0,sea,,,,,,,,,
+fresh,previous,trial67012,67012,p2,22,6845417,"63,26",18,0,0,,,,0,0,0,,0,0,0,0,,guarded,6845417,0,,,,,,,,,,
+fresh,previous,trial67012,67012,p1,20,7237862,"56,57",16,0,0,,,,0,0,0,7237862,3,0,16,0,too_few_aboard,returned,7421516,0,sea,,,,,,,,,
+fresh,previous,trial67012,67012,p2,25,7819091,"63,26",25,0,0,,,,0,0,0,,0,0,0,0,,guarded,7820117,0,,,,,,,,,,
+fresh,previous,trial67012,67012,p1,23,8258732,"63,98",29,0,0,,,,0,0,0,,0,0,0,0,,plan_no_shore,8258732,0,,,,,,,,,,
+fresh,previous,trial67012,67012,p2,27,8646047,"63,26",49,0,0,,,,0,0,0,,0,0,0,0,,guarded,8646047,0,,,,,,,,,,
+fresh,current,work67012,67012,p2,16,6304715,"43,53",7,0,0,,,,0,0,0,6304715,1,0,7,0,,aborted_no_ships,6584813,0,sea,,,,,,,,,
+fresh,current,work67012,67012,p1,15,6876710,"36,80",10,0,0,,,,0,0,0,,0,0,0,0,,guarded,6926984,0,,,,,,,,,,
+fresh,current,work67012,67012,p2,19,6905951,"43,53",15,0,0,,,,0,0,0,6905951,2,0,15,0,,landed,7059851,15,sea,arrived,15,122721,12*inf05_barbarian 3*arch05_cross_bow,9*cav05_persian_cavalry 5*b_guard_tower_middle 1*inf05_barbarian,9,15,8,0
+fresh,current,work67012,67012,p1,19,7417412,"36,80",16,0,0,,,,0,0,0,,0,0,0,0,,guarded,7417412,0,,,,,,,,,,
+fresh,current,work67012,67012,p2,23,7926821,"59,28",28,0,0,,,,0,0,0,7927847,3,0,28,0,,landed,8231543,16,sea,arrived,16,30381,9*inf05_viking 6*cav05_cataphract 1*arch05_cross_bow,5*b_guard_tower_middle 5*cav05_cataphract 3*inf06_pikeman 2*inf05_barbarian 1*cav05_persian_cavalry,16,16,2,0
+fresh,current,work67012,67012,p1,22,8347994,"36,80",32,0,0,,,,0,0,0,,0,0,0,0,,guarded,8347994,0,,,,,,,,,,
+fresh,previous,trial67013,67013,p3,13,5225534,"106,99",30,0,0,,,,0,0,0,,0,0,0,0,,no_ships,5526152,0,,,,,,,,,,
+fresh,previous,trial67013,67013,p2,16,5855156,"104,79",74,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6155774,0,,,,,,,,,,
+fresh,previous,trial67013,67013,p1,14,6074378,"99,64",30,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6374996,0,,,,,,,,,,
+fresh,previous,trial67013,67013,p3,15,6188948,"60,113",55,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6489566,0,,,,,,,,,,
+fresh,previous,trial67013,67013,p2,19,6695450,"104,79",103,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6996068,0,,,,,,,,,,
+fresh,previous,trial67013,67013,p3,20,6856874,"65,54",73,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7157492,0,,,,,,,,,,
+fresh,previous,trial67013,67013,p1,23,7025480,"99,64",36,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7326098,0,,,,,,,,,,
+fresh,previous,trial67013,67013,p2,24,7326440,"104,79",12,0,0,,,,0,0,0,7326440,2,0,12,0,,landed,7556264,12,sea,arrived,12,259065,12*cav07_royal_cuirassier_sword,9*b_guard_tower_middle 3*cav05_cataphract,1,12,0,4
+fresh,previous,trial67013,67013,p3,22,7747442,"65,54",12,0,0,,,,0,0,0,7819262,2,0,12,0,,landed,7910576,12,sea,arrived,0,,,,0,0,0,0
+fresh,previous,trial67013,67013,p1,27,7776512,"99,64",88,0,0,,,,0,0,0,7946828,2,0,17,0,,landed,8152028,17,sea,arrived,17,104766,10*inf05_viking 5*cav05_persian_cavalry 2*cav07_royal_cuirassier_sword,9*b_guard_tower_middle 7*inf06_pikeman 1*inf05_pilum,6,17,4,0
+fresh,previous,trial67013,67013,p3,23,8648270,"65,54",16,0,0,,,,0,0,0,8648270,2,0,16,0,,landed,8753948,16,sea,arrived,0,,,,0,0,0,1
+fresh,previous,trial67013,67013,p1,30,8797382,"97,61",86,0,0,,,,0,0,0,8834318,2,0,24,0,,landed,9004634,23,sea,arrived,23,92112,23*inf05_viking,11*b_guard_tower_middle 7*cav07_royal_cuirassier_sword 2*inf06_pikeman 2*inf05_pilum 1*s07_renaissance_galleon,14,23,1,0
+fresh,previous,trial67013,67013,p2,27,8826452,"109,75",5,0,0,,,,0,0,0,8826452,1,0,5,0,,landed,8924948,5,sea,arrived,5,297255,5*inf08_musketeer,3*b_guard_tower_middle 2*cav07_royal_cuirassier_sword,0,5,1,1
+fresh,previous,trial67013,67013,p2,32,9128096,"109,75",6,0,0,,,,0,0,0,9128096,1,0,6,0,,landed,9221462,6,sea,arrived,3,,3*inf08_musketeer,2*cav07_royal_cuirassier_sword 1*b_guard_tower_imperial,0,3,0,1
+fresh,current,work67013,67013,p3,13,5225534,"106,99",30,0,0,,,,0,0,0,,0,0,0,0,,no_ships,5526152,0,,,,,,,,,,
+fresh,current,work67013,67013,p2,16,5855156,"104,79",78,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6155774,0,,,,,,,,,,
+fresh,current,work67013,67013,p3,15,6207416,"106,99",57,0,0,,,,0,0,0,,0,0,0,0,,no_ships,6508034,0,,,,,,,,,,
+fresh,current,work67013,67013,p3,21,6846614,"106,99",70,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7147232,0,,,,,,,,,,
+fresh,current,work67013,67013,p2,22,6876026,"104,79",96,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7176644,0,,,,,,,,,,
+fresh,current,work67013,67013,p1,19,7025480,"91,72",24,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7326098,0,,,,,,,,,,
+fresh,current,work67013,67013,p2,25,7716320,"104,79",99,0,0,,,,0,0,0,7986158,3,0,22,0,,landed,8091836,22,sea,arrived,22,89262,13*arch06_cavalry_archer 8*inf05_barbarian 1*arch04_elephant_archer,9*cav05_cataphract 6*inf05_pilum 4*cav05_persian_cavalry 3*arch06_cavalry_archer,8,22,4,1
+fresh,current,work67013,67013,p1,23,7865774,"101,52",30,0,0,,,,0,0,0,,0,0,0,0,,no_ships,8166392,0,,,,,,,,,,
+fresh,current,work67013,67013,p3,26,8072684,"106,99",44,0,0,,,,0,0,0,,0,0,0,0,,guarded,8122958,0,,,,,,,,,,
+fresh,current,work67013,67013,p2,31,8671526,"109,72",73,0,0,,,,0,0,0,8952650,2,0,24,0,,landed,9040886,24,sea,arrived,24,48108,20*inf05_barbarian 3*cav07_royal_cuirassier_sword 1*cav07_carabineers_gun,11*inf07_arquebus 10*inf05_pilum 1*b_guard_tower_middle 1*cav05_persian_cavalry 1*arch06_cavalry_archer,24,24,0,0
+fresh,current,work67013,67013,p1,29,8796356,"101,52",63,0,0,,,,0,0,0,8899982,2,0,25,0,,landed,9123650,24,sea,arrived,24,69882,15*arch05_cross_bow 6*inf08_musketeer 3*cav05_persian_cavalry,9*inf07_arquebus 6*s08_imperial_battleship 4*b_guard_tower_middle 3*cav05_persian_cavalry 2*inf05_pilum,17,24,21,0
+fresh,current,work67013,67013,p3,33,8905796,"106,99",18,0,0,,,,0,0,0,,0,0,0,0,,guarded,8905796,0,,,,,,,,,,
+fresh,current,work67013,67013,p2,34,9487196,"109,72",57,0,0,,,,0,0,0,9487196,3,0,40,0,,open,,0,sea,,,,,,,,,
+fresh,current,work67013,67013,p1,35,9577142,"101,52",36,0,0,,,,0,0,0,,0,0,0,0,,open,,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p1,9,4261436,"43,85",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,4338386,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p2,7,4505111,"97,51",9,0,0,,,,0,0,0,,0,0,0,0,,guarded,4585139,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p2,9,4985279,"97,51",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,4985279,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p1,14,4985792,"43,85",16,0,0,,,,0,0,0,,0,0,0,0,,guarded,4994000,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p1,16,5855840,"54,100",25,0,0,,,,0,0,0,,0,0,0,0,,guarded,5855840,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p2,14,6259571,"97,51",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,6259571,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p1,18,6756668,"54,100",50,0,0,,,,0,0,0,,0,0,0,0,,guarded,6756668,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p2,23,6770519,"78,85",52,0,0,,,,0,0,0,6820793,2,0,22,0,,landed,6939809,22,sea,arrived,3,,2*inf05_viking 1*cav05_cataphract,2*cav05_persian_cavalry 1*inf06_longsword,0,3,6,0
+fresh,previous,trial67014,67014,p1,26,7627742,"73,78",23,0,0,,,,0,0,0,7627742,3,0,23,0,,landed,7820630,20,sea,arrived,18,,10*inf06_longsword 8*cav05_cataphract,15*b_guard_tower_bronze 2*s05_byzantine_battleship_septrireme 1*inf05_pilum,3,18,19,2
+fresh,previous,trial67014,67014,p2,30,7671347,"97,51",20,0,0,,,,0,0,0,,0,0,0,0,,guarded,7671347,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p2,35,8572175,"97,51",42,0,0,,,,0,0,0,,0,0,0,0,,guarded,8572175,0,,,,,,,,,,
+fresh,previous,trial67014,67014,p1,29,8834318,"79,87",25,0,0,,,,0,0,0,8834318,3,0,25,0,,landed,9049778,24,sea,arrived,0,,,,0,,,
+fresh,previous,trial67014,67014,p1,31,8887670,"73,78",2,0,0,,,,0,0,0,8937944,1,0,2,0,,landed,9000530,2,sea,arrived,0,,,,0,,,
+fresh,previous,trial67014,67014,p1,31,9007712,"73,81",2,0,0,,,,0,0,0,,0,0,0,0,,plan_same_island,9049778,0,,,,,,,,,,
+fresh,current,work67014,67014,p1,9,4261436,"43,85",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,4343516,0,,,,,,,,,,
+fresh,current,work67014,67014,p2,7,4505111,"97,51",9,0,0,,,,0,0,0,,0,0,0,0,,guarded,4585139,0,,,,,,,,,,
+fresh,current,work67014,67014,p1,14,5234084,"45,86",12,0,0,,,,0,0,0,,0,0,0,0,,guarded,5234084,0,,,,,,,,,,
+fresh,current,work67014,67014,p2,9,5404913,"113,63",11,0,0,,,,0,0,0,5404913,1,0,11,0,,aborted_no_ships,5562917,0,sea,,,,,,,,,
+fresh,current,work67014,67014,p2,13,6185699,"113,63",2,0,0,,,,0,0,0,6256493,1,0,2,0,,landed,6436043,2,sea,arrived,2,12084,2*inf05_pilum,2*arch06_cavalry_archer,2,2,0,0
+fresh,current,work67014,67014,p2,19,6546851,"113,63",18,0,0,,,,0,0,0,6597125,2,0,18,0,,aborted_no_ships,6812585,0,sea,,,,,,,,,
+fresh,current,work67014,67014,p1,22,6756668,"45,86",55,0,0,,,,0,0,0,,0,0,0,0,,guarded,6806942,0,,,,,,,,,,
+fresh,current,work67014,67014,p2,22,7387145,"113,63",39,0,0,,,,0,0,0,,0,0,0,0,,no_ships,7687763,0,,,,,,,,,,
+fresh,current,work67014,67014,p1,25,7657496,"45,86",37,0,0,,,,0,0,0,,0,0,0,0,,guarded,7657496,0,,,,,,,,,,
+fresh,current,work67014,67014,p2,24,8227439,"113,63",40,0,0,,,,0,0,0,8286947,2,0,22,0,,aborted_no_ships,8436743,0,sea,,,,,,,,,
+fresh,current,work67014,67014,p1,29,8558324,"45,86",60,0,0,,,,0,0,0,,0,0,0,0,,guarded,8658872,0,,,,,,,,,,
+fresh,current,work67014,67014,p1,12,9053882,"73,68",10,0,0,,,,0,0,0,9053882,1,0,10,0,,open,,0,sea,,,,,,,,,
+fresh,current,work67014,67014,p2,27,9108773,"113,63",44,0,0,,,,0,0,0,,0,0,0,0,,open,,0,,,,,,,,,,

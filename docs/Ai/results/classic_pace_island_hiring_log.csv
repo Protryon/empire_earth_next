@@ -1,0 +1,521 @@
+block,arm,run,seed,seat,ms,event
+development,previous,full0342,67001,1,3605338,"army.cross id=6 start units=3 to=96,107"
+development,previous,full0342,67001,3,3845050,"army.cross id=5 start units=10 to=93,103"
+development,previous,full0342,67001,1,3905659,army.cross id=6 end=no_ships
+development,previous,full0342,67001,3,4145371,army.cross id=5 end=no_ships
+development,previous,full0342,67001,3,4746392,"army.cross id=8 start units=6 to=93,103"
+development,previous,full0342,67001,3,5047010,army.cross id=8 end=no_ships
+development,previous,full0342,67001,1,5166368,"army.cross id=17 start units=14 to=96,107"
+development,previous,full0342,67001,1,5466986,army.cross id=17 end=no_ships
+development,previous,full0342,67001,3,5585660,"army.cross id=10 start units=5 to=93,103"
+development,previous,full0342,67001,3,5886278,army.cross id=10 end=no_ships
+development,previous,full0342,67001,1,6006662,"army.cross id=19 start units=33 to=70,40"
+development,previous,full0342,67001,3,6066854,"army.cross id=13 start units=24 to=93,103"
+development,previous,full0342,67001,1,6139016,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=107
+development,previous,full0342,67001,1,6268292,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=118
+development,previous,full0342,67001,1,6307280,army.cross id=19 end=no_ships
+development,previous,full0342,67001,3,6367472,army.cross id=13 end=no_ships
+development,previous,full0342,67001,1,6697160,"army.cross id=23 start units=78 to=70,40"
+development,previous,full0342,67001,3,6967682,"army.cross id=17 start units=60 to=93,103"
+development,previous,full0342,67001,1,6997778,army.cross id=23 end=no_ships
+development,previous,full0342,67001,3,7108244,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=114
+development,previous,full0342,67001,3,7173908,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=116
+development,previous,full0342,67001,3,7224182,"army.cross id=17 board ships=2 units=22 screen=0 islands=6,10 beach=61,105"
+development,previous,full0342,67001,3,7423226,army.cross id=17 landed n=22 screen=0
+development,previous,full0342,67001,1,7657496,"army.cross id=25 start units=110 to=70,40"
+development,previous,full0342,67001,3,7837730,"army.cross id=22 start units=74 to=93,103"
+development,previous,full0342,67001,3,7837730,"army.cross id=22 board ships=2 units=16 screen=0 islands=6,10 beach=60,102"
+development,previous,full0342,67001,1,7958114,army.cross id=25 end=no_ships
+development,previous,full0342,67001,3,8097308,army.cross id=22 landed n=15 screen=0
+development,current,work67001,67001,1,3605338,"army.cross id=6 start units=3 to=96,107"
+development,current,work67001,67001,3,3845050,"army.cross id=5 start units=10 to=93,103"
+development,current,work67001,67001,1,3905659,army.cross id=6 end=no_ships
+development,current,work67001,67001,3,4145371,army.cross id=5 end=no_ships
+development,current,work67001,67001,3,4746392,"army.cross id=8 start units=6 to=93,103"
+development,current,work67001,67001,3,5047010,army.cross id=8 end=no_ships
+development,current,work67001,67001,1,5166368,"army.cross id=17 start units=14 to=96,107"
+development,current,work67001,67001,1,5466986,army.cross id=17 end=no_ships
+development,current,work67001,67001,3,5585660,"army.cross id=10 start units=5 to=93,103"
+development,current,work67001,67001,3,5886278,army.cross id=10 end=no_ships
+development,current,work67001,67001,1,6006662,"army.cross id=19 start units=33 to=70,40"
+development,current,work67001,67001,3,6066854,"army.cross id=13 start units=24 to=93,103"
+development,current,work67001,67001,1,6145172,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=107
+development,current,work67001,67001,1,6210836,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=111
+development,current,work67001,67001,1,6261110,army.cross id=19 end=guarded
+development,current,work67001,67001,3,6367472,army.cross id=13 end=no_ships
+development,current,work67001,67001,1,6876710,"army.cross id=23 start units=70 to=70,40"
+development,current,work67001,67001,3,6967682,"army.cross id=17 start units=72 to=93,103"
+development,current,work67001,67001,1,7177328,army.cross id=23 end=no_ships
+development,current,work67001,67001,3,7268300,army.cross id=17 end=no_ships
+development,current,work67001,67001,3,7767962,"army.cross id=24 start units=58 to=93,103"
+development,current,work67001,67001,1,7777538,"army.cross id=26 start units=57 to=70,40"
+development,current,work67001,67001,1,7777538,army.cross id=26 end=guarded
+development,current,work67001,67001,3,7810028,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=141
+development,current,work67001,67001,3,7860302,"army.cross id=24 board ships=2 units=24 screen=0 islands=6,10 beach=61,105"
+development,current,work67001,67001,3,8012150,army.cross id=24 landed n=24 screen=0
+development,current,work67001,67001,1,8438282,"army.cross id=30 start units=103 to=70,40"
+development,current,work67001,67001,1,8438282,army.cross id=30 end=guarded
+development,previous,edge0342,67003,2,4625153,"army.cross id=11 start units=27 to=43,55"
+development,previous,edge0342,67003,2,4625153,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=47
+development,previous,edge0342,67003,2,4705181,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=48
+development,previous,edge0342,67003,2,4755455,army.cross id=11 end=plan_no_shore
+development,previous,edge0342,67003,1,5703992,"army.cross id=11 start units=8 to=62,65"
+development,previous,edge0342,67003,1,5703992,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=66
+development,previous,edge0342,67003,1,5828138,army.cross id=11 end=guarded
+development,previous,edge0342,67003,2,5945615,"army.cross id=13 start units=10 to=46,52"
+development,previous,edge0342,67003,2,5945615,"army.cross id=13 board ships=2 units=10 screen=0 islands=3,5 beach=54,44"
+development,previous,edge0342,67003,2,6114905,army.cross id=13 landed n=10 screen=0
+development,previous,edge0342,67003,2,6486317,"army.cross id=15 start units=31 to=21,53"
+development,previous,edge0342,67003,2,6486317,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=81
+development,previous,edge0342,67003,2,6536591,"army.cross id=15 board ships=3 units=25 screen=0 islands=3,5 beach=33,64"
+development,previous,edge0342,67003,2,6698699,army.cross id=15 landed n=24 screen=0
+development,previous,edge0342,67003,1,6709472,"army.cross id=15 start units=12 to=71,60"
+development,previous,edge0342,67003,1,6709472,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=68
+development,previous,edge0342,67003,1,6759746,army.cross id=15 end=guarded
+development,previous,edge0342,67003,1,7187588,"army.cross id=19 start units=13 to=62,65"
+development,previous,edge0342,67003,1,7187588,army.cross id=19 end=guarded
+development,previous,edge0342,67003,2,7326611,"army.cross id=20 start units=20 to=16,53"
+development,previous,edge0342,67003,2,7326611,"army.cross id=20 board ships=2 units=20 screen=0 islands=3,5 beach=33,64"
+development,previous,edge0342,67003,2,7432289,army.cross id=20 landed n=20 screen=0
+development,previous,edge0342,67003,2,7498979,"army.cross id=20 start units=3 to=16,53"
+development,previous,edge0342,67003,2,7498979,"army.cross id=20 board ships=1 units=1 screen=0 islands=0,5 beach=33,64"
+development,previous,edge0342,67003,2,7844741,"sea.raid landed n=21 at=55,45"
+development,previous,edge0342,67003,2,8196659,"army.cross id=23 start units=15 to=17,53"
+development,previous,edge0342,67003,2,8196659,"army.cross id=23 board ships=2 units=15 screen=0 islands=3,5 beach=33,64"
+development,previous,edge0342,67003,2,8466497,army.cross id=23 landed n=10 screen=0
+development,previous,edge0342,67003,2,8653229,"army.cross id=23 start units=5 to=55,32"
+development,previous,edge0342,67003,2,8653229,army.cross id=23 end=plan_same_island
+development,current,work67003,67003,1,4566158,"army.cross id=8 start units=12 to=62,65"
+development,current,work67003,67003,1,4650290,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=62
+development,current,work67003,67003,1,4715954,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=62
+development,current,work67003,67003,1,4766228,army.cross id=8 end=guarded
+development,current,work67003,67003,2,5044787,"army.cross id=11 start units=11 to=43,55"
+development,current,work67003,67003,2,5044787,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=60
+development,current,work67003,67003,2,5095061,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=62
+development,current,work67003,67003,2,5145335,army.cross id=11 end=plan_no_shore
+development,current,work67003,67003,1,5703992,"army.cross id=11 start units=1 to=62,65"
+development,current,work67003,67003,1,5703992,army.cross id=11 end=guarded
+development,current,work67003,67003,2,6005123,"army.cross id=13 start units=3 to=43,55"
+development,current,work67003,67003,2,6005123,army.cross id=13 end=plan_no_shore
+development,current,work67003,67003,2,6431939,"sea.raid landed n=23 at=55,45"
+development,current,work67003,67003,1,6724862,"army.cross id=14 start units=4 to=62,65"
+development,current,work67003,67003,1,6724862,army.cross id=14 end=guarded
+development,current,work67003,67003,2,7025993,"army.cross id=16 start units=10 to=16,53"
+development,current,work67003,67003,2,7025993,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=74
+development,current,work67003,67003,2,7063955,"sea.raid landed n=19 at=57,48"
+development,current,work67003,67003,2,7064981,"army.cross id=16 board ships=2 units=10 screen=0 islands=3,5 beach=33,64"
+development,current,work67003,67003,2,7169633,army.cross id=16 landed n=10 screen=0
+development,current,work67003,67003,1,7187588,"army.cross id=18 start units=15 to=62,65"
+development,current,work67003,67003,1,7187588,army.cross id=18 end=guarded
+development,current,work67003,67003,2,7432289,"sea.raid landed n=14 at=57,47"
+development,current,work67003,67003,2,7572851,"army.cross id=20 start units=17 to=16,53"
+development,current,work67003,67003,2,7572851,"army.cross id=20 board ships=3 units=17 screen=0 islands=3,5 beach=33,64"
+development,current,work67003,67003,2,7714439,army.cross id=20 landed n=16 screen=0
+development,current,work67003,67003,2,7766765,"army.cross id=20 start units=3 to=16,53"
+development,current,work67003,67003,2,7766765,"army.cross id=20 board ships=1 units=2 screen=0 islands=0,5 beach=33,64"
+development,current,work67003,67003,2,7792415,"sea.raid landed n=9 at=57,47"
+development,current,work67003,67003,2,8045837,"sea.raid landed n=12 at=57,34"
+development,current,work67003,67003,1,8130482,"army.cross id=22 start units=13 to=62,65"
+development,current,work67003,67003,1,8130482,army.cross id=22 end=guarded
+development,current,work67003,67003,2,8592695,"army.cross id=25 start units=20 to=17,53"
+development,current,work67003,67003,2,8592695,"army.cross id=25 board ships=3 units=20 screen=0 islands=3,5 beach=33,64"
+development,previous,dock0342,67004,2,3112464,"sea.raid landed n=10 at=51,62"
+development,previous,dock0342,67004,1,3582865,"army.cross id=8 start units=13 to=34,62"
+development,previous,dock0342,67004,1,3883186,army.cross id=8 end=no_ships
+development,previous,dock0342,67004,2,4468175,"sea.raid landed n=8 at=64,51"
+development,previous,dock0342,67004,1,4625666,"army.cross id=14 start units=10 to=34,62"
+development,previous,dock0342,67004,1,4668758,"sea.raid landed n=12 at=85,45"
+development,previous,dock0342,67004,2,4811885,"army.cross id=8 start units=2 to=79,43"
+development,previous,dock0342,67004,2,4897043,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=47
+development,previous,dock0342,67004,1,4926284,army.cross id=14 end=no_ships
+development,previous,dock0342,67004,2,4947317,army.cross id=8 end=guarded
+development,previous,dock0342,67004,2,5033501,"sea.raid landed n=17 at=63,46"
+development,previous,dock0342,67004,1,5269994,"sea.raid landed n=23 at=53,43"
+development,previous,dock0342,67004,2,5510591,"army.cross id=15 start units=6 to=79,43"
+development,previous,dock0342,67004,2,5510591,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=47
+development,previous,dock0342,67004,2,5524955,"sea.raid landed n=20 at=39,46"
+development,previous,dock0342,67004,2,5525981,army.cross id=15 end=guarded
+development,previous,dock0342,67004,1,5586002,"army.cross id=18 start units=8 to=45,51"
+development,previous,dock0342,67004,1,5586002,"army.cross id=18 board ships=2 units=8 screen=0 islands=4,8 beach=63,48"
+development,previous,dock0342,67004,1,5677316,army.cross id=18 landed n=8 screen=0
+development,previous,dock0342,67004,1,5988194,"army.cross id=18 start units=8 to=47,61"
+development,previous,dock0342,67004,1,5988194,army.cross id=18 end=guarded
+development,previous,dock0342,67004,2,6111827,"army.cross id=19 start units=29 to=79,43"
+development,previous,dock0342,67004,2,6111827,army.cross id=19 end=guarded
+development,previous,dock0342,67004,1,6187238,"army.cross id=21 start units=19 to=45,51"
+development,previous,dock0342,67004,1,6187238,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=70
+development,previous,dock0342,67004,1,6266240,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=72
+development,previous,dock0342,67004,1,6281630,"sea.raid landed n=17 at=60,70"
+development,previous,dock0342,67004,1,6282656,"army.cross id=21 board ships=2 units=19 screen=0 islands=4,8 beach=63,48"
+development,previous,dock0342,67004,1,6444764,army.cross id=21 landed n=19 screen=0
+development,previous,dock0342,67004,1,6555572,"army.cross id=21 start units=17 to=26,61"
+development,previous,dock0342,67004,1,6555572,army.cross id=21 end=guarded
+development,previous,dock0342,67004,2,7072163,"army.cross id=23 start units=24 to=82,46"
+development,previous,dock0342,67004,2,7072163,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=46
+development,previous,dock0342,67004,2,7122437,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=46
+development,previous,dock0342,67004,1,7155782,"army.cross id=21 start units=10 to=38,83"
+development,previous,dock0342,67004,1,7155782,army.cross id=21 end=guarded
+development,previous,dock0342,67004,2,7172711,army.cross id=23 end=guarded
+development,previous,dock0342,67004,2,7213751,"sea.raid landed n=11 at=63,45"
+development,previous,dock0342,67004,1,7507700,"army.cross id=26 start units=7 to=28,61"
+development,previous,dock0342,67004,1,7507700,army.cross id=26 end=guarded
+development,previous,dock0342,67004,2,8032499,"army.cross id=28 start units=25 to=64,17"
+development,previous,dock0342,67004,2,8032499,"army.cross id=28 board ships=3 units=25 screen=0 islands=9,4 beach=64,17"
+development,previous,dock0342,67004,1,8078156,"army.cross id=29 start units=20 to=36,90"
+development,previous,dock0342,67004,1,8078156,army.cross id=29 end=plan_wrong_shore
+development,previous,dock0342,67004,2,8325935,army.cross id=28 landed n=18 screen=0
+development,current,work67004,67004,2,3112464,"sea.raid landed n=10 at=51,62"
+development,current,work67004,67004,1,3582865,"army.cross id=8 start units=13 to=34,62"
+development,current,work67004,67004,1,3883186,army.cross id=8 end=no_ships
+development,current,work67004,67004,1,4625666,"army.cross id=14 start units=9 to=51,59"
+development,current,work67004,67004,1,4643108,"sea.raid landed n=12 at=65,55"
+development,current,work67004,67004,2,4762637,"army.cross id=8 start units=2 to=79,43"
+development,current,work67004,67004,2,4762637,army.cross id=8 end=guarded
+development,current,work67004,67004,1,4926284,army.cross id=14 end=no_ships
+development,current,work67004,67004,2,5257169,"sea.raid landed n=10 at=53,43"
+development,current,work67004,67004,2,5509565,"army.cross id=13 start units=6 to=79,43"
+development,current,work67004,67004,2,5509565,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=50
+development,current,work67004,67004,1,5586002,"army.cross id=19 start units=8 to=42,82"
+development,current,work67004,67004,2,5603957,army.cross id=13 end=guarded
+development,current,work67004,67004,1,5721434,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=63
+development,current,work67004,67004,2,5732207,"sea.raid landed n=16 at=63,47"
+development,current,work67004,67004,1,5771708,army.cross id=19 end=guarded
+development,current,work67004,67004,2,5938433,"army.cross id=17 start units=17 to=79,43"
+development,current,work67004,67004,2,5938433,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=69
+development,current,work67004,67004,2,5988707,army.cross id=17 end=guarded
+development,current,work67004,67004,1,6606872,"army.cross id=21 start units=4 to=45,51"
+development,current,work67004,67004,1,6606872,"army.cross id=21 board ships=1 units=4 screen=0 islands=4,8 beach=53,43"
+development,current,work67004,67004,1,6657146,army.cross id=21 landed n=4 screen=0
+development,current,work67004,67004,2,6951095,"army.cross id=22 start units=15 to=89,41"
+development,current,work67004,67004,2,6951095,army.cross id=22 end=guarded
+development,current,work67004,67004,1,7114742,"army.cross id=25 start units=12 to=45,51"
+development,current,work67004,67004,1,7114742,"army.cross id=25 board ships=1 units=12 screen=0 islands=4,8 beach=53,43"
+development,current,work67004,67004,1,7241966,army.cross id=25 landed n=12 screen=0
+development,current,work67004,67004,2,7883729,"sea.raid landed n=9 at=39,42"
+development,current,work67004,67004,1,7958114,"army.cross id=29 start units=12 to=45,51"
+development,current,work67004,67004,1,7958114,"army.cross id=29 board ships=2 units=12 screen=0 islands=4,8 beach=63,48"
+development,current,work67004,67004,1,8114066,army.cross id=29 landed n=11 screen=0
+development,current,work67004,67004,2,8281817,"sea.raid landed n=23 at=48,42"
+development,current,work67004,67004,2,8312597,"army.cross id=24 start units=12 to=100,55"
+development,current,work67004,67004,2,8312597,"army.cross id=24 board ships=2 units=12 screen=0 islands=9,2 beach=99,55"
+development,current,work67004,67004,2,8405963,"army.cross id=20 start units=40 to=46,53"
+development,current,work67004,67004,2,8405963,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=75
+development,current,work67004,67004,2,8456237,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=75
+development,current,work67004,67004,2,8493173,army.cross id=24 landed n=8 screen=0
+development,current,work67004,67004,2,8532161,"sea.raid landed n=9 at=39,44"
+development,previous,mouth0342,67006,2,5796845,"army.cross id=16 start units=12 to=85,30"
+development,previous,mouth0342,67006,2,5796845,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=73
+development,previous,mouth0342,67006,2,5923043,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=80
+development,previous,mouth0342,67006,2,6097463,army.cross id=16 end=no_ships
+development,previous,mouth0342,67006,2,6547877,"army.cross id=20 start units=48 to=88,82"
+development,previous,mouth0342,67006,2,6547877,army.cross id=20 end=guarded
+development,current,work67006,67006,2,4867289,"army.cross id=14 start units=31 to=72,53"
+development,current,work67006,67006,2,4867289,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=63
+development,current,work67006,67006,2,4917563,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=63
+development,current,work67006,67006,2,4967837,army.cross id=14 end=guarded
+development,current,work67006,67006,2,5707583,"army.cross id=16 start units=25 to=85,30"
+development,current,work67006,67006,2,5707583,army.cross id=16 end=guarded
+development,current,work67006,67006,1,6006662,"army.cross id=16 start units=19 to=29,86"
+development,current,work67006,67006,1,6006662,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=96
+development,current,work67006,67006,1,6056936,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=96
+development,current,work67006,67006,1,6107210,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=96
+development,current,work67006,67006,1,6307280,army.cross id=16 end=no_ships
+development,current,work67006,67006,2,6547877,"army.cross id=20 start units=33 to=85,30"
+development,current,work67006,67006,2,6547877,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=95
+development,current,work67006,67006,2,6598151,army.cross id=20 end=guarded
+development,previous,flat0342,67007,2,3904127,"army.cross id=7 start units=2 to=38,81"
+development,previous,flat0342,67007,2,3904127,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=34
+development,previous,flat0342,67007,2,3954180,"army.cross id=7 board ships=1 units=2 screen=0 islands=4,6 beach=37,80"
+development,previous,flat0342,67007,2,3971546,army.cross id=7 end=aborted_no_ships
+development,previous,flat0342,67007,1,4450220,"army.cross id=7 start units=6 to=67,33"
+development,previous,flat0342,67007,1,4450220,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=33
+development,previous,flat0342,67007,1,4500494,army.cross id=7 end=guarded
+development,previous,flat0342,67007,2,4710311,"army.cross id=9 start units=12 to=38,81"
+development,previous,flat0342,67007,2,4710311,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=43
+development,previous,flat0342,67007,2,4760585,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=44
+development,previous,flat0342,67007,2,4810859,"army.cross id=9 board ships=2 units=12 screen=0 islands=4,6 beach=37,80"
+development,previous,flat0342,67007,2,4930901,army.cross id=9 landed n=12 screen=0
+development,previous,flat0342,67007,1,5248448,"army.cross id=11 start units=12 to=67,33"
+development,previous,flat0342,67007,1,5248448,army.cross id=11 end=guarded
+development,previous,flat0342,67007,2,5765039,"army.cross id=11 start units=3 to=34,83"
+development,previous,flat0342,67007,2,5765039,army.cross id=11 end=guarded
+development,previous,flat0342,67007,1,5951258,"army.cross id=14 start units=18 to=67,33"
+development,previous,flat0342,67007,1,5951258,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=68
+development,previous,flat0342,67007,1,6001532,army.cross id=14 end=guarded
+development,previous,flat0342,67007,2,6361145,"army.cross id=14 start units=12 to=34,83"
+development,previous,flat0342,67007,2,6361145,army.cross id=14 end=guarded
+development,current,work67007,67007,2,3904127,"army.cross id=7 start units=2 to=38,81"
+development,current,work67007,67007,2,3904127,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=34
+development,current,work67007,67007,2,3954180,"army.cross id=7 board ships=1 units=2 screen=0 islands=4,6 beach=37,80"
+development,current,work67007,67007,2,3971546,army.cross id=7 end=aborted_no_ships
+development,current,work67007,67007,1,4450220,"army.cross id=7 start units=6 to=67,33"
+development,current,work67007,67007,1,4450220,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=33
+development,current,work67007,67007,1,4500494,army.cross id=7 end=guarded
+development,current,work67007,67007,2,4717493,"army.cross id=9 start units=12 to=38,81"
+development,current,work67007,67007,2,4717493,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=43
+development,current,work67007,67007,2,4767767,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=44
+development,current,work67007,67007,2,4892939,"army.cross id=9 board ships=2 units=12 screen=0 islands=4,6 beach=45,80"
+development,current,work67007,67007,2,5022215,army.cross id=9 landed n=12 screen=0
+development,current,work67007,67007,1,5350022,"army.cross id=11 start units=11 to=67,33"
+development,current,work67007,67007,1,5350022,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=64
+development,current,work67007,67007,1,5400296,army.cross id=11 end=guarded
+development,current,work67007,67007,1,6352424,"army.cross id=14 start units=5 to=48,61"
+development,current,work67007,67007,1,6352424,"army.cross id=14 board ships=1 units=5 screen=0 islands=6,5 beach=45,63"
+development,current,work67007,67007,1,6510428,army.cross id=14 landed n=5 screen=0
+development,current,work67007,67007,1,6548390,"army.cross id=14 start units=5 to=67,33"
+development,current,work67007,67007,1,6548390,army.cross id=14 end=guarded
+fresh,previous,trial67011,67011,2,4227065,"army.cross id=10 start units=12 to=38,43"
+fresh,previous,trial67011,67011,2,4249637,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=66
+fresh,previous,trial67011,67011,2,4366601,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=70
+fresh,previous,trial67011,67011,2,4403537,army.cross id=10 end=guarded
+fresh,previous,trial67011,67011,2,5224337,"army.cross id=14 start units=15 to=43,72"
+fresh,previous,trial67011,67011,2,5224337,army.cross id=14 end=guarded
+fresh,previous,trial67011,67011,1,5439284,"army.cross id=11 start units=12 to=77,37"
+fresh,previous,trial67011,67011,1,5439284,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=67
+fresh,previous,trial67011,67011,1,5513156,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=70
+fresh,previous,trial67011,67011,1,5563430,"army.cross id=11 board ships=2 units=12 screen=0 islands=4,2 beach=71,55"
+fresh,previous,trial67011,67011,1,5672186,army.cross id=11 landed n=12 screen=0
+fresh,previous,trial67011,67011,2,6125165,"army.cross id=16 start units=19 to=43,72"
+fresh,previous,trial67011,67011,2,6125165,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=104
+fresh,previous,trial67011,67011,2,6180569,army.cross id=16 end=guarded
+fresh,previous,trial67011,67011,1,6186212,"army.cross id=13 start units=13 to=84,28"
+fresh,previous,trial67011,67011,1,6186212,army.cross id=13 end=guarded
+fresh,previous,trial67011,67011,2,7025993,"army.cross id=20 start units=57 to=43,72"
+fresh,previous,trial67011,67011,2,7025993,army.cross id=20 end=guarded
+fresh,previous,trial67011,67011,1,7446140,"army.cross id=18 start units=3 to=85,84"
+fresh,previous,trial67011,67011,1,7446140,army.cross id=18 end=guarded
+fresh,previous,trial67011,67011,1,7986842,"army.cross id=21 start units=18 to=85,84"
+fresh,previous,trial67011,67011,1,7986842,army.cross id=21 end=guarded
+fresh,previous,trial67011,67011,2,8076617,"army.cross id=23 start units=77 to=35,81"
+fresh,previous,trial67011,67011,2,8076617,army.cross id=23 end=plan_no_shore
+fresh,current,work67011,67011,2,4227065,"army.cross id=10 start units=12 to=38,43"
+fresh,current,work67011,67011,2,4249637,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=66
+fresh,current,work67011,67011,2,4366601,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=70
+fresh,current,work67011,67011,2,4403537,army.cross id=10 end=guarded
+fresh,current,work67011,67011,2,5249987,"army.cross id=14 start units=12 to=43,72"
+fresh,current,work67011,67011,2,5249987,army.cross id=14 end=guarded
+fresh,current,work67011,67011,1,5449544,"army.cross id=11 start units=12 to=74,68"
+fresh,current,work67011,67011,1,5449544,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=71
+fresh,current,work67011,67011,1,5570612,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=71
+fresh,current,work67011,67011,1,5620886,"army.cross id=11 board ships=2 units=12 screen=0 islands=4,2 beach=71,55"
+fresh,current,work67011,67011,1,5698862,army.cross id=11 end=aborted_no_ships
+fresh,current,work67011,67011,1,6557624,"army.cross id=14 start units=12 to=74,68"
+fresh,current,work67011,67011,1,6557624,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=75
+fresh,current,work67011,67011,2,6564293,"army.cross id=16 start units=12 to=43,72"
+fresh,current,work67011,67011,2,6564293,army.cross id=16 end=guarded
+fresh,current,work67011,67011,1,6816176,ferry.ready class=s03_copper_transport wood=250 gold=0 iron=0 army=75
+fresh,current,work67011,67011,1,6858242,army.cross id=14 end=no_ships
+fresh,current,work67011,67011,2,7146035,"army.cross id=18 start units=53 to=43,72"
+fresh,current,work67011,67011,2,7146035,army.cross id=18 end=guarded
+fresh,current,work67011,67011,1,7926308,"army.cross id=21 start units=18 to=72,60"
+fresh,current,work67011,67011,1,7926308,"army.cross id=21 board ships=2 units=18 screen=0 islands=4,2 beach=74,46"
+fresh,current,work67011,67011,2,8060201,"army.cross id=21 start units=14 to=43,72"
+fresh,current,work67011,67011,2,8060201,army.cross id=21 end=guarded
+fresh,current,work67011,67011,1,8156132,army.cross id=21 landed n=17 screen=0
+fresh,previous,trial67012,67012,2,5464421,"army.cross id=14 start units=3 to=63,26"
+fresh,previous,trial67012,67012,2,5464421,army.cross id=14 end=guarded
+fresh,previous,trial67012,67012,2,5918939,"army.cross id=16 start units=12 to=63,26"
+fresh,previous,trial67012,67012,2,5918939,army.cross id=16 end=guarded
+fresh,previous,trial67012,67012,1,6073352,"sea.raid landed n=15 at=56,46"
+fresh,previous,trial67012,67012,1,6384230,"army.cross id=14 start units=16 to=43,51"
+fresh,previous,trial67012,67012,1,6384230,"army.cross id=14 board ships=3 units=16 screen=0 islands=4,5 beach=43,51"
+fresh,previous,trial67012,67012,1,6564806,army.cross id=14 back why=too_few_aboard
+fresh,previous,trial67012,67012,1,6567884,army.cross id=14 returned n=16
+fresh,previous,trial67012,67012,1,6567884,army.cross id=14 end=home
+fresh,previous,trial67012,67012,2,6845417,"army.cross id=22 start units=18 to=63,26"
+fresh,previous,trial67012,67012,2,6845417,army.cross id=22 end=guarded
+fresh,previous,trial67012,67012,1,7064468,"sea.raid landed n=5 at=43,50"
+fresh,previous,trial67012,67012,1,7237862,"army.cross id=20 start units=16 to=56,57"
+fresh,previous,trial67012,67012,1,7237862,"army.cross id=20 board ships=3 units=16 screen=0 islands=4,5 beach=54,47"
+fresh,previous,trial67012,67012,2,7278389,"sea.raid landed n=16 at=49,67"
+fresh,previous,trial67012,67012,1,7418438,army.cross id=20 back why=too_few_aboard
+fresh,previous,trial67012,67012,1,7421516,army.cross id=20 returned n=16
+fresh,previous,trial67012,67012,1,7421516,army.cross id=20 end=home
+fresh,previous,trial67012,67012,2,7819091,"army.cross id=25 start units=25 to=63,26"
+fresh,previous,trial67012,67012,2,7819091,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=114
+fresh,previous,trial67012,67012,2,7820117,army.cross id=25 end=guarded
+fresh,previous,trial67012,67012,1,8258732,"army.cross id=23 start units=29 to=63,98"
+fresh,previous,trial67012,67012,1,8258732,army.cross id=23 end=plan_no_shore
+fresh,previous,trial67012,67012,2,8646047,"army.cross id=27 start units=49 to=63,26"
+fresh,previous,trial67012,67012,2,8646047,army.cross id=27 end=guarded
+fresh,current,work67012,67012,2,6304715,"army.cross id=16 start units=7 to=43,53"
+fresh,current,work67012,67012,2,6304715,"army.cross id=16 board ships=1 units=7 screen=0 islands=7,5 beach=63,49"
+fresh,current,work67012,67012,2,6584813,army.cross id=16 end=aborted_no_ships
+fresh,current,work67012,67012,2,6689465,"sea.raid landed n=12 at=59,67"
+fresh,current,work67012,67012,1,6876710,"army.cross id=15 start units=10 to=36,80"
+fresh,current,work67012,67012,1,6876710,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=96
+fresh,current,work67012,67012,2,6905951,"army.cross id=19 start units=15 to=43,53"
+fresh,current,work67012,67012,2,6905951,"army.cross id=19 board ships=2 units=15 screen=0 islands=7,5 beach=42,65"
+fresh,current,work67012,67012,1,6926984,army.cross id=15 end=guarded
+fresh,current,work67012,67012,2,7059851,army.cross id=19 landed n=15 screen=0
+fresh,current,work67012,67012,2,7151165,"sea.raid landed n=12 at=60,67"
+fresh,current,work67012,67012,1,7417412,"army.cross id=19 start units=16 to=36,80"
+fresh,current,work67012,67012,1,7417412,army.cross id=19 end=guarded
+fresh,current,work67012,67012,2,7561565,"sea.raid landed n=20 at=52,68"
+fresh,current,work67012,67012,2,7926821,"army.cross id=23 start units=28 to=59,28"
+fresh,current,work67012,67012,2,7926821,"sea.raid landed n=12 at=50,67"
+fresh,current,work67012,67012,2,7926821,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=98
+fresh,current,work67012,67012,2,7927847,"army.cross id=23 board ships=3 units=28 screen=0 islands=7,4 beach=70,33"
+fresh,current,work67012,67012,2,8231543,army.cross id=23 landed n=16 screen=0
+fresh,current,work67012,67012,1,8347994,"army.cross id=22 start units=32 to=36,80"
+fresh,current,work67012,67012,1,8347994,army.cross id=22 end=guarded
+fresh,previous,trial67013,67013,3,5225534,"army.cross id=13 start units=30 to=106,99"
+fresh,previous,trial67013,67013,3,5526152,army.cross id=13 end=no_ships
+fresh,previous,trial67013,67013,2,5855156,"army.cross id=16 start units=74 to=104,79"
+fresh,previous,trial67013,67013,2,6045992,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=132
+fresh,previous,trial67013,67013,1,6074378,"army.cross id=14 start units=30 to=99,64"
+fresh,previous,trial67013,67013,2,6155774,army.cross id=16 end=no_ships
+fresh,previous,trial67013,67013,3,6188948,"army.cross id=15 start units=55 to=60,113"
+fresh,previous,trial67013,67013,1,6374996,army.cross id=14 end=no_ships
+fresh,previous,trial67013,67013,3,6489566,army.cross id=15 end=no_ships
+fresh,previous,trial67013,67013,2,6695450,"army.cross id=19 start units=103 to=104,79"
+fresh,previous,trial67013,67013,3,6856874,"army.cross id=20 start units=73 to=65,54"
+fresh,previous,trial67013,67013,2,6996068,army.cross id=19 end=no_ships
+fresh,previous,trial67013,67013,1,7025480,"army.cross id=23 start units=36 to=99,64"
+fresh,previous,trial67013,67013,3,7157492,army.cross id=20 end=no_ships
+fresh,previous,trial67013,67013,1,7326098,army.cross id=23 end=no_ships
+fresh,previous,trial67013,67013,2,7326440,"army.cross id=24 start units=12 to=104,79"
+fresh,previous,trial67013,67013,2,7326440,"army.cross id=24 board ships=2 units=12 screen=0 islands=13,3 beach=91,74"
+fresh,previous,trial67013,67013,2,7556264,army.cross id=24 landed n=12 screen=0
+fresh,previous,trial67013,67013,3,7747442,"army.cross id=22 start units=12 to=65,54"
+fresh,previous,trial67013,67013,3,7768988,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=162
+fresh,previous,trial67013,67013,1,7776512,"army.cross id=27 start units=88 to=99,64"
+fresh,previous,trial67013,67013,3,7819262,"army.cross id=22 board ships=2 units=12 screen=0 islands=3,20 beach=67,57"
+fresh,previous,trial67013,67013,1,7896554,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=147
+fresh,previous,trial67013,67013,3,7910576,army.cross id=22 landed n=12 screen=0
+fresh,previous,trial67013,67013,1,7946828,"army.cross id=27 board ships=2 units=17 screen=0 islands=20,3 beach=88,68"
+fresh,previous,trial67013,67013,1,8152028,army.cross id=27 landed n=17 screen=0
+fresh,previous,trial67013,67013,3,8648270,"army.cross id=23 start units=16 to=65,54"
+fresh,previous,trial67013,67013,3,8648270,"army.cross id=23 board ships=2 units=16 screen=0 islands=3,20 beach=67,57"
+fresh,previous,trial67013,67013,1,8702990,"sea.raid landed n=11 at=92,74"
+fresh,previous,trial67013,67013,3,8753948,army.cross id=23 landed n=16 screen=0
+fresh,previous,trial67013,67013,1,8797382,"army.cross id=30 start units=86 to=97,61"
+fresh,previous,trial67013,67013,1,8797382,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=159
+fresh,previous,trial67013,67013,2,8826452,"army.cross id=27 start units=5 to=109,75"
+fresh,previous,trial67013,67013,2,8826452,"army.cross id=27 board ships=1 units=5 screen=0 islands=13,3 beach=99,81"
+fresh,previous,trial67013,67013,1,8834318,"army.cross id=30 board ships=2 units=24 screen=0 islands=20,3 beach=88,68"
+fresh,previous,trial67013,67013,2,8924948,army.cross id=27 landed n=5 screen=0
+fresh,previous,trial67013,67013,1,9004634,army.cross id=30 landed n=23 screen=0
+fresh,previous,trial67013,67013,2,9128096,"army.cross id=32 start units=6 to=109,75"
+fresh,previous,trial67013,67013,2,9128096,"army.cross id=32 board ships=1 units=6 screen=0 islands=13,3 beach=99,81"
+fresh,previous,trial67013,67013,1,9175976,"sea.raid landed n=11 at=92,74"
+fresh,previous,trial67013,67013,2,9221462,army.cross id=32 landed n=6 screen=0
+fresh,current,work67013,67013,3,5225534,"army.cross id=13 start units=30 to=106,99"
+fresh,current,work67013,67013,3,5526152,army.cross id=13 end=no_ships
+fresh,current,work67013,67013,2,5855156,"army.cross id=16 start units=78 to=104,79"
+fresh,current,work67013,67013,2,6155774,army.cross id=16 end=no_ships
+fresh,current,work67013,67013,3,6207416,"army.cross id=15 start units=57 to=106,99"
+fresh,current,work67013,67013,3,6508034,army.cross id=15 end=no_ships
+fresh,current,work67013,67013,3,6846614,"army.cross id=21 start units=70 to=106,99"
+fresh,current,work67013,67013,2,6876026,"army.cross id=22 start units=96 to=104,79"
+fresh,current,work67013,67013,3,6915356,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=146
+fresh,current,work67013,67013,1,7025480,"army.cross id=19 start units=24 to=91,72"
+fresh,current,work67013,67013,3,7147232,army.cross id=21 end=no_ships
+fresh,current,work67013,67013,2,7176644,army.cross id=22 end=no_ships
+fresh,current,work67013,67013,1,7252226,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=98
+fresh,current,work67013,67013,1,7326098,army.cross id=19 end=no_ships
+fresh,current,work67013,67013,1,7692380,"sea.raid landed n=8 at=93,74"
+fresh,current,work67013,67013,2,7716320,"army.cross id=25 start units=99 to=104,79"
+fresh,current,work67013,67013,1,7865774,"army.cross id=23 start units=30 to=101,52"
+fresh,current,work67013,67013,2,7986158,"army.cross id=25 board ships=3 units=22 screen=0 islands=13,3 beach=86,73"
+fresh,current,work67013,67013,1,8053532,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=106
+fresh,current,work67013,67013,3,8072684,"army.cross id=26 start units=44 to=106,99"
+fresh,current,work67013,67013,3,8072684,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=150
+fresh,current,work67013,67013,2,8091836,army.cross id=25 landed n=22 screen=0
+fresh,current,work67013,67013,3,8122958,army.cross id=26 end=guarded
+fresh,current,work67013,67013,1,8166392,army.cross id=23 end=no_ships
+fresh,current,work67013,67013,2,8210852,"sea.raid landed n=30 at=86,70"
+fresh,current,work67013,67013,1,8399294,"sea.raid landed n=12 at=92,74"
+fresh,current,work67013,67013,2,8671526,"army.cross id=31 start units=73 to=109,72"
+fresh,current,work67013,67013,2,8675630,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=131
+fresh,current,work67013,67013,1,8796356,"army.cross id=29 start units=63 to=101,52"
+fresh,current,work67013,67013,2,8827478,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=125
+fresh,current,work67013,67013,1,8899982,"army.cross id=29 board ships=2 units=25 screen=0 islands=20,3 beach=87,69"
+fresh,current,work67013,67013,3,8905796,"army.cross id=33 start units=18 to=106,99"
+fresh,current,work67013,67013,3,8905796,army.cross id=33 end=guarded
+fresh,current,work67013,67013,2,8952650,"army.cross id=31 board ships=2 units=24 screen=0 islands=13,3 beach=91,74"
+fresh,current,work67013,67013,2,9040886,army.cross id=31 landed n=24 screen=0
+fresh,current,work67013,67013,1,9123650,army.cross id=29 landed n=24 screen=0
+fresh,current,work67013,67013,2,9487196,"army.cross id=34 start units=57 to=109,72"
+fresh,current,work67013,67013,2,9487196,"army.cross id=34 board ships=3 units=40 screen=0 islands=13,3 beach=91,74"
+fresh,current,work67013,67013,1,9577142,"army.cross id=35 start units=36 to=101,52"
+fresh,previous,trial67014,67014,1,4261436,"army.cross id=9 start units=12 to=43,85"
+fresh,previous,trial67014,67014,1,4288112,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=50
+fresh,previous,trial67014,67014,1,4338386,army.cross id=9 end=guarded
+fresh,previous,trial67014,67014,2,4505111,"army.cross id=7 start units=9 to=97,51"
+fresh,previous,trial67014,67014,2,4505111,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=36
+fresh,previous,trial67014,67014,2,4585139,army.cross id=7 end=guarded
+fresh,previous,trial67014,67014,2,4985279,"army.cross id=9 start units=12 to=97,51"
+fresh,previous,trial67014,67014,2,4985279,army.cross id=9 end=guarded
+fresh,previous,trial67014,67014,1,4985792,"army.cross id=14 start units=16 to=43,85"
+fresh,previous,trial67014,67014,1,4994000,army.cross id=14 end=guarded
+fresh,previous,trial67014,67014,1,5855840,"army.cross id=16 start units=25 to=54,100"
+fresh,previous,trial67014,67014,1,5855840,army.cross id=16 end=guarded
+fresh,previous,trial67014,67014,2,6259571,"army.cross id=14 start units=12 to=97,51"
+fresh,previous,trial67014,67014,2,6259571,army.cross id=14 end=guarded
+fresh,previous,trial67014,67014,1,6756668,"army.cross id=18 start units=50 to=54,100"
+fresh,previous,trial67014,67014,1,6756668,army.cross id=18 end=guarded
+fresh,previous,trial67014,67014,2,6770519,"army.cross id=23 start units=52 to=78,85"
+fresh,previous,trial67014,67014,2,6770519,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=108
+fresh,previous,trial67014,67014,2,6820793,"army.cross id=23 board ships=2 units=22 screen=0 islands=17,7 beach=65,82"
+fresh,previous,trial67014,67014,2,6939809,army.cross id=23 landed n=22 screen=0
+fresh,previous,trial67014,67014,2,7046513,"sea.raid landed n=12 at=84,66"
+fresh,previous,trial67014,67014,1,7627742,"army.cross id=26 start units=23 to=73,78"
+fresh,previous,trial67014,67014,1,7627742,"army.cross id=26 board ships=3 units=23 screen=0 islands=3,7 beach=87,72"
+fresh,previous,trial67014,67014,2,7671347,"army.cross id=30 start units=20 to=97,51"
+fresh,previous,trial67014,67014,2,7671347,army.cross id=30 end=guarded
+fresh,previous,trial67014,67014,1,7820630,army.cross id=26 landed n=20 screen=0
+fresh,previous,trial67014,67014,2,8572175,"army.cross id=35 start units=42 to=97,51"
+fresh,previous,trial67014,67014,2,8572175,army.cross id=35 end=guarded
+fresh,previous,trial67014,67014,1,8834318,"army.cross id=29 start units=25 to=79,87"
+fresh,previous,trial67014,67014,1,8834318,"army.cross id=29 board ships=3 units=25 screen=0 islands=3,7 beach=69,86"
+fresh,previous,trial67014,67014,2,8860481,"sea.raid landed n=8 at=65,66"
+fresh,previous,trial67014,67014,1,8887670,"army.cross id=31 start units=2 to=73,78"
+fresh,previous,trial67014,67014,1,8887670,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=83
+fresh,previous,trial67014,67014,1,8937944,"army.cross id=31 board ships=1 units=2 screen=0 islands=3,7 beach=91,78"
+fresh,previous,trial67014,67014,1,9000530,army.cross id=31 landed n=2 screen=0
+fresh,previous,trial67014,67014,1,9007712,"army.cross id=31 start units=2 to=73,81"
+fresh,previous,trial67014,67014,1,9007712,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=83
+fresh,previous,trial67014,67014,1,9049778,army.cross id=29 landed n=24 screen=0
+fresh,previous,trial67014,67014,1,9049778,army.cross id=31 end=plan_same_island
+fresh,current,work67014,67014,1,4261436,"army.cross id=9 start units=12 to=43,85"
+fresh,current,work67014,67014,1,4293242,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=50
+fresh,current,work67014,67014,1,4343516,army.cross id=9 end=guarded
+fresh,current,work67014,67014,2,4505111,"army.cross id=7 start units=9 to=97,51"
+fresh,current,work67014,67014,2,4505111,ferry.ready class=s02_stone_transport wood=250 gold=0 iron=0 army=36
+fresh,current,work67014,67014,2,4585139,army.cross id=7 end=guarded
+fresh,current,work67014,67014,1,5234084,"army.cross id=14 start units=12 to=45,86"
+fresh,current,work67014,67014,1,5234084,army.cross id=14 end=guarded
+fresh,current,work67014,67014,2,5404913,"army.cross id=9 start units=11 to=113,63"
+fresh,current,work67014,67014,2,5404913,"army.cross id=9 board ships=1 units=11 screen=0 islands=17,3 beach=109,61"
+fresh,current,work67014,67014,2,5562917,army.cross id=9 end=aborted_no_ships
+fresh,current,work67014,67014,2,6185699,"army.cross id=13 start units=2 to=113,63"
+fresh,current,work67014,67014,2,6185699,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=55
+fresh,current,work67014,67014,2,6256493,"army.cross id=13 board ships=1 units=2 screen=0 islands=17,3 beach=112,64"
+fresh,current,work67014,67014,2,6436043,army.cross id=13 landed n=2 screen=0
+fresh,current,work67014,67014,2,6546851,"army.cross id=19 start units=18 to=113,63"
+fresh,current,work67014,67014,2,6546851,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=73
+fresh,current,work67014,67014,2,6597125,"army.cross id=19 board ships=2 units=18 screen=0 islands=17,3 beach=112,64"
+fresh,current,work67014,67014,1,6756668,"army.cross id=22 start units=55 to=45,86"
+fresh,current,work67014,67014,1,6756668,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=112
+fresh,current,work67014,67014,1,6806942,army.cross id=22 end=guarded
+fresh,current,work67014,67014,2,6812585,army.cross id=19 end=aborted_no_ships
+fresh,current,work67014,67014,2,6956225,"sea.raid landed n=9 at=117,63"
+fresh,current,work67014,67014,2,7387145,"army.cross id=22 start units=39 to=113,63"
+fresh,current,work67014,67014,2,7387145,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=91
+fresh,current,work67014,67014,2,7463069,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=91
+fresh,current,work67014,67014,1,7657496,"army.cross id=25 start units=37 to=45,86"
+fresh,current,work67014,67014,1,7657496,army.cross id=25 end=guarded
+fresh,current,work67014,67014,2,7687763,army.cross id=22 end=no_ships
+fresh,current,work67014,67014,2,8227439,"army.cross id=24 start units=40 to=113,63"
+fresh,current,work67014,67014,2,8227439,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=91
+fresh,current,work67014,67014,2,8286947,"army.cross id=24 board ships=2 units=22 screen=0 islands=17,3 beach=119,62"
+fresh,current,work67014,67014,2,8436743,army.cross id=24 end=aborted_no_ships
+fresh,current,work67014,67014,1,8558324,"army.cross id=29 start units=60 to=45,86"
+fresh,current,work67014,67014,1,8558324,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=127
+fresh,current,work67014,67014,1,8608598,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=126
+fresh,current,work67014,67014,1,8658872,army.cross id=29 end=guarded
+fresh,current,work67014,67014,1,9053882,"army.cross id=12 start units=10 to=73,68"
+fresh,current,work67014,67014,1,9053882,"army.cross id=12 board ships=1 units=10 screen=0 islands=3,7 beach=63,74"
+fresh,current,work67014,67014,2,9108773,"army.cross id=27 start units=44 to=113,63"
+fresh,current,work67014,67014,2,9108773,ferry.ready class=s04_bronze_transport wood=250 gold=0 iron=0 army=98

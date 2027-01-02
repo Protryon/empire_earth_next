@@ -1,0 +1,219 @@
+# Paying for jobs on Islands
+
+The Bronze island town used to keep hiring toward a population
+share after its own mines and farms were full. In one replay the
+extra workers kept cutting on a hostile shore. In others they had
+no orders. This change addresses the missing check on demand.
+Military results vary sharply by map.
+
+## What changed
+
+* In standard Classic openings with the normal land economy,
+  from Bronze the island town counts resource slots, fields,
+  nearby hunting and wood jobs. Keep room for twelve builders
+  and replacements. Count existing boats separately and cap the
+  combined target by the worker share. The town can keep the jobs
+  it has at a distant mine without assuming every island can be
+  staffed on foot.
+* Trim surplus **unpaid** citizen requests. Finish paid orders.
+  The switch applies to hiring and the worker ceiling. It leaves
+  the island opening, land claims, army selection and mainland
+  scouting policy alone.
+* On a mineral trip, take at most the unfilled places at that
+  patch. Check again when unloading. Spare workers can build,
+  gather elsewhere or take a later job. A worker who cannot walk
+  home no longer receives an idle exploration order. This applies
+  on standard Islands, including before Bronze. Deathmatch and
+  planets retain their existing behavior.
+
+The job change is `987c51de75`, the ferry and scouting changes
+are `2a7e5aebae`. Their joint revision is `f3607cc6cd`.
+Results below isolate the parts. All runs used normal prices and
+the same simulator, Prehistoric start and Classic opponents with
+map knowledge and garrison filling enabled. Times are game minutes.
+
+## Hiring in a single seat
+
+For each two-player map, compare the original mirror to two games
+where only one player changes. Keep the civilizations in their
+original seats. Controls use the [first wave](CLASSIC_ISLAND_CROSSINGS.md)
+policy at `82ca71afd1`. These are nine maps, **not** 18 independent
+seeds. Average the two changed-seat differences within a map before
+taking medians. Earlier maps 67003, 67011, 67012 and 67014 run
+145–152 minutes. Keep the known ferry problem 67004 separate.
+The four later maps 67021–24 run 205 minutes. This tests play at
+matched times. It does not measure wins.
+
+| End of each game | Previous total | Jobs total | Mean change per seat | Median across maps | Maps up / down |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Land workers | 4,435 | 2,549 | −104.8 | −108 | 0 / 9 |
+| Idle workers including boats | 2,071 | 350 | −95.6 | −111.5 | 0 / 9 |
+| Iron and gold delivered | 593,265 | 598,424 | +287 | +65 | 5 / 4 |
+| Citizen spending | 308,780 | 198,580 | −6,122 | −5,475 | 0 / 9 |
+| All other spending | 1,551,725 | 1,575,437 | +1,317 | +131.5 | 5 / 4 |
+| Soldier category within that | 465,333 | 507,696 | +2,354 | +1,532.5 | 7 / 2 |
+| Army including ships | 2,799 | 2,815 | +0.9 | +4 | 5 / 4 |
+| Current HP × attack | 56,766,465 | 51,819,393 | −274,837 | +539,368 | 6 / 3 |
+| Priced combat losses | 202,000 | 219,320 | +962 | +530 | 5 / 4 |
+| Land workers killed | 748 | 453 | −16.4 | 0 | 4 / 4 |
+
+There were 2,014 versus 1,994 active gather goals including boats.
+Gold and iron jobs together stayed at 621. The lower gross income
+deserves checking. Food collected fell 202,320, ending food fell
+91,924 and citizen purchases fell 110,200. That leaves a difference
+of **−196** in food after subtracting those two uses. Wood collected
+fell 204,754 but stored wood fell 211,019. Net wood use rose 6,265.
+This is stock accounting. It cannot show whether the purchases
+were good. Across the same 18 seats the metal difference averaged
+−31 at 90 minutes and +17 at 120.
+
+### Why a smaller army can still be a real problem
+
+The four longer maps alone ended down 210 military units, 4,202
+metal, and 15.46 million HP × attack. Soldier purchases rose 14,423
+and priced losses rose 26,010. One town in 67021 accounts for 310
+of the pooled 295 fewer citizen deaths. The next test needs to
+follow the assaults themselves.
+
+In 67022 seat 2 the army fell from 253 to 82. Soldier spending
+fell 5,435. We can account for 110 extra priced combat deaths,
+including 27 extra ships and 83 extra non-ships at least 30 tiles
+from home. Guard tower kills rose from 34 to 67. Three landings
+delivered 62 troops in the control. The new run made ten landings
+with 115 troops. **All 97** passengers with five minutes of
+follow-up died, with 17 unit and one building kill. Previously 32
+of 62 died, with 37 unit and seven building kills. Neither force
+landed ranged siege. This is one matched example. Once the orders diverge the
+rest of the battle can change.
+
+Across all changed seats main landings went from 28 to 29.
+At five minutes 73 of 379 followed troops were alive before,
+88 of 346 after. Their unit kills fell from 137 to 96 and
+building kills from 24 to 20. Keep raid traffic separate.
+
+[Setups](results/classic_pace_island_hiring_paired.csv) ·
+[Civilizations and ages](results/classic_pace_island_hiring_civs.csv) ·
+[Replay prefixes](results/classic_pace_island_hiring_check.csv) ·
+[Seats](results/classic_pace_island_hiring_seats.csv) ·
+[Both sides of each change](results/classic_pace_island_hiring_changes.csv) ·
+[Totals by time](results/classic_pace_island_hiring_totals.csv) ·
+[Paired results](results/classic_pace_island_hiring_results.csv) ·
+[Losses by killer and distance](results/classic_pace_island_hiring_battle.csv) ·
+[Landing outcomes](results/classic_pace_island_hiring_waves.csv)
+
+## Earlier checks
+
+On the original shore failure, 67003 seat 1, recalling exposed
+woodcutters reduced worker deaths from 201 to 126. Stopping idle
+cutting at a large stockpile gave 103. Hiring to jobs gave 30,
+of which one was a cutter lost to ships, down from 121.
+The subsequent wave policy had already changed the same control
+to 52 deaths, including 33 such cutters. Hiring to jobs there
+gave 36 and one respectively. Do not pool the two baselines.
+
+[Worker trials](results/classic_pace_island_hiring_pilot.csv) ·
+[First differences](results/classic_pace_island_hiring_proof.csv) ·
+[Deaths](results/classic_pace_island_hiring_deaths.csv)
+
+Changing **all** players in the nine previous crossing scenarios
+(20 towns, including three-player games) took citizen spending
+from 277,300 to 204,600, metal from 531,193 to 534,525 and ending
+combat power up 21%. Worker deaths rose from 248 to 356. Main
+landings fell from 22 to 16 and five-minute survivors from 72
+to 17. These mirrors test the resulting environment. They cannot
+tell us which policy beats the other.
+
+[Settings](results/classic_pace_island_hiring_setup.csv) ·
+[Summary](results/classic_pace_island_hiring_runs.csv) ·
+[Matched ticks](results/classic_pace_island_hiring_prefix.csv) ·
+[Economy](results/classic_pace_island_hiring_snap.csv) ·
+[Crossings](results/classic_pace_island_hiring_trips.csv) ·
+[Orders](results/classic_pace_island_hiring_log.csv) ·
+[Naval events](results/classic_pace_island_hiring_events.csv) ·
+[Epochs](results/classic_pace_island_hiring_ages.csv)
+
+## Ferry controls
+
+Use three known problem maps (67004, 67012, 67014) and change
+both players. “Explore” counts a worker's last tracked accepted
+single-unit order before a combat death. A later group order,
+combat or an invasion could intervene.
+
+| Baseline and change | Citizens killed | Last order explore | Metal | Main troops ashore | Raid troops ashore |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 157 | 56 | 140,669 | 113 | 174 |
+| Retain remote workers | 127 | 2 | 142,317 | 97 | 130 |
+| Match seats to jobs | 133 | 30 | 139,162 | 199 | 57 |
+| Both | 169 | 14 | 143,707 | 157 | 64 |
+| Hiring to jobs | 235 | 83 | 145,537 | 68 | 154 |
+| Hiring plus retain remote workers | 161 | 11 | 139,648 | 123 | 169 |
+| Hiring plus both | 58 | 6 | 137,164 | 93 | 173 |
+
+A single raid can reverse the death result. In 67004 without the
+hiring change the two ferry fixes together saw 131 deaths versus
+43 before. The risk of leaving distant workers without follow-up
+work or real protection remains.
+
+[Cases](results/classic_pace_ferry_pilots_cases.csv) ·
+[Matched ticks](results/classic_pace_ferry_pilots_prefix.csv) ·
+[Orders before death](results/classic_pace_ferry_pilots_scouts.csv) ·
+[Start and arrival counts](results/classic_pace_ferry_pilots_sail.csv)
+
+## Follow the passengers
+
+We repeated the previous three controls and three longer games
+(67022, 67024 and 67026) with the passenger IDs added to the log.
+All six control replays matched their original tick files through
+the end. This allows us to link the arrival directly to that worker's
+credited deposits. A trip starts with a proposed manifest. Some
+trips fail and some workers never reach the destination.
+
+| Six maps, both or all three seats | Original | Ferry and scouting only |
+| --- | ---: | ---: |
+| Trips started | 133 | 166 |
+| Trips asking for too many workers | 88 | 0 |
+| Excess places requested | 532 | 0 |
+| Proposed passengers | 958 | 591 |
+| Actual arrivals | 650 | 413 |
+| Full ten minutes observed | 598 | 395 |
+| Made a deposit by then | 416 (69.6%) | 296 (74.9%) |
+| Sent exploring in that time | 143 | 0 |
+| Killed by enemies in that time | 126 | 64 |
+| Killed before a first deposit in that time | 78 | 37 |
+| Receipts of the requested resource | 11,775 | 12,900 |
+| All receipts from those workers | 14,895 | 15,315 |
+| Of which gold and iron | 11,100 | 11,490 |
+
+The three earlier maps gave 3,930 versus 3,090 total receipts
+from those passengers. The three longer ones gave 10,965 versus
+12,225. The entire economy on all six maps collected 419,306
+versus 428,809 metal. Worker combat deaths across all locations
+fell from 476 to 383, ending army size from 1,912 to 1,698.
+These full-game differences include every later decision and fight.
+
+Only intervals ending before the next recorded landing of that
+worker and before the log ends count toward the five- and ten-minute
+totals. An iron receipt counts as requested for a trip to iron. We
+cannot tell whether it came from the exact patch originally ordered.
+Worker deaths require a known enemy player. Exploration here means an
+accepted single-worker explore order after arrival. The unit of
+observation is a worker on a trip. A worker making two trips can
+contribute two separate observations.
+
+Run `python3 tools/classic_ai/ferries.py game.log` for one row per
+arriving worker. Normal playtest logs show starts, arrivals, assigned
+counts, later exploration and combat deaths. Enable `EE_AI_EXP=deposits,spending`
+on the simulator for individual credited amounts. The reader leaves
+amounts blank for untraced players and incomplete intervals. Logs
+predating passenger IDs cannot support this report. In the archived
+actor tables, event delays are relative to landing. The command
+prints absolute timestamps in milliseconds.
+
+[Setup](results/classic_pace_island_ferries_options.csv) ·
+[Control verification](results/classic_pace_island_ferries_same.csv) ·
+[Policy divergence](results/classic_pace_island_ferries_first.csv) ·
+[Trips](results/classic_pace_island_ferries_trips.csv) ·
+[Passengers](results/classic_pace_island_ferries_actors.csv) ·
+[Trip totals](results/classic_pace_island_ferries_runs.csv) ·
+[Whole games](results/classic_pace_island_ferries_result.csv) ·
+[Civilizations and epochs](results/classic_pace_island_ferries_stops.csv)
