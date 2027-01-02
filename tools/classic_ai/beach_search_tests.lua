@@ -70,6 +70,35 @@ ai.reach=function() return false end
 assert(N.same_island(42,17,55,23))
 sites = {}
 check(nil, nil, nil, 0)
+
+-- The local bay is covered, a closer exposed beach belongs to
+-- another island, and a wider approach reaches safe dry ground.
+do
+    local calls, far = 0, 0
+    sites={{42,17},{60,30},{68,38}}
+    ai.area=function(x) return {category=1,id=x==60 and 25 or 13} end
+    ai.memory=function() return {} end
+    ai.shore=function(x,y,opts)
+        calls=calls+1
+        assert(opts.sea==7 and opts.land==8)
+        if opts.max==20 then return 42,17 end
+        assert(opts.max==8)
+        far=far+1
+        if x==68 and y==38 then return 68,38 end
+        return 60,30
+    end
+    local L={tx=44,ty=14,sea=7,destination=13,state="sail",order_t=8,site_x=42,site_y=17}
+    local function safe(x) return x~=42 end
+    assert(not N.beach({x=44,y=14},7,safe) and calls==13 and far==0)
+    ai.used=function() return 75,100 end
+    assert(not N.divert(L,safe) and calls==26 and far==0 and L.site_x==42 and L.order_t==8)
+    ai.used=function() return 50,100 end
+    assert(N.divert(L,safe) and L.site_x==68 and L.site_y==38 and L.order_t==nil)
+    assert(L.water_x==68 and L.water_y==37 and far==12+24)
+    far=0
+    assert(N.beach({x=44,y=14},7,nil,true)==42 and far==0)
+    ai.used=nil
+end
 -- Exploration rules still apply when the area information exists.
 ai.tile=function() return {explored=false} end
 ai.area=function() error("no geographical reads through fog") end

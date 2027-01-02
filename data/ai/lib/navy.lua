@@ -177,7 +177,7 @@ end
 -- Choose a shore on the target's land mass with the least known enemy
 -- strength within 12 tiles, then the nearest. An optional predicate
 -- can veto a site. Return x, y, strength or nil.
-function M.beach(target, sea, accept)
+function M.beach(target, sea, accept, fallback)
     local tt = ai.tile(target.x, target.y)
     local land = tt and tt.continent or 0
     local goal = target.island or island(target.x, target.y)
@@ -188,8 +188,8 @@ function M.beach(target, sea, accept)
     -- and the observed forces stay fixed during this search.
     local seen, attacks = {}, {}
     local best, bs, bd = nil, nil, nil
-    for _, off in ipairs({{0, 0}, {8, 0}, {-8, 0}, {0, 8}, {0, -8}, {8, 8}, {-8, -8}, {8, -8}, {-8, 8}, {16, 0}, {-16, 0}, {0, 16}, {0, -16}}) do
-        local sx, sy = ai.shore(target.x + off[1], target.y + off[2], {sea = sea, land = land ~= 0 and land or nil, max = 20})
+    local function search(dx, dy, distance)
+        local sx, sy = ai.shore(target.x + dx, target.y + dy, {sea=sea, land=land ~= 0 and land or nil, max=distance})
         if sx ~= nil and not (seen[sx] and seen[sx][sy]) then
             seen[sx] = seen[sx] or {}
             seen[sx][sy] = true
@@ -202,6 +202,30 @@ function M.beach(target, sea, accept)
             end
         end
     end
+    for _, off in ipairs({{0, 0}, {8, 0}, {-8, 0}, {0, 8}, {0, -8}, {8, 8}, {-8, -8}, {8, -8}, {-8, 8}, {16, 0}, {-16, 0}, {0, 16}, {0, -16}}) do
+        search(off[1], off[2], 20)
+    end
+    -- A tower at the objective can cover every local choice. Only
+    -- look farther afield for a known island and a failed crossing.
+    -- Probe short distances on each wider ring. Stop at the first
+    -- usable ring, leaving room for the rest of this turn.
+    if not best and fallback and goal then
+        for _, radius in ipairs({16, 24, 32}) do
+            if ai.used then
+                local used, budget = ai.used()
+                if budget and budget > 0 and used * 4 >= budget * 3 then break end
+            end
+            for offset = -radius, radius - 1, 8 do
+                if offset ~= 0 or radius > 16 then
+                    search(offset, radius, 8)
+                    search(radius, -offset, 8)
+                    search(-offset, -radius, 8)
+                    search(-radius, offset, 8)
+                end
+            end
+            if best then break end
+        end
+    end
     if best == nil then
         return nil
     end
@@ -211,7 +235,9 @@ end
 -- Keep the existing passenger list, boarding point and sailing
 -- deadline if new sightings rule out a landing site.
 function M.divert(L, accept)
-    local x, y = M.beach({x=L.tx,y=L.ty,island=L.destination}, L.sea, accept)
+    -- A plan without a confirmed destination can only try the
+    -- local beaches. Do not send it around an unverified island.
+    local x, y = M.beach({x=L.tx,y=L.ty,island=L.destination}, L.sea, accept, L.destination ~= nil)
     if not x then return false end
     local wx, wy = water_by(x, y, L.sea)
     if not wx then return false end
@@ -238,7 +264,7 @@ function M.plan(target, soldiers, transports, opts)
     if opts.site_x ~= nil then
         best = {x = opts.site_x, y = opts.site_y}
     else
-        local bx, by = M.beach(target, sea)
+        local bx, by = M.beach(target, sea, nil, opts.crossing)
         if bx ~= nil then
             best = {x = bx, y = by}
         end
