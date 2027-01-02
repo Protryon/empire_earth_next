@@ -291,6 +291,65 @@ For whole-game results, `landed` counts troops.
 [Workers by seat](results/classic_pace_ferry_recovery_seats.csv) ·
 [Whole games](results/classic_pace_ferry_recovery_outcomes.csv)
 
+## Timber near an outpost
+
+In the 67004 development game workers ran out of reachable trees
+near the capital. A crew that already lived on a second island
+could have a finished drop site and a nearby forest. It still
+looked for jobs near the capital.
+
+From Copper on standard Islands, [the economy](../../data/ai/classic_lua/econ.lua)
+now checks that crew after the ordinary demand pass and before
+fallback work. This runs at up to 150 wood income and 5,000 in
+stock. Only an idle citizen who cannot walk home and is available
+for gathering can take a job. Check the worker, a built drop site,
+a reachable tree and the worker's route for known danger. Prefer
+short walks and an uncrowded tree. Stop at three workers per tree,
+six orders, ten searches or 55% of the instruction allowance.
+A refused job leaves the worker free. No extra ferry or building
+is ordered. [The tests](../../tools/classic_ai/island_wood_tests.lua)
+include unsafe, inaccessible, crowded, claimed and refused jobs.
+
+### What the workers did
+
+Compare `b166e7e876` with `b9a898530a` on the profile-guided
+simulator with the held-unit upgrade fix. Use seeds 67004 and
+67024, two balanced Medium players on Small Islands, High start,
+Prehistoric, 205 minutes. Substitute each seat separately with
+the opponent and civilizations held fixed. Measure through minute
+200. These are development maps selected for wood shortages.
+
+[The worker log](results/classic_pace_island_stand_workers.csv)
+starts at each worker's first accepted `timber.job` order. In the
+four games 28 distinct workers took 198 orders. Within ten minutes
+25 deposited wood, delivering 1,440, and two died to enemies.
+Over the remaining game time the same workers delivered 13,048
+wood. This includes any later jobs. The `first` and `dead` columns
+are elapsed milliseconds. A repeat means another order to the same
+tree within 30 seconds with no intervening wood delivery. The 105
+repeats expose a separate reassignment problem.
+
+| [Changed seats](results/classic_pace_island_stand_seats.csv) | Prior | Local work |
+| --- | ---: | ---: |
+| Wood delivered | 118,476 | 127,849 |
+| Final wood stores | 30,227 | 29,318 |
+| Wood delivered less final stores | 88,249 | 98,531 |
+| Metal used including starting stock | 166,217 | 178,959 |
+| Metal spent on epochs | 96,776 | 108,656 |
+| Idle workers at the cutoff | 189 | 160 |
+| Army including ships | 619 | 573 |
+| Land workers killed | 112 | 100 |
+| Troops reported landing including repeats | 151 | 192 |
+
+The extra metal spent advancing was all in the first seat on
+67004. That player advanced two additional ages. The other three
+had no change in age. The second seat on 67024 received no new
+orders and all 14,404 tick records matched. In the other games
+the first tick difference followed the first assignment. Later
+changes to combat and spending are sensitive to the random sequence.
+Keep the local job. Check that rebalancing can move a cutter to a
+real vacancy without restarting the same trip.
+
 ## Joint test and decision
 
 Run the complete policy on those same six paid starts, with every

@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Timber near an outpost](CLASSIC_ISLAND_JOBS.md#timber-near-an-outpost) | `b166e7e876` | 25 of 28 idle workers delivered wood within ten minutes. Four seat substitutions on two Islands maps added 10,282 wood after subtracting stores. Most of the extra metal went to two epoch advances in one seat. | Default on standard Islands. Address repeated orders to the same tree separately. |
 | [Local repairs under fire](CLASSIC_TOWER_REPAIRS.md) | `cf1758a29b` | Four of 88 distant routine orders and 17 of 17 urgent local orders started in the diagnostic window. On two maps, 16 newly assigned repairers survived 90 seconds. Land worker losses rose from 204 to 405, mostly on wood. | Default for the improved response. Investigate forest exposure. |
 | [Worker ferry reservations and returns](CLASSIC_ISLAND_JOBS.md#reserving-and-returning-workers) | `d2145fd30b`, `1f2676dadb` | Boarding timeouts fell from 40 to 28. All five cancellations with passengers returned to shore. Ten-minute worker deaths rose from 44 to 61. | Default. Track the value and safety of each landing separately. |
 | [Defer expensive site searches](CLASSIC_SHORE_GUNS.md#late-game-construction-budget) | `eec7ffb534` | Seed 68514 hit the Lua limit four times in one 300-minute game. The same matchup with the budget checks completed without errors. | Default. Preserve the queues, the hard limit and the failed result. |
