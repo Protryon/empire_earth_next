@@ -5,7 +5,7 @@
 -- ferried over by a transport and set to gather it. The crossing is lib.navy's landing (board, sail, unload).
 -- require("classic_lua.ferry").
 --
--- Memory: memory.ferry = {next_island = ms, trip = {L = landing, far = id, kind = r, ids = {citizens}} or nil}.
+-- Memory: memory.ferry = {next_island = ms, trip = {L = landing, far = id, kind = r, busy = {[id]=true}} or nil}.
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local N = require("lib.navy")
@@ -156,10 +156,14 @@ function M.request(view, memory, stranded, far)
     end
     local jobs = vacancies(memory, far)
     if jobs == 0 then return false end
+    local workers = {}
+    for _, u in ipairs(stranded) do
+        if D.can_join(u.id, "ferry") then workers[#workers+1] = u.id end
+    end
+    if #workers == 0 then return false end
     local free = D.free_transports(memory)
     if #free > 0 then
-        local t, workers = free[1], {}
-        for _, u in ipairs(stranded) do workers[#workers+1] = u.id end
+        local t = free[1]
         local lift = N.manifest(workers, {t}, "sea", math.min(jobs or t.cap, t.cap))
         local ids = lift.units
         if #ids == 0 then return false end
@@ -171,6 +175,7 @@ function M.request(view, memory, stranded, far)
             end
             f.trip = {L = L, far = far.id, kind = far.kind, busy = busy}
             M.busy_now = busy
+            D.claim_crew(ids, "ferry", far.id)
             f.next_island = view.time + T.island_expansion_timer(memory) * 60000
             print(string.format("classic_lua ferry.start n=%d to=%d,%d ship=%d kind=%s patch=%d jobs=%d idle=%d",
                 #ids, far.x, far.y, t.id, far.kind or "-", far.id or -1, jobs or -1, #stranded))
@@ -179,7 +184,7 @@ function M.request(view, memory, stranded, far)
         print(string.format("classic_lua ferry.noplan why=%s", tostring(why)))
         return false
     end
-    D.needs(view).stranded = math.min(jobs or #stranded, #stranded)
+    D.needs(view).stranded = math.min(jobs or #workers, #workers)
     return false
 end
 
@@ -194,6 +199,9 @@ function M.step(view, memory)
         return
     end
     local trip = f.trip
+    -- Builders and promotions can also recruit idle citizens. Keep
+    -- passengers through the decision that unloads or releases them.
+    D.claim_crew(trip.L.soldiers, "ferry", trip.far)
     local res, out = N.landing_step(trip.L)
     if res == "landed" then
         local far = R.unit(trip.far)

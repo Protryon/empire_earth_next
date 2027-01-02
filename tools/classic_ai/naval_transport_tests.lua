@@ -4,6 +4,7 @@ package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
 local N = require("lib.navy")
 local Ferry = require("classic_lua.ferry")
+local R = require("classic_lua.resource")
 local Dispatch = require("classic_lua.dispatch")
 local Army = require("classic_lua.army")
 
@@ -52,7 +53,7 @@ N.plan = function(target, ids, ships)
         assert(#ids==2 and table.concat(ships[1].seats,",")=="100,101")
     end
     ship = ships[1].id
-    return {ships={ship}}
+    return {ships={ship},soldiers=ids}
 end
 local function view()
     return {time=20000, era=ERA.atomic_modern, enemies={{player=2}}}
@@ -69,6 +70,9 @@ local m = memory()
 assert(Ferry.request(view(), m, citizens, patch))
 assert(ship==7, "non-naval ferry")
 assert(Ferry.busy(m, 100))
+assert(not Dispatch.can_join(100,"repair",32))
+assert(not Dispatch.can_join(101,"garrison",18))
+R.begin_step(view())
 assert(#N.transports()==5) -- shared API also supports callers without a domain
 local boats = N.transports("sea")
 assert(#boats==3 and boats[1].cargo==1 and boats[3].cap==14)
@@ -110,6 +114,7 @@ do
     assert(Ferry.request(view(),state,citizens,patch) and ship==7)
     assert(#free(state)==0)
     state.ferry.trip=nil
+    R.begin_step(view())
     state.sea={raid={phase="back",L={ships={7}}}}
     assert(#free(state)==0)
     state.sea.raid.phase="raid"
@@ -331,9 +336,10 @@ do
     local passengers
     N.plan = function(_,ids,ships)
         passengers=ids
-        return {ships={ships[1].id}}
+        return {ships={ships[1].id},soldiers=ids}
     end
     local function crossing() return Ferry.request(view(),state,citizens,mine) end
+    R.begin_step(view())
     assert(not crossing() and not state.ferry.trip)
     assigned=5
     state.army.groups[13]={crossing={L={ships={7}}}}
@@ -345,14 +351,28 @@ do
     assert(not Ferry.busy(state,101))
     N.landing_step = function() return "landed", passengers end
     assigned=6
+    R.begin_step(view())
     Ferry.step(view(),state)
+    assert(not Dispatch.can_join(100,"repair",32))
     assert(assigned==6 and idle[1]==100 and not Ferry.busy(state,100))
     assigned=4
+    R.begin_step(view())
     assert(crossing() and #passengers==2)
     assigned=5
+    R.begin_step(view())
     Ferry.step(view(),state)
     assert(assigned==6 and #idle==2 and idle[2]==101)
     state.t.planets=true
+    R.begin_step(view())
     assert(crossing() and #passengers==2, "planetary expeditions are separate")
+    state.ferry.trip=nil
+    R.begin_step(view())
+    Dispatch.claim_crew({100},"build",23)
+    assert(crossing() and #passengers==1 and passengers[1]==101)
+    assert(Dispatch.can_join(100,"repair",23))
+    state.ferry.trip=nil
+    local no_crew=view()
+    assert(not Ferry.request(no_crew,state,citizens,mine))
+    assert(not (no_crew.needs and no_crew.needs.stranded))
 end
 print("naval transport tests passed")
