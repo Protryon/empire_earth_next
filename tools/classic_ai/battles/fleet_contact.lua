@@ -47,16 +47,26 @@ local function deploy(m)
     m.line = line
     if ai.me() == 1 then
         sites.put(dock, "b_dock", 0, 0)
-        for i = 1, spec.defenders do sites.put(line, spec.escort, 0, i-2) end
+        for i = 1, spec.defenders do
+            sites.put(line, spec.escorts and spec.escorts[i] or spec.escort, 0, i-2)
+        end
         if spec.fish > 0 then sites.put(line, spec.boat, 3, 0) end
         m.army, m.t = {}, {island=true}
     else
         for i = 1, spec.attackers do
-            assert(ai.test_spawn(spec.raid, line.x + 8*line.dx - (i-2)*line.dy, line.y + 8*line.dy + (i-2)*line.dx, 2))
+            local kind = spec.raiders and spec.raiders[i] or spec.raid
+            assert(ai.test_spawn(kind, line.x + 8*line.dx - (i-2)*line.dy, line.y + 8*line.dy + (i-2)*line.dx, 2))
         end
     end
     print(string.format("patrol.site side=%d x=%d y=%d dx=%d dy=%d dock_x=%d dock_y=%d",
         ai.me(), line.x, line.y, line.dx, line.dy, dock.x, dock.y))
+end
+
+local function escort(kind)
+    if not spec.classes then return kind == spec.escort end
+    for _, name in ipairs(spec.classes) do
+        if name == kind then return true end
+    end
 end
 
 -- The same opponent pursues the nearest escort, then the fishing boat.
@@ -68,7 +78,7 @@ local function attack(m, ids, now)
         local priority, target
         for _, foe in ipairs(ai.seen{enemy=true, near={u.x, u.y, 16}}) do
             local v = ai.unit(foe)
-            if v and (v.type == spec.escort or v.type == spec.boat) then
+            if v and (escort(v.type) or v.type == spec.boat) then
                 local score = (u.x-v.x)^2 + (u.y-v.y)^2 + (v.type == spec.boat and 400 or 0)
                 if not priority or score < priority then priority, target = score, foe end
             end
@@ -88,17 +98,28 @@ function M.step(view, m)
         return {}
     end
     local now, me = view.time, ai.me()
-    local ids = ai.units{type=me == 1 and spec.escort or spec.raid}
+    local ids = ai.units{type=spec.classes or (me == 1 and spec.escort or spec.raid)}
     local hp, boat = 0, 0
     for _, id in ipairs(ids) do hp = hp + math.max(0, ai.unit(id).hp) end
     if me == 1 then boat = #ai.units{type=spec.boat} end
     if not m.started then
         assert(#ids == (me == 1 and spec.defenders or spec.attackers), "deployment mismatch")
+        for i, name in ipairs(spec.classes or {}) do
+            local u = ai.class(name)
+            print(string.format("patrol.stats side=%d kind=%d hp=%d attack=%d range=%d reload=%d sight=%d speed=%d",
+                me, i, u.hp, u.attack, u.range, u.reload, u.sight, u.speed))
+        end
         if me == 2 then ai.take(ids) else assert(boat == spec.fish, "missing fishing boat") end
         m.started = true
     end
     if hp ~= m.hp or boat ~= m.boat or now >= spec.finish then
-        print(string.format("patrol.row side=%d ms=%d hp=%d count=%d fish=%d", me, now, hp, #ids, boat))
+        local mix = ""
+        if spec.classes then
+            for i, name in ipairs(spec.classes) do
+                mix = mix .. string.format(" left%d=%d", i, #ai.units{type=name})
+            end
+        end
+        print(string.format("patrol.row side=%d ms=%d hp=%d count=%d fish=%d%s", me, now, hp, #ids, boat, mix))
         m.hp, m.boat = hp, boat
     end
     if now >= spec.finish then

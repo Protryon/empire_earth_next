@@ -116,6 +116,8 @@ def matchup(source, target):
 
 def premade(battle):
     """Germany buffs tanks. Keep older battles and the separate crossing fixtures unchanged."""
+    if hasattr(battle, "opponent_civ"):
+        return battle.opponent_civ
     return "Carthage" if isinstance(battle, Battle) and battle.epoch >= 9 else "Germany"
 
 
