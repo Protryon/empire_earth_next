@@ -124,6 +124,7 @@ assert(pick().id == 1, "release a job if wood runs low")
 view.stock.wood = 1500
 
 local alternative, explored, sent = nil, 0, 0
+local gather = R.send_to_gather
 function ai.explore() explored = explored + 1 end
 function R.find_resource_target(_, _, kind)
     assert(kind ~= "wood", "the generic picker would send the worker back")
@@ -143,6 +144,79 @@ idle(view, memory, {worker})
 assert(explored == 0 and sent == 1, "a safe job remains available")
 tick(expires)
 assert(pick().id == 1, "warning expired")
+-- A long trip can detour through fire even if the stand itself is
+-- quiet. Repeated losses, no safer stand and spare wood justify waiting.
+memory.town_x, memory.town_y = 20,20
+view.era,ship,inland,near = ERA.bronze,nil,false,false
+grove[1].x,grove[1].y = 46,36
+rm.tree_losses = {}
+loss(21,400000)
+tick(401000)
+assert(pick().id==1)
+loss(22,410000)
+tick(411000)
+assert(paused() and pick(true).id==1)
+idle(view,memory,{worker})
+assert(sent==2 and explored==0)
+near=true
+tick()
+assert(pick().id==2)
+near,view.stock.wood = false,1000
+tick()
+assert(pick().id==1)
+view.stock.wood = 1001
+grove[1].x,grove[1].y = 15,18
+tick()
+assert(pick().id==1)
+grove[1].x,grove[1].y = 46,36
+tick(530000)
+assert(pick().id==1)
+grove[40] = worker
+function ai.gatherers() return {},{} end
+local accepted = false
+function ai.gather() return accepted and "ok" or "refused" end
+assert(not gather(memory,40,pick()))
+accepted = true
+assert(gather(memory,40,pick()))
+assert(paused() and pick(true).id==1, "do not flood a newly reopened tree")
+assert(rm.cutting[40].amount == grove[1].amount, "keep the receipt for a stalled cutter")
+-- The movement step can omit the target while the worker approaches.
+worker.action, worker.target = "move", nil
+tick(535000)
+assert(paused() and rm.tree_losses[1].trial == 40)
+view.stock.wood = 1000
+tick()
+assert(pick().id == 1, "a supply shortage releases the pause")
+view.stock.wood = 1001
+worker.action,worker.target = "move",1
+tick(540000)
+assert(paused())
+rm.cutting[41] = {tree=3, time=540000}
+R.cutter_lost(rm, 41, 4, 540200)
+tick(540300)
+assert(paused(), "a different loss cannot erase the trial in progress")
+R.cutter_lost(rm, 40, 4, 541000)
+tick(542000)
+assert(paused(), "one failed trip closes a previously deadly stand")
+tick(661000)
+assert(gather(memory,40,pick()))
+worker.action = "gather"
+tick(662000)
+assert(paused(), "a remote gather target alone cannot prove arrival")
+worker.x,worker.y = 45,36
+R.cutter_hit(rm, 40, 662001)
+tick(662002)
+assert(paused(), "a cutter under fire cannot invite a whole crew")
+worker.action,worker.target = "idle",nil
+tick(662003)
+assert(pick().id == 1, "a worker who left the job releases the approach")
+rm.cutting[40] = nil
+assert(gather(memory,40,pick()))
+worker.action,worker.target = "gather",1
+tick(671000)
+assert(pick().id == 1 and not rm.tree_losses[1])
+worker.x,worker.y,worker.action,worker.target = 21,20,"idle",nil
+grove[40] = nil
 grove[1], alternative = nil, nil
 tick()
 function R.find_resource_target() return nil end

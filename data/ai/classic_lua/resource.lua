@@ -1363,12 +1363,16 @@ function M.cutter_lost(rm, id, killer, now)
     local danger = rm.tree_losses or {}
     rm.tree_losses = danger
     for _, tree in ipairs(ai.keys(danger)) do
-        if now - danger[tree].last > TREE_REST_MS and now >= danger[tree].avoid then
+        local risk = danger[tree]
+        -- Keep the warning while the first cutter is on the way.
+        -- This death removed its own trip above.
+        local check = risk.trial == id and trip or rm.cutting[risk.trial]
+        if now - risk.last > TREE_REST_MS and now >= risk.avoid and not (check and check.tree == tree) then
             danger[tree] = nil
         end
     end
     local old = danger[trip.tree]
-    local repeated = old and now - old.last <= CUTTER_WINDOW_MS
+    local repeated = old and (now - old.last <= CUTTER_WINDOW_MS or old.trial == id)
     local avoid = old and old.avoid or 0
     if repeated then avoid = math.max(avoid, now + TREE_REST_MS) end
     danger[trip.tree] = {last = now, avoid = avoid,
@@ -1635,6 +1639,29 @@ function M.redirect_cutter(view, memory, worker, exposed, ship)
     end
 end
 
+-- An idle or reassigned cutter is no longer testing the approach.
+-- An accepted order, even a gather action, is not proof of arrival.
+local function reopen_tree(rm, first, risk, now)
+    local trial = risk.trial
+    local trip = trial and rm.cutting and rm.cutting[trial]
+    if trip and trip.tree == first.id and not trip.reassigned then
+        if trip.time == now then return nil, true end
+        local w = M.unit(trial)
+        if w and (w.action == "gather" or w.action == "move") and (not w.target or w.target == first.id) then
+            if trip.hit or w.action ~= "gather" or d2(w.x, w.y, first.x, first.y) > 2^2 then
+                return nil, true
+            end
+            rm.tree_losses[first.id] = nil
+            print(string.format("classic_lua cutters.open worker=%d tree=%d", trial, first.id))
+            return first
+        end
+    end
+    -- Record a worker only after the engine accepts a trip to this tree.
+    sStep.reopen = sStep.reopen or {}
+    sStep.reopen[first.id] = risk
+    return first
+end
+
 -- Try another stand with a working drop point. Leave current crews
 -- at work. Decline an exposed trip only if the town has spare wood.
 local function safer_tree(view, memory, unit, first, tx, ty)
@@ -1642,7 +1669,15 @@ local function safer_tree(view, memory, unit, first, tx, ty)
     if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
     local now = view.time
     local risk = losses[first.id]
-    if not risk or now >= risk.avoid then return first end
+    if not risk or risk.avoid == 0 then return first end
+    local spare = view.era >= ERA.bronze and view.stock.wood > memory.t.personality.surplus
+            and not require("classic_lua.dispatch").in_core(memory, first.x, first.y)
+    if now >= risk.avoid then
+        if not spare then return first end
+        -- The warning expired, but the approach might still be exposed.
+        -- Let one cutter reach the tree before reopening it to a group.
+        return reopen_tree(memory.rm, first, risk, now)
+    end
     local choices = M.memo("quiet_trees", function()
         return nearby_trees(memory, tx, ty, losses, now)
     end)
@@ -1662,6 +1697,16 @@ local function safer_tree(view, memory, unit, first, tx, ty)
             return true
         end)
         return inland, not inland
+    end
+    -- A detour can repeatedly take workers under fire while the
+    -- destination and the straight line to it both appear safe.
+    if not best and spare then
+        M.memo("cutters_wait_" .. first.id, function()
+            print(string.format("classic_lua cutters.wait worker=%d tree=%d stock=%d until_ms=%d",
+                unit.id, first.id, view.stock.wood, risk.avoid))
+            return true
+        end)
+        return nil, true
     end
     print(string.format("classic_lua cutters.offer worker=%d tree=%d dest=%d start=%d,%d site=%d,%d",
         unit.id, first.id, best and best.id or 0, unit.x, unit.y, first.x, first.y))
@@ -1963,6 +2008,12 @@ function M.send_to_gather(memory, id, res)
         -- Never transfer it to another tree or across a change of jobs.
         local hit = trip and trip.tree == res.id and not trip.reassigned and trip.hit or nil
         rm.cutting[id] = {tree = res.id, time = sStep.time, hit = hit, amount = res.amount}
+        local risk = sStep.reopen and sStep.reopen[res.id]
+        if risk then
+            risk.trial = id
+            sStep.reopen[res.id] = nil
+            print(string.format("classic_lua cutters.try worker=%d tree=%d", id, res.id))
+        end
     elseif rm.cutting then
         rm.cutting[id] = nil
     end
