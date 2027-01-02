@@ -9,7 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
-| [Escort fire](CLASSIC_ISLAND_ESCORTS.md) | `be01c0de2d` | 350 matched contacts, 67 more enemy hulls sunk for 11 more escorts lost. Fishing survivors unchanged. | Default. Check fishing income separately. |
+| [Escort fire](CLASSIC_ISLAND_ESCORTS.md) | `be01c0de2d` | 350 matched contacts, 67 more enemy hulls sunk for 11 more escorts lost. In seven changed seats the hull exchange improved by 10,950. Fish deliveries fell 5.1%. | Default. Fleet combat improved. Fishing protection needs more work. |
 | [First island rematches](CLASSIC_ISLAND_REMATCHES.md) | `e01b328c62` → `e19bc70823` | Across 16 maps, three wins on two maps, 29 open. Metal +12.8%. Of 422 crossings, 226 stopped at guarded shores. Count repeat arrivals separately. | Retrospective and reporting fix. No policy change. |
 | [Fishing under shore fire](CLASSIC_ISLAND_FISHING.md) | `767808bf69`, `5a1baf0ba8` | Recheck live jobs and escape shore guns through shallows. Four island lobbies at 120 minutes, 182 → 151 boat losses and −1.6% catch. Most of the change comes from 67026. | Default for spear openings. Moving ships remain a risk. |
 | [Island spending after game 9](CLASSIC_GAME_9.md) | `9c54189fa6`, `bc69ea95a7` | Pay for crew research and let a broken home guard replace losses while saving. Metal +5.7% at 120 across four maps. The emergency has a budget regression. | Default on Standard Prehistoric island starts. |

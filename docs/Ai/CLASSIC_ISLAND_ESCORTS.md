@@ -55,3 +55,80 @@ python3 -IB tools/classic_ai/battles/fleet_contact.py --prior "$work/prior.lua" 
   --data build/data-root --exe "$EXE" --out "$work/repeat" \
   --seeds 3553 3554 3555 3556 3557 --attackers 1 2 3 4
 ```
+
+## A harder opponent for fishing boats
+
+The [four full mirrors](results/classic_pace_island_escorts_fishing.csv)
+start in Prehistoric. Use the four lobbies in the
+[fishing study](CLASSIC_ISLAND_FISHING.md) on the same PGO build.
+`shoal` is the shore route fix. `wet` adds the new fleet behavior.
+Match the civilization upgrades and take the eleven seats at 120
+minutes. Every side changes, so a loss can be the other patrol's gain.
+
+| Measure | Prior | Return fire | Median seat change |
+| --- | ---: | ---: | ---: |
+| Fish deposited | 87,319 | 91,179 | +270 |
+| Fishing boats lost | 151 | 228 | +4 |
+| Lost to ships | 135 | 199 | +2 |
+| Lost to towers | 13 | 26 | 0 |
+| Killed during fishing | 90 | 132 | 0 |
+| All food deposited | 397,564 | 401,978 | +315 |
+| Metal deposited | 225,739 | 230,867 | +38 |
+| Metal spent | 213,472 | 225,728 | +508 |
+| Land workers at cutoff | 1,590 | 1,544 | −2 |
+| Army at cutoff | 1,158 | 952 | −19 |
+
+On the game 9 map Purple's losses fell from 29 to two while Blue's
+rose from 19 to 48 and Yellow's from three to 33. The match used
+Classic in all seats and cannot reproduce the player's commands.
+Matching dead boat IDs to actual deposits over all four games found
+11 → 30 with no delivery. Median food delivered by a boat eventually
+lost went **up** from 120 to 160. Losing an old hull after a long
+shift has a different cost from repeatedly buying into a blockade.
+
+## Change one player
+
+[Compare seven seats](results/classic_pace_island_escorts_single.csv).
+The two duel maps use both seats against the unchanged opponent.
+For 67026 change seat one. For the larger game 9 lobby change Purple
+and Blue in separate runs. The latter three fixtures select only
+the fleet step by player, keeping every other player on the original
+function. Compare each against the same seat in the unmodified game
+with identical civilization upgrades. These are four development maps.
+The seven comparisons share control runs.
+
+| Changed seat at minute 120 | Prior | New | Mean change | Median change |
+| --- | ---: | ---: | ---: | ---: |
+| Warships lost | 89 | 71 | −2.6 | −2 |
+| Warships sunk | 82 | 99 | +2.4 | +1 |
+| Fishing boats lost | 97 | 129 | +4.6 | +1 |
+| Enemy fishing boats sunk | 109 | 125 | +2.3 | +1 |
+| Lost before first delivery | 7 | 24 | +2.4 | 0 |
+| Hull exchange at list price | −1,400 | +9,550 | +1,564 | +1,750 |
+| Fish delivered | 59,005 | 56,020 | −426 | −370 |
+| Total food | 260,171 | 258,467 | −243 | +315 |
+| Metal delivered | 141,404 | 144,924 | +503 | +38 |
+| Metal spent | 131,595 | 136,276 | +669 | +765 |
+| Land workers | 1,025 | 1,037 | +1.7 | 0 |
+| Army | 735 | 739 | +0.6 | −12 |
+
+To select these rows use `seat == changed`. Fleet exchange counts
+enemy hulls credited to this player less own hulls lost, including
+transports and fishing boats. A tower can sink a boat. Use the
+actual killer rather than counting apparent kills when a target
+disappears in fog. Value the hulls using the
+[base prices](../../tools/classic_ai/exchange.py), without technology,
+bonuses or lost production. `earn` separately credits kills by our
+warships, including units on land. `zero` counts boats whose recorded
+launch and death span no deposit. [fisheries.py](../../tools/classic_ai/fisheries.py)
+reports that figure and median food per lost boat from a game log
+with classed deposits. It leaves these fields blank for logs without
+the income trace or without a tracked launch and loss.
+
+Keep return fire. Exchange improved in five of the seven seats.
+Both the controlled fights and actual games support making an
+outmatched raid expensive. Protection still needs work. In the
+Purple-only trial the extra 15 fishing losses included nine more
+boats without a delivery. A strong opponent also losing ships
+can hide this cost in a mirror game. Test the launch site and the
+route a working crew chooses as separate decisions.

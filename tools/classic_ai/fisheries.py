@@ -5,6 +5,7 @@ from functools import cache
 import json
 from pathlib import Path
 import re
+from statistics import median
 import sys
 
 sys.path[:0] = [str(p) for p in Path(__file__).resolve().parents[:2]]
@@ -37,9 +38,12 @@ def summary(lines, seat, end=None, *, start=0):
                   sent_back_15s=0, moved_again_15s=0, escort_orders=0, escort_reserve=0)
     deposits = unknown = False
     income = 0
+    # Measure a hull from its logged launch. A saved game can start
+    # with boats afloat whose earlier trips are absent from the log.
+    catch, lost = {}, []
     moved, returned, affected = {}, {}, set()
     for line in lines:
-        if not any(tag in line for tag in ("- deposit ", "next.cmd train ", "next.death unit=boat ",
+        if not any(tag in line for tag in ("- deposit ", "vessel.created ", "next.cmd train ", "next.death unit=boat ",
                                            "classic_lua sea.", "next.cmd gather ")):
             continue
         if not (event := TRACE.match(line)) or int(event[2]) != seat:
@@ -47,7 +51,11 @@ def summary(lines, seat, end=None, *, start=0):
         ms, msg = int(event[1]), event[3]
         if ms < start or (end is not None and ms > end):
             continue
-        if msg.startswith("- deposit "):
+        if "classic_lua vessel.created " in msg:
+            fields = game_log.kv(msg)
+            if fields.get("name") in boats and "id" in fields:
+                catch.setdefault(fields["id"], 0)
+        elif msg.startswith("- deposit "):
             deposits = True
             fields = game_log.kv(msg)
             if fields["res"] == "2":
@@ -55,6 +63,8 @@ def summary(lines, seat, end=None, *, start=0):
                     unknown = True
                 elif fields["cls"] in local_bank.fishing_classes():
                     income += int(fields["amount"])
+                    if fields["unit"] in catch:
+                        catch[fields["unit"]] += int(fields["amount"])
                 returned.pop(fields["unit"], None)
         elif order := recovery.accepted_train(line, seat):
             _, tech, count = order
@@ -66,8 +76,14 @@ def summary(lines, seat, end=None, *, start=0):
                 if result["first_warship_ms"] is None:
                     result["first_warship_ms"] = ms
         elif msg.startswith("next next.death unit=boat "):
-            killer = game_log.kv(msg).get("killer", "").split(":")
-            if len(killer) > 1 and killer[1] in warships and not game_log.off_map_citizen(line):
+            if game_log.off_map_citizen(line):
+                continue
+            fields = game_log.kv(msg)
+            delivered = catch.pop(fields.get("id"), None)
+            if delivered is not None:
+                lost.append(delivered)
+            killer = fields.get("killer", "").split(":")
+            if len(killer) > 1 and killer[1] in warships:
                 result["sunk_by_ship"] += 1
                 if result["first_sunk_ms"] is None:
                     result["first_sunk_ms"] = ms
@@ -96,6 +112,10 @@ def summary(lines, seat, end=None, *, start=0):
             result["escort_reserve"] += int(game_log.kv(msg)["reserve"])
     result["boats_moved"] = len(affected)
     result["fishing_food"] = income if deposits and not unknown else None
+    complete = result["fishing_food"] is not None
+    result["boats_lost_since_launch"] = len(lost)
+    result["lost_without_delivery"] = lost.count(0) if complete and lost else None
+    result["median_food_before_loss"] = median(lost) if complete and lost else None
     return result
 
 
