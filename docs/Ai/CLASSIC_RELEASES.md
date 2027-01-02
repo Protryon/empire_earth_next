@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Outpost returns](CLASSIC_GUARDED_METAL.md#a-second-look-at-the-first-crews) | `16ba1be388`, `e6d3747c4e` | The fresh check went 17–14 with one at the limit. Among the first 27 comparable workers, deaths rose from four to 15. | Keep the tower rule under review. Check recent losses on the same patch and whether local guards stay. |
 | [Opening food crews](CLASSIC_OPENING_CREW.md) | `ea22ce5ef0`, `5f57809f3a` | Across 32 fresh starts, Stone came a median 25.6 seconds sooner and boats 30 seconds sooner. Copper was 6.1 seconds later. Games went 13–15 with four at the limit. | Default with room for a full hunting crew. Check the delays to early settlements. |
 | [Fighter withdrawals](CLASSIC_BEACH_SCREEN.md) | `e177306c61`, `7ff3a5739b` | In 16 matched island starts, fighter losses to buildings fell from 20 to three. Kills fell from 15 to nine. Of 87 troops landed, 86 died within five minutes. | Default for attack flights. Hold automatic mobile air defense. |
 | [Home defense while saving](CLASSIC_SECOND_LINE.md#what-happened-on-sixteen-new-maps) | `cf3136ee27` | In fresh games, 50 fewer citizen deaths at five minutes across 14 attacks, 45 more at twenty across ten. All 32 results matched their mirrors. | Default at twelve including trainees. The extra defenders buy time. Address the earlier shortage of miners and soldiers. |

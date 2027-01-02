@@ -464,3 +464,121 @@ minute 300. Keep the Low and High splits alongside the overall result.
 [Worker trips](results/classic_pace_ring_trips.csv) ·
 [Matched outcomes](results/classic_pace_ring_effects.csv) ·
 [Dispatch checks](../../tools/classic_ai/dispatch_tests.lua)
+
+## A second look at the first crews
+
+**A working tower can miss a raid.** In the fresh panel, the same 27
+citizens lost four lives in the original games and 15 after allowing
+an outlying tower to reopen a job. Five whole crews survived and five
+whole crews died. The original six-start pilot missed this cost.
+
+### Results on fresh maps
+
+There were 17 wins, 14 losses and one unfinished game in the 32
+challenger games. Low went 9–7. High went 8–7 with one at the limit.
+Two maps favored the change, one favored the original, and thirteen
+tied. Orders changed in 25 seats. Do not infer a win rate improvement
+from three maps.
+
+These differences use the last common sample. Average the two seats
+on a map before taking the mean and median across the 16 maps. Metal
+is iron plus gold. Spending removes growth in unspent stock.
+
+| Change | Mean | Median |
+| --- | ---: | ---: |
+| Workers on land | −9.7 | −4 |
+| Army | −4.1 | 0 |
+| Citizens killed on land | +10.9 | +5.8 |
+| Metal deposits | +159 | +328 |
+| Spent | +335 | −22 |
+| Military exchange | −1,324 | +261 |
+| Exchange adjusted for economic strength | −873 | +513 |
+
+[Games](results/classic_pace_outpost_guard_games.csv),
+[first changes](results/classic_pace_outpost_guard_orders.csv),
+[paired samples](results/classic_pace_outpost_guard_cases.csv),
+[measurements](results/classic_pace_outpost_guard_measures.csv)
+and [overall score](results/classic_pace_outpost_guard_score.csv)
+include the seven unchanged seats.
+
+The early cost is easier to see in the [matched windows](results/classic_pace_outpost_guard_effects.csv).
+Count from the first different command. At five minutes, the 25 changed
+seats had gained 329 metal in total but lost 73 more citizens and used
+1,850 fewer resources. At ten minutes the 24 pairs still observable
+had 112 fewer workers and 58 fewer troops. The median differences
+were −3.5 workers and −0.5 troops. Hiring and the list of available
+jobs can change before the first trip. A [job receipt](results/classic_pace_outpost_guard_orders_at_change.csv)
+may also refer to an earlier home mine.
+
+### Follow the individual workers
+
+To audit a new log with command and deposit tracing, run
+
+```sh
+python3 tools/classic_ai/mine_deliveries.py "$HOME/game-8.log" --player 2 --crews
+```
+
+The [reader](../../tools/classic_ai/mine_deliveries.py) selects the
+first accepted `metal.resume` per worker in the game. Use `complete=1`
+for five minutes of follow-up. The nearest supply report by time gives
+the town origin. A renewed gather command for the same target keeps
+the job open. A different accepted order closes the delivery window.
+First loads may include cargo already carried. `later_credited` counts
+repeat loads. A worker can die after changing jobs, so check
+`change_ms` and `death_distance_sq` before attributing a death to
+mining. Garrison exits are separate. Missing deposit traces or patch
+locations leave the corresponding values blank.
+
+| First return | Orders | Delivered | Delivered twice | Metal | Repeat metal | Died | Within six tiles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| At most 18 tiles from town | 333 | 184 | 101 | 5,436 | 1,957 | 89 | 60 |
+| Beyond 18 tiles | 230 | 118 | 63 | 3,371 | 1,214 | 74 | 54 |
+
+In the table, the two columns after orders count workers. Among the
+74 outpost deaths, 33 had already received another order. Of the 54
+deaths near the deposit, 37 came before any change of job. Nineteen
+of the 74 deaths were to ships. Only two of the 74 workers had
+delivered a repeat load on the resumed job. These [563 records](results/classic_pace_outpost_guard_workers.csv)
+measure exposure after dispatch. The numbers include deaths that
+would have happened anyway.
+
+### Compare the same people in the same starting position
+
+Use the first two seconds after the first different command, allowing
+one extra AI update (2,048 ms in total). On ten starts that finds
+27 outpost workers with five minutes of follow-up. Check their IDs
+on the other run, including workers sent to unrelated jobs. Only
+one of the four deaths in the original games happened within six
+tiles of the mine. In the new games eleven of the 15 deaths did.
+The workers delivered 292 metal before and 387 after across all
+their jobs. Total deliveries including other resources fell from
+412 to 387. The [matched workers](results/classic_pace_outpost_guard_same.csv)
+and [instrumented replays](results/classic_pace_outpost_guard_probes.csv)
+retain exact command and simulation comparisons.
+
+The [views at dispatch](results/classic_pace_outpost_guard_assignment.csv)
+show different failures.
+
+* On 65705 seat two the crew had just lost five iron miners to an
+  Imperial Battleship at (34,40). Five seconds later, the dispatch
+  check saw a full health tower, no nearby land contact and no local
+  defenders. Five replacements walked 22–24 tiles and all died under
+  fire from that ship class in 43–81 seconds.
+* On 65709 seat two, two visible soldiers were just over ten tiles
+  from the deposit. The tower had 4,036 of 4,687 health. Thirteen
+  soldiers met the defender check, but only one was idle or on
+  patrol. Six replacements died. There was no recent loss of a crew
+  at this patch. A rule based on earlier deaths cannot solve this.
+* On 65713 seat one four workers survived with three defenders nearby.
+  None was idle. Requiring a standing patrol at every site would also
+  close useful jobs.
+
+The [pressure survey](results/classic_pace_outpost_guard_pressure.csv)
+groups accepted returns by seat, time and patch, through the common
+game end. The 274 groups may include the same worker more than once.
+It uses the job reported at death and a six-tile radius to find earlier
+losses. Among orders within 90 seconds of a pair of mining deaths no
+more than a minute apart, 46 of 94 assignments ended with the worker
+dead within five minutes or by the end of the log. Keep the useful routes open and test a local
+pause after a crew is hit. In a separate test, check whether defenders
+actually stay at a contested mine.

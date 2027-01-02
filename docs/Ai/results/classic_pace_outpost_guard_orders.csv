@@ -1,0 +1,33 @@
+test,seed,seat,changed,before,after,common_ms,complete2,complete10,matched,early,workers,army,used,metal,land_combat_deaths,military_exchange,civilians_10,enemy_civilians_10,delivered_no_wood_10,exchange_10
+covered,65701,1,5638328,gather n=1 a=33 b=0 ids=bf0e6956 first=16777943 result=ok reason=none,gather n=1 a=16777489 b=0 ids=4608f1db first=16778844 result=ok reason=none,12208946,1,1,12180047,1,43,4,4702,-742,22,-2950,-14,9,386,-880
+covered,65701,2,5266403,,train n=1 a=1074 b=1 ids=2b0c5d1f first=33554432 result=ok reason=none,12208946,1,1,12180047,1,-49,-83,-16564,-3969,-4,-10170,0,2,18,-505
+covered,65702,1,7762148,stop n=1 a=0 b=0 ids=a109811c first=16778801 result=ok reason=none,attack n=1 a=33556805 b=0 ids=30fdcbcc first=16779585 result=ok reason=none,8272526,1,0,8250011,1,-5,0,-861,-209,5,310,,,,
+covered,65702,2,,,,8540141,0,0,8520020,0,0,0,0,0,0,0,,,,
+covered,65703,1,,,,10103936,0,0,10080053,0,0,0,0,0,0,0,,,,
+covered,65703,2,5300261,,gather n=1 a=33555300 b=0 ids=d00d60de first=33555375 result=ok reason=none,9112136,1,1,9090020,1,-70,-22,2367,-1630,213,-8035,12,4,216,-3950
+covered,65704,1,4571288,gather n=1 a=365 b=0 ids=ef0b8ee6 first=16777351 result=ok reason=none,gather n=1 a=97 b=0 ids=ef0b8ee6 first=16777351 result=ok reason=none,12326936,1,1,12300032,1,-179,-115,-59341,-25037,215,-35135,13,-5,-337,-1095
+covered,65704,2,2741660,gather n=1 a=211 b=0 ids=7909b1e9 first=33554902 result=ok reason=none,gather n=1 a=25 b=0 ids=7909b1e9 first=33554902 result=ok reason=none,12326936,1,1,12300032,1,159,116,43812,25675,-309,23935,3,-2,316,-1050
+covered,65705,1,4461506,,train n=1 a=1074 b=1 ids=010a183c first=16777617 result=ok reason=none,11490746,1,1,11490005,1,8,17,9478,1230,-18,21375,15,1,-1152,2790
+covered,65705,2,9701801,,gather n=1 a=120 b=0 ids=520c9a84 first=33554473 result=ok reason=none,14010431,1,1,14010032,1,31,3,281,6089,-210,-9175,12,0,-665,1485
+covered,65706,1,3844369,stop n=1 a=0 b=0 ids=7b0c6b4a first=16777227 result=ok reason=none,stop n=1 a=0 b=0 ids=7c0c6cdd first=16777226 result=ok reason=none,5309951,1,1,5280026,1,-12,-3,-3753,672,-16,695,-16,0,176,-135
+covered,65706,2,,,,5600651,0,0,5580017,0,0,0,0,0,0,0,,,,
+covered,65707,1,2853514,stop n=1 a=0 b=0 ids=4e0a9173 first=16777572 result=ok reason=none,gather n=1 a=618 b=0 ids=310a63cc first=16777537 result=ok reason=none,11948171,1,1,11940020,1,-110,-32,-4842,-6038,248,-2670,-3,-4,33,-640
+covered,65707,2,3538430,move n=1 a=68 b=32 ids=910e90b1 first=33555182 result=ok reason=none,stop n=1 a=0 b=0 ids=0d0a9ae5 first=33554786 result=ok reason=none,15183491,1,1,15180014,1,3,56,-6683,-397,18,2020,-1,0,-243,320
+covered,65708,1,3823939,gather n=1 a=134 b=0 ids=340bfb85 first=16777282 result=ok reason=none,gather n=1 a=47 b=0 ids=340bfb85 first=16777282 result=ok reason=none,12079841,1,1,12060005,1,19,-5,-4378,-430,14,15850,0,3,-240,-140
+covered,65708,2,5536241,gather n=1 a=123 b=0 ids=c8ff2ad9 first=33556646 result=ok reason=none,gather n=1 a=123 b=0 ids=cbff2f92 first=33556643 result=ok reason=none,12308126,1,1,12300032,1,-112,-38,-19030,-13349,278,-26715,-5,10,267,-170
+covered,65709,1,3231469,gather n=1 a=41 b=0 ids=810c74bc first=16777233 result=ok reason=none,gather n=1 a=42 b=0 ids=810c74bc first=16777233 result=ok reason=none,10498091,1,1,10470047,1,-9,-102,13498,1528,25,1290,1,1,-194,-250
+covered,65709,2,9270881,,gather n=1 a=44 b=0 ids=7bfb8ba2 first=33558227 result=ok reason=none,10329656,1,1,10320023,1,0,-1,-1099,-190,3,-565,10,0,-516,15
+covered,65710,1,3047599,explore n=1 a=0 b=0 ids=9a0b0917 first=16777512 result=ok reason=none,gather n=1 a=23 b=0 ids=770c64fe first=16777231 result=ok reason=none,11091461,1,1,11070029,1,3,0,774,3504,-95,350,1,-4,-394,-360
+covered,65710,2,,,,11091461,0,0,11070029,0,0,0,0,0,0,0,,,,
+covered,65711,1,2914804,gather n=1 a=35 b=0 ids=c40b4b35 first=16777426 result=ok reason=none,gather n=1 a=39 b=0 ids=c40b4b35 first=16777426 result=ok reason=none,9691826,1,1,9690002,1,132,77,45315,23211,-314,19495,18,-3,-790,340
+covered,65711,2,8429561,gather n=1 a=111 b=0 ids=d402622a first=33557163 result=ok reason=none,gather n=1 a=112 b=0 ids=d402622a first=33557163 result=ok reason=none,9691826,1,1,9690002,1,-13,-16,-683,-581,11,185,10,-40,-281,-545
+covered,65712,1,5412608,gather n=1 a=34 b=0 ids=c80b5181 first=16777438 result=ok reason=none,gather n=1 a=34 b=0 ids=6605fe3b first=16778364 result=ok reason=none,18000252,1,1,18000028,1,-22,39,-11677,-4825,59,-46180,0,0,-79,-620
+covered,65712,2,7136801,gather n=1 a=33555655 b=0 ids=780e6956 first=33555159 result=ok reason=none,gather n=1 a=33555655 b=0 ids=fb0da48f first=33555280 result=ok reason=none,11455691,1,1,11430041,1,-120,-40,-4157,-6174,194,-20330,23,-1,-747,5520
+covered,65713,1,6961868,train n=1 a=6022 b=1 ids=9a0e2f17 first=16778024 result=ok reason=none,gather n=1 a=26 b=0 ids=930fb712 first=16777763 result=ok reason=none,13129781,1,1,13110002,1,-49,37,-174,-4850,10,-2480,1,-3,-74,-1380
+covered,65713,2,2976605,gather n=1 a=28 b=0 ids=140aa5ea first=33554795 result=ok reason=none,gather n=1 a=28 b=0 ids=cc0a3492 first=33554851 result=ok reason=none,7780901,1,1,7770014,1,79,39,19498,8575,-31,16155,-4,8,421,-1220
+covered,65714,1,,,,7847591,0,0,7830035,0,0,0,0,0,0,0,,,,
+covered,65714,2,2935745,gather n=1 a=89 b=0 ids=260c5540 first=33554437 result=ok reason=none,stop n=1 a=0 b=0 ids=8e0b65f8 first=33554669 result=ok reason=none,7847591,1,1,7830035,1,-3,-62,1174,867,-12,1045,-1,4,73,-70
+covered,65715,1,,,,10858901,0,0,10830002,0,0,0,0,0,0,0,,,,
+covered,65715,2,5495201,repair n=1 a=33555976 b=0 ids=2d0c6045 first=33554434 result=ok reason=none,gather n=1 a=111 b=0 ids=ea0f1ccc first=33555009 result=ok reason=none,10600691,1,1,10590032,1,-7,0,-1442,-1035,21,8925,0,-6,50,1985
+covered,65716,1,6900308,,gather n=1 a=96 b=0 ids=410430fc first=16778577 result=ok reason=none,15491291,1,1,15480005,1,-26,0,4513,3184,23,10395,5,0,-86,-1295
+covered,65716,2,,,,16142801,0,0,16140008,0,0,0,0,0,0,0,,,,
