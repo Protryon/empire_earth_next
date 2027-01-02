@@ -582,3 +582,9 @@ more than a minute apart, 46 of 94 assignments ended with the worker
 dead within five minutes or by the end of the log. Keep the useful routes open and test a local
 pause after a crew is hit. In a separate test, check whether defenders
 actually stay at a contested mine.
+
+The [next two trials](CLASSIC_CREW_SAFETY.md) blocked several
+returns. A fixed pause cost metal without reducing losses among
+the workers we tracked. Counting only troops on station coincided
+with lower losses over twenty minutes. The first affected workers
+all survived either way.
