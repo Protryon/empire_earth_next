@@ -8,6 +8,19 @@ import mine_returns as report
 
 
 class Withdrawals(unittest.TestCase):
+    def test_only_enemy_kills_count_against_the_crew_in_combat(self):
+        def death(ms, unit, killer, pos="x=12 y=13"):
+            return ms, f"next next.death unit=citizen {pos} id={unit} killer={killer}"
+
+        events = [death(5, 7, "2:archer:s"), death(10, 1, "2:trebuchet:s"),
+                  death(11, 2, "0:res_hippopotamus:a"), death(12, 3, "-1:-:-"),
+                  death(13, 4, "2:archer:s", "x=-10000 y=-10000"),
+                  death(14, 8, "2:archer:s"), death(15, 5, "2:archer:s")]
+        crew = {1, 2, 3, 4, 5, 7}
+        report_row = report.follow(events, crew, "iron", 10, 15, opponent=2)
+        self.assertEqual((report_row["dead"], report_row["killed_by_opponent"]), (4, 1))
+        self.assertNotIn("killed_by_opponent", report.follow(events, crew, "iron", 10, 15))
+
     def test_escape_after_bombardment(self):
         events = self.moves()[:2] + [
             (12, "- next.print classic_lua mine.pull site=9 kind=stone at=6,1 gun=7 tower=10 to=6,8 ids=3,1"),

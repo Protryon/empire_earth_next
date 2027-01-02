@@ -36,12 +36,21 @@ def withdrawal(events):
     return None, {}, ()
 
 
-def follow(events, crew, kind, start, stop):
+def follow(events, crew, kind, start, stop, *, opponent=None):
+    """Keep all recorded deaths separate from kills by the paired opponent."""
     result = stops.outcomes(events, crew, start, stop)
     ore = {"gold": "5", "iron": "6", "stone": "4"}[kind]
     paid, same, amount = set(), set(), 0
+    killed = set()
     for ms, body in events:
-        if start <= ms < stop and body.startswith("- deposit "):
+        if not start <= ms < stop:
+            continue
+        if opponent is not None and body.startswith("next next.death unit=citizen "):
+            d = stops.game_log.kv(body)
+            if (d.get("killer", "").partition(":")[0] == str(opponent)
+                    and not stops.game_log.off_map_citizen(body) and int(d["id"]) in crew):
+                killed.add(int(d["id"]))
+        elif body.startswith("- deposit "):
             d = stops.game_log.kv(body)
             unit, count = int(d["unit"]), int(d["amount"])
             if unit in crew and count > 0:
@@ -51,6 +60,8 @@ def follow(events, crew, kind, start, stop):
                     same.add(unit)
                     amount += count
     result.update(nonwood_payers=len(paid), ore_payers=len(same), same_ore=amount)
+    if opponent is not None:
+        result["killed_by_opponent"] = len(killed)
     return result
 
 
@@ -98,7 +109,7 @@ def measure(root, a, b, prices, windows=(120, 300, 600, 1200)):
             for seconds in windows:
                 stop = at + seconds * 1000
                 if stop <= end:
-                    fields = follow(events, crew, data["kind"], at, stop)
+                    fields = follow(events, crew, data["kind"], at, stop, opponent=3 - seat)
                     fields.update(bills(lines, seat, at, stop))
                     fields.update(stops.town.window(lines, seat, at, stop, prices))
                     result.update({f"{k}_{seconds}": v for k, v in fields.items()})
